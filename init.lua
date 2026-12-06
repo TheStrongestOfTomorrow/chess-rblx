@@ -1,0 +1,223 @@
+--!optimize 2
+-- init.lua
+-- Chess.rblx Bootstrap & Embedding SDK.
+-- Runs either:
+--   1. Bundled inside dist/chess.lua (`loadstring(game:HttpGet(...))()` or LocalScript),
+--   2. Directly in standalone Lua/Luau (`require("init").boot(opts)`).
+--
+-- Supports host embedding via either loader arguments or getgenv().CHESS_RBLX_CONTEXT.
+local VERSION = "1.0.0"
+
+local loaderRequire = (__CHESS_REQUIRE ~= nil) and __CHESS_REQUIRE or require
+local buildId = (type(__CHESS_BUILD) == "string") and __CHESS_BUILD or ("dev-" .. VERSION)
+
+local Engine = loaderRequire("src.core.engine")
+local Mods = loaderRequire("mods.registry")
+local Storage = loaderRequire("src.storage.storage")
+local Relay = loaderRequire("src.net.relay")
+
+local hostContext = ...
+
+local function getGlobalEnv()
+	if type(getgenv) == "function" then
+		local ok, env = pcall(getgenv)
+		if ok and type(env) == "table" then
+			return env
+		end
+	end
+	return _G
+end
+
+local function isRobloxClient()
+	if type(game) ~= "userdata" and type(game) ~= "table" then
+		return false
+	end
+	local ok, players = pcall(function() return game:GetService("Players") end)
+	if not ok or not players then
+		return false
+	end
+	return players.LocalPlayer ~= nil or type(gethui) == "function"
+end
+
+local function resolveContext(explicitOpts)
+	local env = getGlobalEnv()
+	local globalCtx = rawget(env, "CHESS_RBLX_CONTEXT")
+	local ctx = {}
+	if type(globalCtx) == "table" then
+		for k, v in pairs(globalCtx) do ctx[k] = v end
+	end
+	if type(hostContext) == "table" then
+		for k, v in pairs(hostContext) do ctx[k] = v end
+	end
+	if type(explicitOpts) == "table" then
+		for k, v in pairs(explicitOpts) do ctx[k] = v end
+	end
+	return ctx
+end
+
+local SLOT_KEY = "__ChessRBLXClient"
+
+local function boot(explicitOpts)
+	local ctx = resolveContext(explicitOpts)
+	local env = getGlobalEnv()
+	local existing = rawget(env, SLOT_KEY)
+
+	if existing and existing.alive then
+		if existing.build == buildId and ctx.reload ~= true then
+			if existing.app and existing.app.window then
+				if ctx.reuse ~= true then
+					existing.app.window.toggle()
+				else
+					existing.app.window.setVisible(true)
+				end
+			end
+			return existing
+		end
+		if type(existing.Unload) == "function" then
+			pcall(existing.Unload)
+		end
+	end
+
+	if ctx.mods then
+		Mods.applyMods(ctx.mods)
+	end
+
+	local vault = Storage.createVault({
+		folder = ctx.vaultFolder or "ChessRBLX",
+		secret = ctx.vaultSecret or "",
+		useLuaIO = ctx.useLuaIO,
+	})
+	pcall(vault.load)
+
+	local relay = Relay.create(ctx.relayConfig or {})
+
+	local app = nil
+	if ctx.headless ~= true and isRobloxClient() then
+		local App = loaderRequire("src.ui.app")
+		ctx.vault = vault
+		ctx.relay = relay
+		local mounted, err = App.mount(ctx)
+		if mounted then
+			app = mounted
+		else
+			warn("[chess-rblx] GUI mount skipped: " .. tostring(err))
+		end
+	end
+
+	local sdk = {
+		version = VERSION,
+		build = buildId,
+		alive = true,
+		headless = (app == nil),
+		Engine = Engine,
+		Mods = Mods,
+		Storage = Storage,
+		Relay = relay,
+		Vault = vault,
+		App = app,
+	}
+
+	function sdk.Search(fenOrPos, opts)
+		local pos = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
+		return Engine.search(pos, opts)
+	end
+
+	function sdk.SetPreset(presetId)
+		if app then
+			app.setPreset(presetId)
+		else
+			vault.setSetting("preset", Engine.preset(presetId).id)
+		end
+	end
+
+	function sdk.SetTheme(themeId)
+		if app then
+			app.setTheme(themeId)
+		else
+			vault.setSetting("theme", Mods.getTheme(themeId).id)
+		end
+	end
+
+	function sdk.SetWeights(weightId)
+		if app then
+			app.setWeights(weightId)
+		else
+			vault.setSetting("weights", Mods.getWeights(weightId).id)
+		end
+	end
+
+	function sdk.ImportFEN(fen)
+		if app then return app.importFEN(fen) end
+		return Engine.fromFEN(fen)
+	end
+
+	function sdk.ImportPGN(pgn)
+		if app then return app.importPGN(pgn) end
+		return Engine.importPGN(pgn)
+	end
+
+	function sdk.ExportPGN(game)
+		return Engine.exportPGN(game)
+	end
+
+	function sdk.Toggle()
+		if app and app.window then
+			return app.window.toggle()
+		end
+		return false
+	end
+
+	function sdk.Unload()
+		if not sdk.alive then return end
+		sdk.alive = false
+		if app then
+			app.unload()
+			app = nil
+		end
+		if rawget(env, SLOT_KEY) == sdk then
+			rawset(env, SLOT_KEY, nil)
+		end
+		if rawget(env, "ChessRBLX") == sdk then
+			rawset(env, "ChessRBLX", nil)
+		end
+	end
+
+	if app then
+		local prevOnUnload = ctx.onUnload
+		ctx.onUnload = function()
+			sdk.alive = false
+			if rawget(env, SLOT_KEY) == sdk then
+				rawset(env, SLOT_KEY, nil)
+			end
+			if rawget(env, "ChessRBLX") == sdk then
+				rawset(env, "ChessRBLX", nil)
+			end
+			if type(prevOnUnload) == "function" then
+				pcall(prevOnUnload)
+			end
+		end
+	end
+
+	rawset(env, SLOT_KEY, sdk)
+	if ctx.exportGlobal ~= false then
+		rawset(env, "ChessRBLX", sdk)
+	end
+
+	return sdk
+end
+
+-- Auto-boot when executed directly (dist/chess.lua loadstring or top-level LocalScript).
+-- When required as a Lua library module in headless tests, callers can invoke .boot(opts).
+if __CHESS_MODULES ~= nil or (type(hostContext) == "table") or isRobloxClient() then
+	return boot()
+end
+
+return {
+	VERSION = VERSION,
+	BUILD = buildId,
+	boot = boot,
+	Engine = Engine,
+	Mods = Mods,
+	Storage = Storage,
+	Relay = Relay,
+}

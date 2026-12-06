@@ -1,0 +1,74 @@
+name: Build and Verify Chess.rblx
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "dist/**"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+
+      - name: Run Perft and unit test suite
+        run: luajit test/run.lua
+
+      - name: Bundle single-file Luau script
+        run: luajit tools/bundle.lua
+
+      - name: Re-run tests including bundle verification
+        run: luajit test/run.lua
+
+      - name: Update README loadstring block
+        env:
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+
+          readme = pathlib.Path("README.md")
+          text = readme.read_text(encoding="utf-8")
+          repo = os.environ["REPO_SLUG"]
+          snippet = (
+              "<!-- LOADSTRING_START -->\n"
+              "```lua\n"
+              f'loadstring(game:HttpGet("https://raw.githubusercontent.com/{repo}/main/dist/chess.lua"))()\n'
+              "```\n"
+              "<!-- LOADSTRING_END -->"
+          )
+          pattern = re.compile(r"<!-- LOADSTRING_START -->.*?<!-- LOADSTRING_END -->", re.DOTALL)
+          if pattern.search(text):
+              updated = pattern.sub(snippet, text, count=1)
+          else:
+              updated = text.rstrip() + "\n\n" + snippet + "\n"
+          readme.write_text(updated, encoding="utf-8")
+          PY
+
+      - name: Commit and push updated bundle and README
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/chess.lua dist/chess.manifest.json README.md
+          if git diff --cached --quiet; then
+            echo "No changes to dist/ or README.md"
+            exit 0
+          fi
+          git commit -m "chore: build dist/chess.lua and update loadstring [skip ci]"
+          git push
