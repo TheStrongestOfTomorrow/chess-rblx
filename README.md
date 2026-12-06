@@ -40,8 +40,11 @@ chess-rblx/
 │   │   └── storage.lua          # Optional encrypted local vault (PGN history & settings)
 │   └── ui/
 │       ├── app.lua              # ScreenGui workbench orchestrator
+│       ├── assets.lua           # Auto-caching PNG loader (getcustomasset -> chess-rblx/assets/)
 │       ├── board.lua            # Interactive 8x8 board view & promotion picker
 │       └── palette.lua          # Ctrl+K Command Palette ("Find a command")
+├── assets/
+│   └── pieces/                  # 12 transparent 128x128 Staunton piece PNGs (wK..bP)
 ├── ui-lib/
 │   └── window.lua               # Lightweight draggable & resizable ScreenGui window manager
 ├── mods/

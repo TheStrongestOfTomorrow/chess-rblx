@@ -1,23 +1,148 @@
 --!optimize 2
 -- src/ui/board.lua
--- Interactive 8x8 Roblox chess board view with legal move indicators,
--- last-move/check highlights, board flipping, and pawn promotion picker.
+-- Interactive 8x8 Roblox chess board view rendering real piece PNG images
+-- (via src/ui/assets.lua getcustomasset cache or theme rbxassetid:// overrides)
+-- inside ImageLabel elements, with a clean styled circular badge fallback
+-- ("K", "Q", "R", "B", "N", "P") for standard Studio LocalScripts.
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
+local Assets = require("src.ui.assets")
 
 local M = {}
 
-local GLYPHS = {
-	[1]  = "♙", [2]  = "♘", [3]  = "♗", [4]  = "♖", [5]  = "♕", [6]  = "♔",
-	[-1] = "♟", [-2] = "♞", [-3] = "♝", [-4] = "♜", [-5] = "♛", [-6] = "♚",
+local PIECE_LABELS = {
+	[Engine.P_PAWN] = "P",
+	[Engine.P_KNIGHT] = "N",
+	[Engine.P_BISHOP] = "B",
+	[Engine.P_ROOK] = "R",
+	[Engine.P_QUEEN] = "Q",
+	[Engine.P_KING] = "K",
 }
 
+local PIECE_IMAGE_KEYS = Assets.PIECE_IMAGE_KEYS
 local FILES = { "a", "b", "c", "d", "e", "f", "g", "h" }
+
+local function createPieceWidget(parent, zBase)
+	local badge = Instance.new("Frame")
+	badge.Name = "PieceBadge"
+	badge.Size = UDim2.fromScale(0.78, 0.78)
+	badge.Position = UDim2.fromScale(0.11, 0.11)
+	badge.BorderSizePixel = 0
+	badge.Visible = false
+	badge.ZIndex = zBase
+	badge.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = badge
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = badge
+
+	local label = Instance.new("TextLabel")
+	label.Name = "PieceLetter"
+	label.Size = UDim2.fromScale(0.76, 0.76)
+	label.Position = UDim2.fromScale(0.12, 0.12)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.Text = ""
+	label.ZIndex = zBase + 1
+	label.Parent = badge
+
+	local image = Instance.new("ImageLabel")
+	image.Name = "PieceImage"
+	image.Size = UDim2.fromScale(0.86, 0.86)
+	image.Position = UDim2.fromScale(0.07, 0.07)
+	image.BackgroundTransparency = 1
+	image.ScaleType = Enum.ScaleType.Fit
+	image.Image = ""
+	image.Visible = false
+	image.ZIndex = zBase
+	image.Parent = parent
+
+	return {
+		badge = badge,
+		stroke = stroke,
+		label = label,
+		image = image,
+	}
+end
+
+local function resolvePieceImage(theme, assetLoader, piece)
+	-- 1. Theme-level rbxassetid:// overrides take highest priority.
+	local imgs = theme and theme.pieceImages
+	if type(imgs) == "table" then
+		local override = imgs[piece] or imgs[PIECE_IMAGE_KEYS[piece]]
+		if type(override) == "string" and override ~= "" then
+			return override
+		end
+	end
+	-- 2. Auto-cached getcustomasset PNG URI from chess-rblx/assets/.
+	if assetLoader then
+		local uri = assetLoader.getUri(piece)
+		if type(uri) == "string" and uri ~= "" then
+			return uri
+		end
+	end
+	return nil
+end
+
+local function renderPiece(widget, piece, theme, assetLoader)
+	if not piece or piece == 0 then
+		widget.badge.Visible = false
+		widget.image.Visible = false
+		return
+	end
+
+	local asset = resolvePieceImage(theme, assetLoader, piece)
+	if asset then
+		widget.badge.Visible = false
+		widget.image.Image = asset
+		widget.image.Visible = true
+		return
+	end
+
+	-- 3. Clean circular badge fallback when no image URI is available.
+	widget.image.Visible = false
+	local pt = Engine.typeOf(piece)
+	local isWhite = piece > 0
+	local scale = (pt == Engine.P_PAWN) and 0.68 or 0.78
+	local offset = (1 - scale) * 0.5
+
+	widget.badge.Size = UDim2.fromScale(scale, scale)
+	widget.badge.Position = UDim2.fromScale(offset, offset)
+	widget.label.Text = PIECE_LABELS[pt] or "?"
+
+	if isWhite then
+		local fill = theme.whitePieceFill or theme.whitePiece or { 250, 250, 252 }
+		local textCol = theme.whitePieceText or theme.blackPiece or { 24, 28, 36 }
+		local strokeCol = theme.whitePieceStroke or theme.blackPiece or { 52, 60, 74 }
+		widget.badge.BackgroundColor3 = Win.color3(fill)
+		widget.label.TextColor3 = Win.color3(textCol)
+		widget.stroke.Color = Win.color3(strokeCol)
+	else
+		local fill = theme.blackPieceFill or theme.blackPiece or { 28, 32, 40 }
+		local textCol = theme.blackPieceText or theme.whitePiece or { 244, 247, 252 }
+		local strokeCol = theme.blackPieceStroke or theme.whitePiece or { 214, 222, 235 }
+		widget.badge.BackgroundColor3 = Win.color3(fill)
+		widget.label.TextColor3 = Win.color3(textCol)
+		widget.stroke.Color = Win.color3(strokeCol)
+	end
+	widget.badge.Visible = true
+end
 
 function M.create(parent, opts)
 	opts = opts or {}
 	local theme = opts.theme
 	local onUserMove = opts.onMove
+	local assetLoader = opts.assets or Assets.createLoader({
+		baseUrl = opts.assetBaseUrl,
+		cacheDir = opts.assetCacheDir,
+		disabled = opts.disableCustomAssets,
+	})
 
 	local container = Instance.new("Frame")
 	container.Name = "BoardContainer"
@@ -90,23 +215,33 @@ function M.create(parent, opts)
 	promoStroke.Parent = promoCard
 
 	local promoButtons = {}
+	local promoWidgets = {}
 	local pendingPromos = nil
 	local promoTypes = { Engine.P_QUEEN, Engine.P_ROOK, Engine.P_BISHOP, Engine.P_KNIGHT }
 	for idx = 1, 4 do
 		local pbtn = Instance.new("TextButton")
+		pbtn.Name = "Promo_" .. PIECE_LABELS[promoTypes[idx]]
 		pbtn.Size = UDim2.fromOffset(46, 54)
 		pbtn.Position = UDim2.fromOffset(10 + (idx - 1) * 52, 10)
 		pbtn.BackgroundColor3 = Win.color3(theme.surfaceBg)
 		pbtn.BorderSizePixel = 0
-		pbtn.Font = Enum.Font.GothamBold
-		pbtn.TextSize = 32
-		pbtn.TextColor3 = Win.color3(theme.text)
-		pbtn.Text = GLYPHS[promoTypes[idx]]
+		pbtn.Text = ""
 		pbtn.ZIndex = 32
 		pbtn.Parent = promoCard
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0, 6)
 		c.Parent = pbtn
+
+		local holder = Instance.new("Frame")
+		holder.Size = UDim2.fromOffset(44, 44)
+		holder.Position = UDim2.fromOffset(1, 5)
+		holder.BackgroundTransparency = 1
+		holder.ZIndex = 33
+		holder.Parent = pbtn
+
+		local pWidget = createPieceWidget(holder, 33)
+		renderPiece(pWidget, promoTypes[idx], theme, assetLoader)
+
 		pbtn.MouseButton1Click:Connect(function()
 			local list = pendingPromos
 			promoOverlay.Visible = false
@@ -122,6 +257,7 @@ function M.create(parent, opts)
 			end
 		end)
 		promoButtons[idx] = pbtn
+		promoWidgets[idx] = pWidget
 	end
 
 	local function refreshLegalIndex()
@@ -139,7 +275,14 @@ function M.create(parent, opts)
 		end
 	end
 
-	local view = {}
+	local view = { assets = assetLoader }
+
+	local function refreshPromoPieces()
+		local sign = currentPos and currentPos.side or 1
+		for idx = 1, 4 do
+			renderPiece(promoWidgets[idx], sign * promoTypes[idx], theme, assetLoader)
+		end
+	end
 
 	local function sqToGrid(sq)
 		local f = sq % 8
@@ -190,19 +333,7 @@ function M.create(parent, opts)
 			cell.btn.BackgroundColor3 = Win.color3(bg)
 
 			local p = b[s]
-			if p ~= 0 then
-				cell.piece.Text = GLYPHS[p] or "?"
-				if p > 0 then
-					cell.piece.TextColor3 = Win.color3(theme.whitePiece)
-					cell.pieceStroke.Color = Win.color3(theme.blackPiece)
-				else
-					cell.piece.TextColor3 = Win.color3(theme.blackPiece)
-					cell.pieceStroke.Color = Win.color3(theme.whitePiece)
-				end
-				cell.piece.Visible = true
-			else
-				cell.piece.Visible = false
-			end
+			renderPiece(cell.piece, p, theme, assetLoader)
 
 			local tm = targetMap[s]
 			if tm then
@@ -247,10 +378,7 @@ function M.create(parent, opts)
 				elseif #matches > 1 then
 					-- Promotion choice
 					pendingPromos = matches
-					local sign = currentPos.side
-					for idx = 1, 4 do
-						promoButtons[idx].Text = GLYPHS[sign * promoTypes[idx]]
-					end
+					refreshPromoPieces()
 					promoOverlay.Visible = true
 					return
 				end
@@ -275,19 +403,7 @@ function M.create(parent, opts)
 		btn.AutoButtonColor = false
 		btn.Parent = gridFrame
 
-		local pieceLbl = Instance.new("TextLabel")
-		pieceLbl.Name = "Piece"
-		pieceLbl.Size = UDim2.fromScale(1, 1)
-		pieceLbl.BackgroundTransparency = 1
-		pieceLbl.Font = Enum.Font.GothamBold
-		pieceLbl.TextScaled = true
-		pieceLbl.ZIndex = 3
-		pieceLbl.Parent = btn
-
-		local pieceStroke = Instance.new("UIStroke")
-		pieceStroke.Thickness = 1.1
-		pieceStroke.Transparency = 0.25
-		pieceStroke.Parent = pieceLbl
+		local pieceWidget = createPieceWidget(btn, 3)
 
 		local dot = Instance.new("Frame")
 		dot.Name = "LegalDot"
@@ -296,7 +412,7 @@ function M.create(parent, opts)
 		dot.BackgroundTransparency = 0.2
 		dot.BorderSizePixel = 0
 		dot.Visible = false
-		dot.ZIndex = 4
+		dot.ZIndex = 5
 		dot.Parent = btn
 		local dc = Instance.new("UICorner")
 		dc.CornerRadius = UDim.new(1, 0)
@@ -304,11 +420,11 @@ function M.create(parent, opts)
 
 		local ring = Instance.new("Frame")
 		ring.Name = "CaptureRing"
-		ring.Size = UDim2.fromScale(0.86, 0.86)
-		ring.Position = UDim2.fromScale(0.07, 0.07)
+		ring.Size = UDim2.fromScale(0.88, 0.88)
+		ring.Position = UDim2.fromScale(0.06, 0.06)
 		ring.BackgroundTransparency = 1
 		ring.Visible = false
-		ring.ZIndex = 4
+		ring.ZIndex = 5
 		ring.Parent = btn
 		local rc = Instance.new("UICorner")
 		rc.CornerRadius = UDim.new(1, 0)
@@ -343,8 +459,7 @@ function M.create(parent, opts)
 
 		squares[s] = {
 			btn = btn,
-			piece = pieceLbl,
-			pieceStroke = pieceStroke,
+			piece = pieceWidget,
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
@@ -352,6 +467,12 @@ function M.create(parent, opts)
 			fileLbl = fileLbl,
 		}
 	end
+
+	-- Warm local getcustomasset PNG cache (sync if already cached, async download if first run).
+	assetLoader.warm(function()
+		refreshPromoPieces()
+		view.redraw()
+	end)
 
 	function view.setPosition(pos, last, isFlipped)
 		currentPos = pos
@@ -383,10 +504,10 @@ function M.create(parent, opts)
 		boardFrame.BackgroundColor3 = Win.color3(theme.border)
 		promoCard.BackgroundColor3 = Win.color3(theme.panelBg)
 		promoStroke.Color = Win.color3(theme.accent)
-		for _, pb in ipairs(promoButtons) do
-			pb.BackgroundColor3 = Win.color3(theme.surfaceBg)
-			pb.TextColor3 = Win.color3(theme.text)
+		for idx = 1, 4 do
+			promoButtons[idx].BackgroundColor3 = Win.color3(theme.surfaceBg)
 		end
+		refreshPromoPieces()
 		view.redraw()
 	end
 
