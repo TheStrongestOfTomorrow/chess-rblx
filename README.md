@@ -90,3 +90,7 @@ local sdk = loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrong
 ```
 
 Available SDK methods: `sdk.Search(fenOrPos, opts)`, `sdk.SetPreset(id)`, `sdk.SetTheme(id)`, `sdk.SetWeights(id)`, `sdk.ImportFEN(fen)`, `sdk.ImportPGN(pgn)`, `sdk.ExportPGN(game)`, `sdk.Toggle()`, `sdk.Unload()`.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
