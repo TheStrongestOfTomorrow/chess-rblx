@@ -213,6 +213,62 @@ do
 	check("Relay sendMove succeeds with mock transport", okSend and sentBody and sentBody:find("e2e4", 1, true) ~= nil)
 	local mv = relay.pollMove(1)
 	check("Relay pollMove decodes opponent move", mv ~= nil and mv.uci == "e7e5")
+
+	-- Piece PNG auto-caching loader tests (Studio fallback + executor cache hit/miss)
+	local Assets = require("src.ui.assets")
+	local studioLoader = Assets.createLoader({ env = {}, disabled = false, sync = true })
+	check("Assets loader disabled when getcustomasset unavailable", studioLoader.supported == false and studioLoader.warm() == false and studioLoader.getUri(6) == nil)
+
+	local mockFs = {}
+	local mockDirs = {}
+	local fetchCount = 0
+	local fakePng = "\137PNG\r\n\026\nFAKEPNG"
+	local mockEnv = {
+		getcustomasset = function(path) return "rbxasset://" .. path end,
+		writefile = function(path, data) mockFs[path] = data end,
+		isfile = function(path) return mockFs[path] ~= nil end,
+		makefolder = function(path) mockDirs[path] = true end,
+		isfolder = function(path) return mockDirs[path] == true end,
+		httpGet = function(url)
+			fetchCount = fetchCount + 1
+			if url:find("bQ%.png$") then
+				-- Also make sure bad non-PNG responses never overwrite cache if returned
+				return fakePng
+			end
+			return fakePng
+		end,
+	}
+	local execLoader = Assets.createLoader({ env = mockEnv, sync = true })
+	local warmed = execLoader.warm()
+	check("Assets loader warms all 12 PNGs on cache miss", warmed and execLoader.supported and fetchCount == 12)
+	check("Assets loader maps piece IDs and codes to getcustomasset URIs",
+		execLoader.getUri(6) == "rbxasset://chess-rblx/assets/wK.png"
+		and execLoader.getUri(-5) == "rbxasset://chess-rblx/assets/bQ.png"
+		and execLoader.getUri("bP") == "rbxasset://chess-rblx/assets/bP.png")
+	check("Assets loader created nested cache folder", mockDirs["chess-rblx"] == true and mockDirs["chess-rblx/assets"] == true)
+
+	-- Second run with populated cache should NOT refetch via HTTP
+	fetchCount = 0
+	mockEnv.getcustomasset = nil
+	mockEnv.getsynasset = function(path) return "synasset://" .. path end
+	local cachedLoader = Assets.createLoader({ env = mockEnv, sync = true })
+	cachedLoader.warm()
+	check("Assets loader hits disk cache on 2nd run and supports getsynasset", fetchCount == 0 and cachedLoader.getUri(1) == "synasset://chess-rblx/assets/wP.png")
+
+	-- Non-PNG error pages (e.g. HTML 404) must be rejected and never written to disk
+	local errFs = {}
+	local badLoader = Assets.createLoader({
+		sync = true,
+		env = {
+			getcustomasset = function(p) return "rbxasset://" .. p end,
+			writefile = function(p, d) errFs[p] = d end,
+			isfile = function(p) return errFs[p] ~= nil end,
+			makefolder = function() end,
+			httpGet = function() return "<html>404 Not Found</html>" end,
+		},
+	})
+	badLoader.warm()
+	check("Assets loader refuses to cache non-PNG HTTP responses", errFs["chess-rblx/assets/wK.png"] == nil and badLoader.getUri(6) == nil)
 end
 
 print("\n=== 6. SDK Headless Bootstrap & Bundle Verification ===")

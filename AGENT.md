@@ -31,7 +31,8 @@ This document preserves all architectural context, invariants, build/test proced
 | `src/core/fen.lua` | `toSAN`, `matchSAN`, `toUCI`, `matchUCI`, `exportPGN`, `importPGN` (handles PGN headers, `{comments}`, nested `(variations)`, NAGs). |
 | `src/core/engine.lua` | Public engine facade (`PRESETS`, `search`, `gameStatus`, `perft`, `divide`, board/FEN/PGN exports). |
 | `ui-lib/window.lua` | Draggable & resizable `ScreenGui` window manager (`createWindow`, `applyTheme`, `track`, `destroy`). |
-| `src/ui/board.lua` | Interactive 8×8 board grid, coordinate labels, click moves, legal dots/capture rings, promotion picker modal. |
+| `src/ui/assets.lua` | Auto-caching PNG piece loader (`getcustomasset`/`getsynasset` + `writefile`/`isfile`/`makefolder` -> `chess-rblx/assets/`), safe Studio fallback. |
+| `src/ui/board.lua` | Interactive 8×8 board grid, `ImageLabel` piece PNGs / `theme.pieceImages` overrides / circular badge fallback, legal dots, promotion picker. |
 | `src/ui/palette.lua` | `Ctrl+K` fuzzy-searchable Command Palette with keyboard navigation and inline text-prompt mode (for FEN/PGN/Relay URL). |
 | `src/ui/app.lua` | Workbench orchestrator wiring board, sidebar move log, async bot search cancellation tokens, vault, relay, and palette. |
 | `mods/themes.lua` | Built-in color themes (`slate_dark`, `classic_wood`, `emerald`, `midnight`). |

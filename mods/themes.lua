@@ -1,6 +1,12 @@
 --!optimize 2
 -- mods/themes.lua
 -- Built-in board and UI workbench themes. Users/mods can register more via mods.registry.
+--
+-- Optional piece customization fields supported on any theme:
+--   whitePieceFill / whitePieceText / whitePieceStroke : { r, g, b }
+--   blackPieceFill / blackPieceText / blackPieceStroke : { r, g, b }
+--   pieceImages : optional map of piece overrides using rbxassetid:// URLs,
+--                 keyed by signed piece id (1..6, -1..-6) or code ("wP".."bK").
 local function rgb(r, g, b)
 	return { r, g, b }
 end
@@ -25,6 +31,12 @@ local BUILTIN = {
 		mutedText = rgb(154, 164, 184),
 		whitePiece = rgb(252, 252, 252),
 		blackPiece = rgb(28, 30, 36),
+		whitePieceFill = rgb(248, 250, 252),
+		whitePieceText = rgb(24, 28, 36),
+		whitePieceStroke = rgb(52, 60, 74),
+		blackPieceFill = rgb(30, 34, 44),
+		blackPieceText = rgb(244, 247, 252),
+		blackPieceStroke = rgb(214, 222, 235),
 	},
 	{
 		id = "classic_wood",
@@ -45,6 +57,12 @@ local BUILTIN = {
 		mutedText = rgb(184, 160, 140),
 		whitePiece = rgb(255, 250, 242),
 		blackPiece = rgb(34, 24, 18),
+		whitePieceFill = rgb(252, 245, 232),
+		whitePieceText = rgb(44, 30, 20),
+		whitePieceStroke = rgb(104, 76, 56),
+		blackPieceFill = rgb(40, 28, 20),
+		blackPieceText = rgb(248, 236, 218),
+		blackPieceStroke = rgb(206, 174, 140),
 	},
 	{
 		id = "emerald",
@@ -65,6 +83,12 @@ local BUILTIN = {
 		mutedText = rgb(154, 176, 160),
 		whitePiece = rgb(254, 254, 250),
 		blackPiece = rgb(26, 30, 26),
+		whitePieceFill = rgb(252, 253, 246),
+		whitePieceText = rgb(26, 36, 28),
+		whitePieceStroke = rgb(62, 84, 68),
+		blackPieceFill = rgb(28, 34, 30),
+		blackPieceText = rgb(242, 248, 242),
+		blackPieceStroke = rgb(202, 222, 204),
 	},
 	{
 		id = "midnight",
@@ -85,6 +109,12 @@ local BUILTIN = {
 		mutedText = rgb(140, 152, 188),
 		whitePiece = rgb(240, 246, 255),
 		blackPiece = rgb(16, 18, 26),
+		whitePieceFill = rgb(234, 242, 255),
+		whitePieceText = rgb(18, 24, 42),
+		whitePieceStroke = rgb(112, 161, 255),
+		blackPieceFill = rgb(18, 20, 32),
+		blackPieceText = rgb(202, 218, 255),
+		blackPieceStroke = rgb(125, 95, 255),
 	},
 }
 

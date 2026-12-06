@@ -1,11 +1,11 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-4a4f9d889839
+-- Build: 1.0.0-9473b948dbee
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 17 modules, 114354 bytes of source.
+-- 18 modules, 125490 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
---   mods.themes                    2429 bytes  87963ee8d5679200
+--   mods.themes                    3712 bytes  26b65f7844b4e200
 --   mods.weights                   2055 bytes  5ff2ea781232b800
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
@@ -17,12 +17,13 @@
 --   src.core.zobrist               2304 bytes  75d47fd0ce9ac800
 --   src.net.relay                  4517 bytes  a4e99260553d8400
 --   src.storage.storage           10146 bytes  8046bb68092cd400
---   src.ui.app                    20410 bytes  3274d9e8d20f7c00
---   src.ui.board                  11028 bytes  b4806f90b3ce9800
+--   src.ui.app                    20570 bytes  87c3b3202db39c00
+--   src.ui.assets                  6062 bytes  c824addf04ced800
+--   src.ui.board                  14659 bytes  5864fc3831b79c00
 --   src.ui.palette                 9655 bytes  80aa37e0f91b4c00
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-4a4f9d889839"
+local __CHESS_BUILD = "1.0.0-9473b948dbee"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -142,6 +143,12 @@ __CHESS_MODULES["mods.themes"] = function(require)
 --!optimize 2
 -- mods/themes.lua
 -- Built-in board and UI workbench themes. Users/mods can register more via mods.registry.
+--
+-- Optional piece customization fields supported on any theme:
+--   whitePieceFill / whitePieceText / whitePieceStroke : { r, g, b }
+--   blackPieceFill / blackPieceText / blackPieceStroke : { r, g, b }
+--   pieceImages : optional map of piece overrides using rbxassetid:// URLs,
+--                 keyed by signed piece id (1..6, -1..-6) or code ("wP".."bK").
 local function rgb(r, g, b)
 	return { r, g, b }
 end
@@ -166,6 +173,12 @@ local BUILTIN = {
 		mutedText = rgb(154, 164, 184),
 		whitePiece = rgb(252, 252, 252),
 		blackPiece = rgb(28, 30, 36),
+		whitePieceFill = rgb(248, 250, 252),
+		whitePieceText = rgb(24, 28, 36),
+		whitePieceStroke = rgb(52, 60, 74),
+		blackPieceFill = rgb(30, 34, 44),
+		blackPieceText = rgb(244, 247, 252),
+		blackPieceStroke = rgb(214, 222, 235),
 	},
 	{
 		id = "classic_wood",
@@ -186,6 +199,12 @@ local BUILTIN = {
 		mutedText = rgb(184, 160, 140),
 		whitePiece = rgb(255, 250, 242),
 		blackPiece = rgb(34, 24, 18),
+		whitePieceFill = rgb(252, 245, 232),
+		whitePieceText = rgb(44, 30, 20),
+		whitePieceStroke = rgb(104, 76, 56),
+		blackPieceFill = rgb(40, 28, 20),
+		blackPieceText = rgb(248, 236, 218),
+		blackPieceStroke = rgb(206, 174, 140),
 	},
 	{
 		id = "emerald",
@@ -206,6 +225,12 @@ local BUILTIN = {
 		mutedText = rgb(154, 176, 160),
 		whitePiece = rgb(254, 254, 250),
 		blackPiece = rgb(26, 30, 26),
+		whitePieceFill = rgb(252, 253, 246),
+		whitePieceText = rgb(26, 36, 28),
+		whitePieceStroke = rgb(62, 84, 68),
+		blackPieceFill = rgb(28, 34, 30),
+		blackPieceText = rgb(242, 248, 242),
+		blackPieceStroke = rgb(202, 222, 204),
 	},
 	{
 		id = "midnight",
@@ -226,6 +251,12 @@ local BUILTIN = {
 		mutedText = rgb(140, 152, 188),
 		whitePiece = rgb(240, 246, 255),
 		blackPiece = rgb(16, 18, 26),
+		whitePieceFill = rgb(234, 242, 255),
+		whitePieceText = rgb(18, 24, 42),
+		whitePieceStroke = rgb(112, 161, 255),
+		blackPieceFill = rgb(18, 20, 32),
+		blackPieceText = rgb(202, 218, 255),
+		blackPieceStroke = rgb(125, 95, 255),
 	},
 }
 
@@ -2747,6 +2778,10 @@ function M.mount(context)
 		theme = currentTheme,
 		flipped = flipped,
 		humanSide = humanSide,
+		assetBaseUrl = context.assetBaseUrl,
+		assetCacheDir = context.assetCacheDir,
+		disableCustomAssets = context.disableCustomAssets,
+		assets = context.assets,
 		onMove = onUserMove,
 	})
 
@@ -3061,29 +3096,369 @@ return M
 end
 
 -- ==========================================================================
+-- src.ui.assets
+-- ==========================================================================
+__CHESS_MODULES["src.ui.assets"] = function(require)
+--!optimize 2
+-- src/ui/assets.lua
+-- Auto-caching PNG piece loader for Roblox clients with executor filesystem APIs
+-- (getcustomasset / getsynasset + writefile + isfile + makefolder).
+-- Fetches the 12 transparent Staunton piece PNGs (wK..bP) once, caches them under
+-- chess-rblx/assets/, and returns getcustomasset URIs. Falls back gracefully in
+-- standard Studio LocalScripts where custom asset APIs are unavailable.
+local M = {}
+
+M.DEFAULT_BASE_URL = "https://raw.githubusercontent.com/TheStrongestOfTomorrow/chess-rblx/main/assets/pieces"
+M.DEFAULT_CACHE_DIR = "chess-rblx/assets"
+M.PIECE_CODES = {
+	"wK", "wQ", "wR", "wB", "wN", "wP",
+	"bK", "bQ", "bR", "bB", "bN", "bP",
+}
+
+local PIECE_IMAGE_KEYS = {
+	[1]  = "wP", [2]  = "wN", [3]  = "wB", [4]  = "wR", [5]  = "wQ", [6]  = "wK",
+	[-1] = "bP", [-2] = "bN", [-3] = "bB", [-4] = "bR", [-5] = "bQ", [-6] = "bK",
+}
+M.PIECE_IMAGE_KEYS = PIECE_IMAGE_KEYS
+
+local PNG_MAGIC = "\137PNG\r\n\026\n"
+
+local function lookupGlobal(name, envOverride)
+	if type(envOverride) == "table" and envOverride[name] ~= nil then
+		return envOverride[name]
+	end
+	local v = rawget(_G, name)
+	if v ~= nil then return v end
+	if type(getgenv) == "function" then
+		local ok, g = pcall(getgenv)
+		if ok and type(g) == "table" and g[name] ~= nil then
+			return g[name]
+		end
+	end
+	return nil
+end
+
+local function resolveHttpGet(envOverride)
+	if type(envOverride) == "table" and type(envOverride.httpGet) == "function" then
+		return envOverride.httpGet
+	end
+	if type(game) == "userdata" or type(game) == "table" then
+		local ok, fn = pcall(function() return game.HttpGet end)
+		if ok and type(fn) == "function" then
+			return function(url)
+				return game:HttpGet(url)
+			end
+		end
+	end
+	local reqFn = lookupGlobal("request", envOverride) or lookupGlobal("http_request", envOverride)
+	if not reqFn then
+		local synTbl = lookupGlobal("syn", envOverride)
+		if type(synTbl) == "table" then reqFn = synTbl.request end
+	end
+	if type(reqFn) == "function" then
+		return function(url)
+			local ok, res = pcall(reqFn, { Url = url, Method = "GET" })
+			if ok and type(res) == "table" then
+				local code = res.StatusCode or res.status or 200
+				if code >= 200 and code < 300 then
+					return res.Body or res.body
+				end
+			end
+			return nil
+		end
+	end
+	return nil
+end
+
+function M.createLoader(opts)
+	opts = opts or {}
+	local envOverride = opts.env
+	local baseUrl = (opts.baseUrl or M.DEFAULT_BASE_URL):gsub("/+$", "")
+	local cacheDir = (opts.cacheDir or M.DEFAULT_CACHE_DIR):gsub("/+$", "")
+
+	local getCustomAsset = lookupGlobal("getcustomasset", envOverride) or lookupGlobal("getsynasset", envOverride)
+	local writeFile = lookupGlobal("writefile", envOverride)
+	local isFile = lookupGlobal("isfile", envOverride)
+	local makeFolder = lookupGlobal("makefolder", envOverride)
+	local isFolder = lookupGlobal("isfolder", envOverride)
+	local httpGet = resolveHttpGet(envOverride)
+
+	local supported = (
+		opts.disabled ~= true
+		and type(getCustomAsset) == "function"
+		and type(writeFile) == "function"
+		and type(isFile) == "function"
+		and type(makeFolder) == "function"
+	)
+
+	local uris = {}
+	local loading = false
+	local folderPrepared = false
+
+	local function ensureCacheDirs()
+		if not supported or folderPrepared then return end
+		local acc = {}
+		for part in cacheDir:gmatch("[^/]+") do
+			acc[#acc + 1] = part
+			local path = table.concat(acc, "/")
+			local exists = false
+			if type(isFolder) == "function" then
+				local ok, res = pcall(isFolder, path)
+				exists = ok and (res == true)
+			end
+			if not exists then
+				pcall(makeFolder, path)
+			end
+		end
+		folderPrepared = true
+	end
+
+	local function loadCachedOnly()
+		if not supported then return 0 end
+		local count = 0
+		for i = 1, #M.PIECE_CODES do
+			local code = M.PIECE_CODES[i]
+			local filePath = cacheDir .. "/" .. code .. ".png"
+			local okExists, exists = pcall(isFile, filePath)
+			if okExists and exists == true then
+				local okUri, uri = pcall(getCustomAsset, filePath)
+				if okUri and type(uri) == "string" and uri ~= "" then
+					uris[code] = uri
+					count = count + 1
+				end
+			end
+		end
+		return count
+	end
+
+	local function fetchMissing()
+		if not supported or type(httpGet) ~= "function" then
+			return 0
+		end
+		ensureCacheDirs()
+		local downloaded = 0
+		for i = 1, #M.PIECE_CODES do
+			local code = M.PIECE_CODES[i]
+			if not uris[code] then
+				local filePath = cacheDir .. "/" .. code .. ".png"
+				local okExists, exists = pcall(isFile, filePath)
+				if not (okExists and exists == true) or opts.forceRefresh == true then
+					local okFetch, body = pcall(httpGet, baseUrl .. "/" .. code .. ".png")
+					if okFetch and type(body) == "string" and #body >= 8 and string.sub(body, 1, 8) == PNG_MAGIC then
+						local okWrite = pcall(writeFile, filePath, body)
+						if okWrite then
+							downloaded = downloaded + 1
+						end
+					end
+				end
+				local okCheck, existsNow = pcall(isFile, filePath)
+				if okCheck and existsNow == true then
+					local okUri, uri = pcall(getCustomAsset, filePath)
+					if okUri and type(uri) == "string" and uri ~= "" then
+						uris[code] = uri
+					end
+				end
+			end
+		end
+		return downloaded
+	end
+
+	local loader = {
+		supported = supported,
+		baseUrl = baseUrl,
+		cacheDir = cacheDir,
+		uris = uris,
+	}
+
+	function loader.getUri(pieceOrCode)
+		if type(pieceOrCode) == "string" then
+			return uris[pieceOrCode]
+		end
+		local code = PIECE_IMAGE_KEYS[pieceOrCode]
+		return code and uris[code] or nil
+	end
+
+	function loader.warm(onReady)
+		if not supported then return false end
+		local cached = loadCachedOnly()
+		if cached == #M.PIECE_CODES and opts.forceRefresh ~= true then
+			if type(onReady) == "function" then pcall(onReady, uris) end
+			return true
+		end
+		if loading then return true end
+		loading = true
+
+		local function run()
+			fetchMissing()
+			loading = false
+			if type(onReady) == "function" then
+				pcall(onReady, uris)
+			end
+		end
+
+		if opts.sync ~= true and type(task) == "table" and type(task.spawn) == "function" then
+			task.spawn(run)
+		else
+			run()
+		end
+		return true
+	end
+
+	return loader
+end
+
+return M
+end
+
+-- ==========================================================================
 -- src.ui.board
 -- ==========================================================================
 __CHESS_MODULES["src.ui.board"] = function(require)
 --!optimize 2
 -- src/ui/board.lua
--- Interactive 8x8 Roblox chess board view with legal move indicators,
--- last-move/check highlights, board flipping, and pawn promotion picker.
+-- Interactive 8x8 Roblox chess board view rendering real piece PNG images
+-- (via src/ui/assets.lua getcustomasset cache or theme rbxassetid:// overrides)
+-- inside ImageLabel elements, with a clean styled circular badge fallback
+-- ("K", "Q", "R", "B", "N", "P") for standard Studio LocalScripts.
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
+local Assets = require("src.ui.assets")
 
 local M = {}
 
-local GLYPHS = {
-	[1]  = "♙", [2]  = "♘", [3]  = "♗", [4]  = "♖", [5]  = "♕", [6]  = "♔",
-	[-1] = "♟", [-2] = "♞", [-3] = "♝", [-4] = "♜", [-5] = "♛", [-6] = "♚",
+local PIECE_LABELS = {
+	[Engine.P_PAWN] = "P",
+	[Engine.P_KNIGHT] = "N",
+	[Engine.P_BISHOP] = "B",
+	[Engine.P_ROOK] = "R",
+	[Engine.P_QUEEN] = "Q",
+	[Engine.P_KING] = "K",
 }
 
+local PIECE_IMAGE_KEYS = Assets.PIECE_IMAGE_KEYS
 local FILES = { "a", "b", "c", "d", "e", "f", "g", "h" }
+
+local function createPieceWidget(parent, zBase)
+	local badge = Instance.new("Frame")
+	badge.Name = "PieceBadge"
+	badge.Size = UDim2.fromScale(0.78, 0.78)
+	badge.Position = UDim2.fromScale(0.11, 0.11)
+	badge.BorderSizePixel = 0
+	badge.Visible = false
+	badge.ZIndex = zBase
+	badge.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = badge
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = badge
+
+	local label = Instance.new("TextLabel")
+	label.Name = "PieceLetter"
+	label.Size = UDim2.fromScale(0.76, 0.76)
+	label.Position = UDim2.fromScale(0.12, 0.12)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.Text = ""
+	label.ZIndex = zBase + 1
+	label.Parent = badge
+
+	local image = Instance.new("ImageLabel")
+	image.Name = "PieceImage"
+	image.Size = UDim2.fromScale(0.86, 0.86)
+	image.Position = UDim2.fromScale(0.07, 0.07)
+	image.BackgroundTransparency = 1
+	image.ScaleType = Enum.ScaleType.Fit
+	image.Image = ""
+	image.Visible = false
+	image.ZIndex = zBase
+	image.Parent = parent
+
+	return {
+		badge = badge,
+		stroke = stroke,
+		label = label,
+		image = image,
+	}
+end
+
+local function resolvePieceImage(theme, assetLoader, piece)
+	-- 1. Theme-level rbxassetid:// overrides take highest priority.
+	local imgs = theme and theme.pieceImages
+	if type(imgs) == "table" then
+		local override = imgs[piece] or imgs[PIECE_IMAGE_KEYS[piece]]
+		if type(override) == "string" and override ~= "" then
+			return override
+		end
+	end
+	-- 2. Auto-cached getcustomasset PNG URI from chess-rblx/assets/.
+	if assetLoader then
+		local uri = assetLoader.getUri(piece)
+		if type(uri) == "string" and uri ~= "" then
+			return uri
+		end
+	end
+	return nil
+end
+
+local function renderPiece(widget, piece, theme, assetLoader)
+	if not piece or piece == 0 then
+		widget.badge.Visible = false
+		widget.image.Visible = false
+		return
+	end
+
+	local asset = resolvePieceImage(theme, assetLoader, piece)
+	if asset then
+		widget.badge.Visible = false
+		widget.image.Image = asset
+		widget.image.Visible = true
+		return
+	end
+
+	-- 3. Clean circular badge fallback when no image URI is available.
+	widget.image.Visible = false
+	local pt = Engine.typeOf(piece)
+	local isWhite = piece > 0
+	local scale = (pt == Engine.P_PAWN) and 0.68 or 0.78
+	local offset = (1 - scale) * 0.5
+
+	widget.badge.Size = UDim2.fromScale(scale, scale)
+	widget.badge.Position = UDim2.fromScale(offset, offset)
+	widget.label.Text = PIECE_LABELS[pt] or "?"
+
+	if isWhite then
+		local fill = theme.whitePieceFill or theme.whitePiece or { 250, 250, 252 }
+		local textCol = theme.whitePieceText or theme.blackPiece or { 24, 28, 36 }
+		local strokeCol = theme.whitePieceStroke or theme.blackPiece or { 52, 60, 74 }
+		widget.badge.BackgroundColor3 = Win.color3(fill)
+		widget.label.TextColor3 = Win.color3(textCol)
+		widget.stroke.Color = Win.color3(strokeCol)
+	else
+		local fill = theme.blackPieceFill or theme.blackPiece or { 28, 32, 40 }
+		local textCol = theme.blackPieceText or theme.whitePiece or { 244, 247, 252 }
+		local strokeCol = theme.blackPieceStroke or theme.whitePiece or { 214, 222, 235 }
+		widget.badge.BackgroundColor3 = Win.color3(fill)
+		widget.label.TextColor3 = Win.color3(textCol)
+		widget.stroke.Color = Win.color3(strokeCol)
+	end
+	widget.badge.Visible = true
+end
 
 function M.create(parent, opts)
 	opts = opts or {}
 	local theme = opts.theme
 	local onUserMove = opts.onMove
+	local assetLoader = opts.assets or Assets.createLoader({
+		baseUrl = opts.assetBaseUrl,
+		cacheDir = opts.assetCacheDir,
+		disabled = opts.disableCustomAssets,
+	})
 
 	local container = Instance.new("Frame")
 	container.Name = "BoardContainer"
@@ -3156,23 +3531,33 @@ function M.create(parent, opts)
 	promoStroke.Parent = promoCard
 
 	local promoButtons = {}
+	local promoWidgets = {}
 	local pendingPromos = nil
 	local promoTypes = { Engine.P_QUEEN, Engine.P_ROOK, Engine.P_BISHOP, Engine.P_KNIGHT }
 	for idx = 1, 4 do
 		local pbtn = Instance.new("TextButton")
+		pbtn.Name = "Promo_" .. PIECE_LABELS[promoTypes[idx]]
 		pbtn.Size = UDim2.fromOffset(46, 54)
 		pbtn.Position = UDim2.fromOffset(10 + (idx - 1) * 52, 10)
 		pbtn.BackgroundColor3 = Win.color3(theme.surfaceBg)
 		pbtn.BorderSizePixel = 0
-		pbtn.Font = Enum.Font.GothamBold
-		pbtn.TextSize = 32
-		pbtn.TextColor3 = Win.color3(theme.text)
-		pbtn.Text = GLYPHS[promoTypes[idx]]
+		pbtn.Text = ""
 		pbtn.ZIndex = 32
 		pbtn.Parent = promoCard
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0, 6)
 		c.Parent = pbtn
+
+		local holder = Instance.new("Frame")
+		holder.Size = UDim2.fromOffset(44, 44)
+		holder.Position = UDim2.fromOffset(1, 5)
+		holder.BackgroundTransparency = 1
+		holder.ZIndex = 33
+		holder.Parent = pbtn
+
+		local pWidget = createPieceWidget(holder, 33)
+		renderPiece(pWidget, promoTypes[idx], theme, assetLoader)
+
 		pbtn.MouseButton1Click:Connect(function()
 			local list = pendingPromos
 			promoOverlay.Visible = false
@@ -3188,6 +3573,7 @@ function M.create(parent, opts)
 			end
 		end)
 		promoButtons[idx] = pbtn
+		promoWidgets[idx] = pWidget
 	end
 
 	local function refreshLegalIndex()
@@ -3205,7 +3591,14 @@ function M.create(parent, opts)
 		end
 	end
 
-	local view = {}
+	local view = { assets = assetLoader }
+
+	local function refreshPromoPieces()
+		local sign = currentPos and currentPos.side or 1
+		for idx = 1, 4 do
+			renderPiece(promoWidgets[idx], sign * promoTypes[idx], theme, assetLoader)
+		end
+	end
 
 	local function sqToGrid(sq)
 		local f = sq % 8
@@ -3256,19 +3649,7 @@ function M.create(parent, opts)
 			cell.btn.BackgroundColor3 = Win.color3(bg)
 
 			local p = b[s]
-			if p ~= 0 then
-				cell.piece.Text = GLYPHS[p] or "?"
-				if p > 0 then
-					cell.piece.TextColor3 = Win.color3(theme.whitePiece)
-					cell.pieceStroke.Color = Win.color3(theme.blackPiece)
-				else
-					cell.piece.TextColor3 = Win.color3(theme.blackPiece)
-					cell.pieceStroke.Color = Win.color3(theme.whitePiece)
-				end
-				cell.piece.Visible = true
-			else
-				cell.piece.Visible = false
-			end
+			renderPiece(cell.piece, p, theme, assetLoader)
 
 			local tm = targetMap[s]
 			if tm then
@@ -3313,10 +3694,7 @@ function M.create(parent, opts)
 				elseif #matches > 1 then
 					-- Promotion choice
 					pendingPromos = matches
-					local sign = currentPos.side
-					for idx = 1, 4 do
-						promoButtons[idx].Text = GLYPHS[sign * promoTypes[idx]]
-					end
+					refreshPromoPieces()
 					promoOverlay.Visible = true
 					return
 				end
@@ -3341,19 +3719,7 @@ function M.create(parent, opts)
 		btn.AutoButtonColor = false
 		btn.Parent = gridFrame
 
-		local pieceLbl = Instance.new("TextLabel")
-		pieceLbl.Name = "Piece"
-		pieceLbl.Size = UDim2.fromScale(1, 1)
-		pieceLbl.BackgroundTransparency = 1
-		pieceLbl.Font = Enum.Font.GothamBold
-		pieceLbl.TextScaled = true
-		pieceLbl.ZIndex = 3
-		pieceLbl.Parent = btn
-
-		local pieceStroke = Instance.new("UIStroke")
-		pieceStroke.Thickness = 1.1
-		pieceStroke.Transparency = 0.25
-		pieceStroke.Parent = pieceLbl
+		local pieceWidget = createPieceWidget(btn, 3)
 
 		local dot = Instance.new("Frame")
 		dot.Name = "LegalDot"
@@ -3362,7 +3728,7 @@ function M.create(parent, opts)
 		dot.BackgroundTransparency = 0.2
 		dot.BorderSizePixel = 0
 		dot.Visible = false
-		dot.ZIndex = 4
+		dot.ZIndex = 5
 		dot.Parent = btn
 		local dc = Instance.new("UICorner")
 		dc.CornerRadius = UDim.new(1, 0)
@@ -3370,11 +3736,11 @@ function M.create(parent, opts)
 
 		local ring = Instance.new("Frame")
 		ring.Name = "CaptureRing"
-		ring.Size = UDim2.fromScale(0.86, 0.86)
-		ring.Position = UDim2.fromScale(0.07, 0.07)
+		ring.Size = UDim2.fromScale(0.88, 0.88)
+		ring.Position = UDim2.fromScale(0.06, 0.06)
 		ring.BackgroundTransparency = 1
 		ring.Visible = false
-		ring.ZIndex = 4
+		ring.ZIndex = 5
 		ring.Parent = btn
 		local rc = Instance.new("UICorner")
 		rc.CornerRadius = UDim.new(1, 0)
@@ -3409,8 +3775,7 @@ function M.create(parent, opts)
 
 		squares[s] = {
 			btn = btn,
-			piece = pieceLbl,
-			pieceStroke = pieceStroke,
+			piece = pieceWidget,
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
@@ -3418,6 +3783,12 @@ function M.create(parent, opts)
 			fileLbl = fileLbl,
 		}
 	end
+
+	-- Warm local getcustomasset PNG cache (sync if already cached, async download if first run).
+	assetLoader.warm(function()
+		refreshPromoPieces()
+		view.redraw()
+	end)
 
 	function view.setPosition(pos, last, isFlipped)
 		currentPos = pos
@@ -3449,10 +3820,10 @@ function M.create(parent, opts)
 		boardFrame.BackgroundColor3 = Win.color3(theme.border)
 		promoCard.BackgroundColor3 = Win.color3(theme.panelBg)
 		promoStroke.Color = Win.color3(theme.accent)
-		for _, pb in ipairs(promoButtons) do
-			pb.BackgroundColor3 = Win.color3(theme.surfaceBg)
-			pb.TextColor3 = Win.color3(theme.text)
+		for idx = 1, 4 do
+			promoButtons[idx].BackgroundColor3 = Win.color3(theme.surfaceBg)
 		end
+		refreshPromoPieces()
 		view.redraw()
 	end
 

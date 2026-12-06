@@ -1,13 +1,35 @@
 --!optimize 2
 -- tools/bundle.lua
 -- Deterministic single-file Luau bundler:
---   src/ + ui-lib/ + mods/ + init.lua -> dist/chess.lua + dist/chess.manifest.json
+--   mods/ + src/ (including src/ui/assets.lua) + ui-lib/ + init.lua
+--   -> dist/chess.lua + dist/chess.manifest.json
 --
 -- Usage:
 --   luajit tools/bundle.lua          (or lua tools/bundle.lua)
 --   luajit tools/bundle.lua --check  (verify dist/chess.lua matches current sources)
 local WINDOWS = package.config:sub(1, 1) == "\\"
 local loadChunk = loadstring or load
+
+local REQUIRED_MODULES = {
+	"mods.registry",
+	"mods.themes",
+	"mods.weights",
+	"src.core.bit32",
+	"src.core.board",
+	"src.core.engine",
+	"src.core.evaluate",
+	"src.core.fen",
+	"src.core.moves",
+	"src.core.search",
+	"src.core.zobrist",
+	"src.net.relay",
+	"src.storage.storage",
+	"src.ui.app",
+	"src.ui.assets",
+	"src.ui.board",
+	"src.ui.palette",
+	"ui-lib.window",
+}
 
 local checkOnly = false
 for _, opt in ipairs(arg or {}) do
@@ -79,6 +101,7 @@ end
 
 local ROOTS = { "mods", "src", "ui-lib" }
 local modules = {}
+local foundById = {}
 for _, root in ipairs(ROOTS) do
 	for _, path in ipairs(listLuaFiles(root)) do
 		local normalized = path:gsub("^%./", "")
@@ -96,13 +119,15 @@ for _, root in ipairs(ROOTS) do
 				os.exit(1)
 			end
 		end
-		modules[#modules + 1] = {
+		local rec = {
 			id = id,
 			path = normalized,
 			source = source,
 			bytes = #source,
 			hash = dual32Hash(source),
 		}
+		modules[#modules + 1] = rec
+		foundById[id] = true
 	end
 end
 
@@ -110,6 +135,13 @@ table.sort(modules, function(a, b) return a.id < b.id end)
 if #modules == 0 then
 	io.stderr:write("No Lua modules found under mods/, src/, or ui-lib/\n")
 	os.exit(1)
+end
+
+for _, reqId in ipairs(REQUIRED_MODULES) do
+	if not foundById[reqId] then
+		io.stderr:write("Bundle refused: missing required module " .. reqId .. "\n")
+		os.exit(1)
+	end
 end
 
 local bootSource = readFile("init.lua")

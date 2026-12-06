@@ -349,6 +349,10 @@ function M.mount(context)
 		theme = currentTheme,
 		flipped = flipped,
 		humanSide = humanSide,
+		assetBaseUrl = context.assetBaseUrl,
+		assetCacheDir = context.assetCacheDir,
+		disableCustomAssets = context.disableCustomAssets,
+		assets = context.assets,
 		onMove = onUserMove,
 	})
 
