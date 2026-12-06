@@ -45,9 +45,15 @@ This document preserves all architectural context, invariants, build/test proced
 | `examples/relay_server/server.py` | Zero-dependency Python 3 2P HTTP relay server for PC & Android Termux (`cloudflared` Quick Tunnel ready). |
 | `docs/RELAY_TUTORIAL.md` | Full 2-player relay tutorial (`cloudflared`, Termux, `file://`, API spec). |
 | `tools/bundle.lua` | Deterministic bundler (`mods/` + `src/` + `ui-lib/` + `init.lua` → `dist/chess.lua` + `dist/chess.manifest.json`). Supports `--check`. |
+| `tools/uci_engine.lua` | Standard UCI chess engine interface for `luajit` / Stockfish match runners & GUIs. |
+| `tools/eval_features.lua` | Extracts 475-dim sparse features matching `src/core/evaluate.lua` 1:1 & patches trained weights back into Lua. |
+| `tools/arena.lua` | Headless tactical/NPS benchmark & paired self-play SPRT Elo gauntlet. |
+| `tools/train_stockfish.py` | Stockfish-distilled Texel evaluation trainer, quiet-position generator, and Stockfish UCI Elo calibration runner. |
 | `test/run.lua` | Headless Perft + Zobrist + FEN/PGN + tactics + 2,500-node yield + mods/vault/relay + SDK + `dist/chess.lua` test suite. |
 | `examples/embedding/` | `host_script.lua` (Roblox `getgenv()` embedding) and `headless_bot.lua` (CLI/ServerScript usage). |
 | `.github/workflows/build.yml` | CI workflow: runs `luajit test/run.lua`, builds `dist/chess.lua`, updates `README.md` loadstring block, pushes to `main`. |
+| `.github/workflows/elo-benchmark.yml` | PR & manual workflow running tactical benchmarks + Stockfish UCI calibration & self-play Elo comparison. |
+| `.github/workflows/train-stockfish.yml` | Manual GitHub Action that labels quiet positions with Stockfish, runs Texel Adam training, validates Elo gain, and opens a PR. |
 
 ---
 

@@ -243,6 +243,53 @@ do
 	local opFrT = Engine.detectOpening(pFrT.moves)
 	checkEq("Transposition to French Defense detected", opFrT.eco .. " " .. opFrT.name, "C00 French Defense")
 
+	-- Alien Gambit, Martian Gambit, Nakhmanson, Rousseau, Semi-Slav Marshall & full book/opening validation
+	local okOpen, badOpen = Engine.validateOpenings()
+	check("All " .. tostring(Engine.openingCount()) .. " ECO openings & gambits compile with legal UCI moves", okOpen, badOpen and table.concat(badOpen, "; "))
+	local okBook, badBook = Engine.validateBook()
+	check("All mainline & gambit book sequences compile cleanly", okBook, badBook and table.concat(badBook, "; "))
+
+	local pAlien = Engine.importPGN("1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 *")
+	checkEq("Alien Gambit detected (B15)", Engine.detectOpening(pAlien.moves).name, "Caro-Kann: Alien Gambit")
+
+	local pMartian = Engine.importPGN("1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng5 Bg6 6. N1f3 h6 7. Ne6 *")
+	checkEq("Martian Gambit detected (B15)", Engine.detectOpening(pMartian.moves).name, "Caro-Kann: Martian Gambit")
+
+	local pNakh = Engine.importPGN("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d4 exd4 5. O-O Nxe4 6. Nc3 *")
+	checkEq("Nakhmanson Gambit detected (C56)", Engine.detectOpening(pNakh.moves).name, "Italian: Nakhmanson Gambit")
+
+	local pRous = Engine.importPGN("1. e4 e5 2. Nf3 Nc6 3. Bc4 f5 *")
+	checkEq("Rousseau Gambit detected (C50)", Engine.detectOpening(pRous.moves).name, "Italian: Rousseau Gambit")
+
+	local pMarsh = Engine.importPGN("1. d4 d5 2. c4 c6 3. Nc3 e6 4. e4 *")
+	checkEq("Semi-Slav Marshall Gambit detected (D31)", Engine.detectOpening(pMarsh.moves).name, "Semi-Slav: Marshall Gambit")
+
+	-- Gambit book plays Nxf7 vs mainline c5 refutation against Alien Gambit
+	local preAlien = Engine.importPGN("1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Ng5 h6 *")
+	local gambitReply = Engine.bookMove(preAlien.pos, { deterministic = true, gambitBook = true })
+	check("Gambit book executes Alien Gambit Nxf7", gambitReply ~= nil and Engine.toUCI(gambitReply) == "g5f7")
+	local antiAlienPos = pAlien.pos
+	Engine.applyMove(antiAlienPos, Engine.matchUCI(antiAlienPos, "e8f7"))
+	Engine.applyMove(antiAlienPos, Engine.matchUCI(antiAlienPos, "g1f3"))
+	local refutation = Engine.bookMove(antiAlienPos, { deterministic = true, gambitBook = false })
+	check("Mainline book knows Stockfish refutation 7... c5 vs Alien Gambit", refutation ~= nil and Engine.toUCI(refutation) == "c6c5")
+
+	-- Feature extractor alignment with EV.evaluate (crucial for Stockfish Texel distillation)
+	local baseVec = Engine.packWeights(Engine.DEFAULT_WEIGHTS)
+	local maxFeatureDiff = 0
+	for _, fStr in ipairs({
+		"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+		"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+		"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+		"r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 6",
+	}) do
+		local fp = Engine.fromFEN(fStr)
+		local sp = Engine.extractFeatures(fp)
+		local diff = math.abs(Engine.dotFeatures(sp, baseVec) - Engine.evaluate(fp))
+		if diff > maxFeatureDiff then maxFeatureDiff = diff end
+	end
+	check("Feature extractor matches evaluate() within <= 4 cp rounding", maxFeatureDiff <= 4, maxFeatureDiff)
+
 	-- King safety / positional test: castled king with intact f2/g2/h2 pawn shield beats exposed king
 	local safePos = Engine.evaluate(Engine.fromFEN("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 6"))
 	local exposedPos = Engine.evaluate(Engine.fromFEN("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2P2/R1BQ1RK1 w - - 0 6"))

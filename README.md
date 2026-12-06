@@ -21,7 +21,9 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrongestOfTomorro
 chess-rblx/
 ├── .github/
 │   └── workflows/
-│       └── build.yml            # CI: LuaJIT Perft tests -> bundle -> README update -> push
+│       ├── build.yml            # CI: LuaJIT Perft tests -> bundle -> README update -> push
+│       ├── elo-benchmark.yml    # PR/manual tactical, self-play & Stockfish Elo calibration
+│       └── train-stockfish.yml  # Manual Stockfish Texel evaluation distillation & auto-PR
 ├── init.lua                     # Entrypoint & getgenv()/module embedding SDK
 ├── README.md
 ├── docs/
@@ -56,7 +58,11 @@ chess-rblx/
 │   ├── themes.lua               # Built-in color themes (Slate Dark, Wood, Emerald, Midnight)
 │   └── weights.lua              # Built-in PST profiles (Balanced, Aggressive, Positional, Endgame)
 ├── tools/
-│   └── bundle.lua               # Deterministic single-file bundler -> dist/chess.lua
+│   ├── bundle.lua               # Deterministic single-file bundler -> dist/chess.lua
+│   ├── uci_engine.lua           # Standard UCI protocol wrapper for Stockfish & GUIs
+│   ├── eval_features.lua        # Exact 475-dim sparse feature extractor & weight patcher
+│   ├── arena.lua                # Headless tactical suite & self-play SPRT Elo gauntlet
+│   └── train_stockfish.py       # Stockfish-labeled Texel Adam trainer & UCI match runner
 ├── test/
 │   └── run.lua                  # Headless Perft, Zobrist, FEN/PGN, search, UI & bundle suite
 ├── examples/
@@ -96,10 +102,10 @@ Copy the printed `https://*.trycloudflare.com` URL (valid as long as the termina
 
 *(Testing two clients on the same device? Use **`Relay: Use Local File Relay (writefile/readfile)`** — no server required.)*
 
-## Running Tests & Building
+## Running Tests, Training with Stockfish & Building
 
 ```bash
-# Run headless Perft (Startpos depth 1-4, Kiwipete, Pos 3-5), FEN/PGN, search & vault tests
+# Run headless Perft (Startpos depth 1-4, Kiwipete, Pos 3-5), FEN/PGN, openings & vault tests
 luajit test/run.lua
 
 # Build deterministic single-file Roblox bundle -> dist/chess.lua
@@ -107,6 +113,13 @@ luajit tools/bundle.lua
 
 # Verify dist/chess.lua matches current sources
 luajit tools/bundle.lua --check
+
+# Run tactical NPS benchmark or self-play SPRT gauntlet
+luajit tools/arena.lua --tactical --depth 4 --time 0.6
+luajit tools/arena.lua --match --games 20 --weightsA aggressive --weightsB balanced
+
+# Train evaluation weights with Stockfish locally (or run GitHub Action "Train Eval with Stockfish")
+python3 tools/train_stockfish.py --positions 10000 --sf-depth 8 --epochs 200 --apply
 ```
 
 ## Embedding SDK

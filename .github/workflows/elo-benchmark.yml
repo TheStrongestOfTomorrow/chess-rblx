@@ -1,0 +1,72 @@
+name: Engine Elo & Stockfish Benchmark
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/core/**"
+      - "mods/**"
+      - "tools/**"
+  workflow_dispatch:
+    inputs:
+      games:
+        description: "Calibration games vs Stockfish"
+        required: false
+        default: "8"
+      sf_elo:
+        description: "Stockfish UCI_Elo opponent rating"
+        required: false
+        default: "1450"
+
+permissions:
+  contents: read
+
+jobs:
+  elo-benchmark:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install LuaJIT, Stockfish, and NumPy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit stockfish python3-numpy
+
+      - name: Run Tactical & NPS Benchmark
+        run: |
+          luajit tools/arena.lua --tactical --depth 4 --time 0.6 --strict
+
+      - name: Verify UCI & Feature Pipeline
+        run: |
+          python3 tools/train_stockfish.py --smoke-test
+
+      - name: Run Stockfish Calibration Match
+        run: |
+          python3 tools/train_stockfish.py \
+            --eval-only \
+            --games "${{ github.event.inputs.games || '8' }}" \
+            --sf-elo "${{ github.event.inputs.sf_elo || '1450' }}" \
+            --movetime-ms 120 \
+            --summary-out /tmp/benchmark_summary.md
+          cat /tmp/benchmark_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Self-Play Check vs Base Weights (if PR)
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p /tmp/base_repo
+          git archive origin/main | tar -x -C /tmp/base_repo
+          if [ -f /tmp/base_repo/tools/eval_features.lua ]; then
+            (cd /tmp/base_repo && luajit tools/eval_features.lua --dump-baseline > /tmp/base_weights.json)
+            luajit tools/arena.lua \
+              --match \
+              --games 10 \
+              --depth 4 \
+              --time 0.12 \
+              --weightsA balanced \
+              --weightsB /tmp/base_weights.json >> "$GITHUB_STEP_SUMMARY"
+          fi
