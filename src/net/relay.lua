@@ -1,13 +1,20 @@
 --!optimize 2
 -- src/net/relay.lua
--- Optional HTTP relay adapter (sendMove / pollMove) for 2-player matches.
--- Works with Roblox HttpService, executor request() / http_request(), or
--- injected custom transport functions for standalone tests.
+-- Optional 2-player relay adapter (sendMove / pollMove) supporting:
+--   1. HTTP relay (executor request()/http_request()/syn.request or HttpService)
+--   2. Local file relay ("file://<room>" via writefile/readfile for same-device 2P)
+--   3. Custom injected transport functions for standalone tests
 local Storage = require("src.storage.storage")
 
 local M = {}
 
-local function resolveTransport(customHttp)
+local function sanitizeName(s, fallback)
+	local clean = tostring(s or ""):gsub("[^%w%-%_]", "")
+	if clean == "" then return fallback or "default" end
+	return clean
+end
+
+local function resolveHttpTransport(customHttp)
 	if type(customHttp) == "function" then
 		return customHttp
 	end
@@ -63,39 +70,113 @@ end
 function M.create(opts)
 	opts = opts or {}
 	local baseUrl = (opts.baseUrl or ""):gsub("/+$", "")
-	local roomId = opts.roomId or "default"
-	local playerId = opts.playerId or "player1"
-	local transport = resolveTransport(opts.transport)
+	local roomId = sanitizeName(opts.roomId, "default")
+	local playerId = tostring(opts.playerId or "player1")
+	local fileDir = (opts.fileDir or "chess-rblx/relay"):gsub("/+$", "")
+	local fs = opts.fs or Storage.createFS({ env = opts.env, useLuaIO = opts.useLuaIO, memoryStore = opts.memoryStore })
+	local customTransport = (type(opts.transport) == "function") and opts.transport or nil
+	local httpTransport = resolveHttpTransport(customTransport)
 
 	local adapter = {
-		enabled = (baseUrl ~= "" and transport ~= nil),
+		enabled = false,
+		mode = "none",
 		baseUrl = baseUrl,
 		roomId = roomId,
 		playerId = playerId,
 		lastPly = 0,
+		fs = fs,
 	}
+
+	local function refreshMode()
+		local isFileMode = (opts.transport == "file") or (baseUrl:sub(1, 7) == "file://")
+		if isFileMode then
+			local urlRoom = baseUrl:sub(8):gsub("^/+", "")
+			if urlRoom ~= "" then
+				roomId = sanitizeName(urlRoom, roomId)
+				adapter.roomId = roomId
+			end
+			adapter.mode = "file"
+			adapter.enabled = (fs ~= nil)
+		elseif baseUrl ~= "" and httpTransport ~= nil then
+			adapter.mode = "http"
+			adapter.enabled = true
+		else
+			adapter.mode = "none"
+			adapter.enabled = false
+		end
+	end
+	refreshMode()
+
+	local function roomFilePath()
+		return fileDir .. "/" .. sanitizeName(roomId, "default") .. ".json"
+	end
 
 	function adapter.configure(cfg)
 		if cfg.baseUrl ~= nil then baseUrl = (cfg.baseUrl):gsub("/+$", ""); adapter.baseUrl = baseUrl end
-		if cfg.roomId ~= nil then roomId = cfg.roomId; adapter.roomId = roomId end
-		if cfg.playerId ~= nil then playerId = cfg.playerId; adapter.playerId = playerId end
-		if cfg.transport ~= nil then transport = resolveTransport(cfg.transport) end
-		adapter.enabled = (baseUrl ~= "" and transport ~= nil)
+		if cfg.roomId ~= nil then roomId = sanitizeName(cfg.roomId, "default"); adapter.roomId = roomId end
+		if cfg.playerId ~= nil then playerId = tostring(cfg.playerId); adapter.playerId = playerId end
+		if cfg.transport ~= nil then
+			opts.transport = cfg.transport
+			if type(cfg.transport) == "function" then
+				httpTransport = cfg.transport
+			elseif cfg.transport ~= "file" then
+				httpTransport = resolveHttpTransport(nil)
+			end
+		end
+		refreshMode()
+	end
+
+	function adapter.reset()
+		adapter.lastPly = 0
+		if not adapter.enabled then return false end
+		if adapter.mode == "file" then
+			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {} }))
+		end
+		return true
 	end
 
 	function adapter.sendMove(payload)
 		if not adapter.enabled then
 			return false, "relay not configured"
 		end
-		local body = Storage.encodeJSON({
+		local record = {
 			roomId = roomId,
 			playerId = playerId,
 			ply = payload.ply or 0,
 			uci = payload.uci or "",
 			san = payload.san or "",
 			fen = payload.fen or "",
-		})
-		local ok, status, resBody = transport({
+		}
+		if adapter.mode == "file" then
+			local path = roomFilePath()
+			local state = { roomId = roomId, moves = {} }
+			local existing = fs.readText(path)
+			if existing then
+				local parsed = Storage.decodeJSON(existing)
+				if type(parsed) == "table" and type(parsed.moves) == "table" then
+					state.moves = parsed.moves
+				end
+			end
+			local replaced = false
+			for i = 1, #state.moves do
+				if state.moves[i].ply == record.ply and state.moves[i].playerId == record.playerId then
+					state.moves[i] = record
+					replaced = true
+					break
+				end
+			end
+			if not replaced then
+				state.moves[#state.moves + 1] = record
+			end
+			local ok, err = fs.writeText(path, Storage.encodeJSON(state))
+			if ok and record.ply > adapter.lastPly then
+				adapter.lastPly = record.ply
+			end
+			return ok, err
+		end
+
+		local body = Storage.encodeJSON(record)
+		local ok, status, resBody = httpTransport({
 			url = baseUrl .. "/rooms/" .. roomId .. "/moves",
 			method = "POST",
 			headers = { ["Content-Type"] = "application/json" },
@@ -116,8 +197,24 @@ function M.create(opts)
 			return nil, "relay not configured"
 		end
 		local since = afterPly or adapter.lastPly
+
+		if adapter.mode == "file" then
+			local raw = fs.readText(roomFilePath())
+			if not raw then return nil end
+			local data = Storage.decodeJSON(raw)
+			if type(data) ~= "table" or type(data.moves) ~= "table" then return nil end
+			for i = 1, #data.moves do
+				local mv = data.moves[i]
+				if mv.ply and mv.ply > since and (not mv.playerId or mv.playerId ~= playerId) then
+					if mv.ply > adapter.lastPly then adapter.lastPly = mv.ply end
+					return mv
+				end
+			end
+			return nil
+		end
+
 		local url = string.format("%s/rooms/%s/moves?after=%d&player=%s", baseUrl, roomId, since, playerId)
-		local ok, status, resBody = transport({
+		local ok, status, resBody = httpTransport({
 			url = url,
 			method = "GET",
 			headers = { ["Accept"] = "application/json" },
@@ -130,15 +227,20 @@ function M.create(opts)
 			return nil, err or "invalid JSON"
 		end
 		if type(data) == "table" and data.uci and (not data.ply or data.ply > since) then
+			if data.playerId and data.playerId == playerId then
+				return nil
+			end
 			if data.ply then adapter.lastPly = data.ply end
 			return data
 		end
 		if type(data) == "table" and type(data.moves) == "table" and #data.moves > 0 then
-			local mv = data.moves[1]
-			if mv.ply and mv.ply > adapter.lastPly then
-				adapter.lastPly = mv.ply
+			for i = 1, #data.moves do
+				local mv = data.moves[i]
+				if (not mv.ply or mv.ply > since) and (not mv.playerId or mv.playerId ~= playerId) then
+					if mv.ply then adapter.lastPly = mv.ply end
+					return mv
+				end
 			end
-			return mv
 		end
 		return nil
 	end

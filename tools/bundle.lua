@@ -16,6 +16,7 @@ local REQUIRED_MODULES = {
 	"mods.weights",
 	"src.core.bit32",
 	"src.core.board",
+	"src.core.book",
 	"src.core.engine",
 	"src.core.evaluate",
 	"src.core.fen",

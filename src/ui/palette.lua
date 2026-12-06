@@ -1,7 +1,7 @@
 --!optimize 2
 -- src/ui/palette.lua
 -- ProjectUAI-style Ctrl+K Command Palette ("Find a command") with fuzzy filter,
--- keyboard navigation, and inline text-prompt mode for FEN / PGN / Relay URLs.
+-- keyboard navigation, dynamic submenus, and inline text-prompt mode.
 local Win = require("ui-lib.window")
 
 local M = {}
@@ -76,7 +76,7 @@ function M.create(window, opts)
 	searchBox.TextSize = 13
 	searchBox.TextColor3 = Win.color3(theme.text)
 	searchBox.PlaceholderColor3 = Win.color3(theme.mutedText)
-	searchBox.PlaceholderText = "Find a command (ELO preset, Flip, Import FEN, Theme, Unload)..."
+	searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
 	searchBox.Text = ""
 	searchBox.ClearTextOnFocus = false
 	searchBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -125,6 +125,8 @@ function M.create(window, opts)
 	local selectedIdx = 1
 	local rows = {}
 	local promptHandler = nil
+	local submenuGetter = nil
+	local renderList
 
 	local function clearRows()
 		for i = 1, #rows do
@@ -136,15 +138,27 @@ function M.create(window, opts)
 	local function close()
 		palette.isOpen = false
 		promptHandler = nil
+		submenuGetter = nil
 		backdrop.Visible = false
-		searchBox.PlaceholderText = "Find a command (ELO preset, Flip, Import FEN, Theme, Unload)..."
+		searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
 		searchBox.Text = ""
 	end
 
 	local function executeCommand(cmd)
 		if not cmd then return end
+		if type(cmd.submenu) == "function" then
+			submenuGetter = cmd.submenu
+			promptHandler = nil
+			selectedIdx = 1
+			searchBox.Text = ""
+			searchBox.PlaceholderText = cmd.placeholder or ("Filter " .. (cmd.label or "items") .. "...")
+			hintLabel.Text = (cmd.label or "Submenu") .. " — Enter to select · Esc to go back"
+			renderList()
+			pcall(function() searchBox:CaptureFocus() end)
+			return
+		end
 		if type(cmd.prompt) == "table" then
-			-- Switch into inline text prompt mode for FEN/PGN/URL input.
+			-- Switch into inline text prompt mode for FEN/PGN/URL/File input.
 			promptHandler = cmd.prompt
 			clearRows()
 			searchBox.Text = cmd.prompt.initial or ""
@@ -159,11 +173,11 @@ function M.create(window, opts)
 		end
 	end
 
-	local function renderList()
+	renderList = function()
 		clearRows()
 		if promptHandler then return end
 		local q = searchBox.Text or ""
-		local all = getCommands()
+		local all = submenuGetter and submenuGetter() or getCommands()
 		local scored = {}
 		for i = 1, #all do
 			local c = all[i]
@@ -178,7 +192,7 @@ function M.create(window, opts)
 			return a.order < b.order
 		end)
 		filtered = {}
-		for i = 1, math.min(24, #scored) do
+		for i = 1, math.min(28, #scored) do
 			filtered[i] = scored[i].cmd
 		end
 		if selectedIdx > #filtered then selectedIdx = math.max(1, #filtered) end
@@ -233,9 +247,11 @@ function M.create(window, opts)
 	function palette.open()
 		palette.isOpen = true
 		promptHandler = nil
+		submenuGetter = nil
 		selectedIdx = 1
 		backdrop.Visible = true
 		searchBox.Text = ""
+		searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
 		hintLabel.Text = "Up/Down to navigate · Enter to run · Esc to close"
 		renderList()
 		pcall(function() searchBox:CaptureFocus() end)
@@ -289,7 +305,11 @@ function M.create(window, opts)
 			end
 			if not palette.isOpen then return end
 			if input.KeyCode == Enum.KeyCode.Escape then
-				close()
+				if submenuGetter and not promptHandler then
+					palette.open()
+				else
+					close()
+				end
 			elseif not promptHandler and input.KeyCode == Enum.KeyCode.Down then
 				if #filtered > 0 then
 					selectedIdx = (selectedIdx % #filtered) + 1

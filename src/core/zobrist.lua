@@ -88,4 +88,8 @@ function M.equal(a, b)
 	return a.lo == b.lo and a.hi == b.hi
 end
 
+function M.id(key)
+	return string.format("%08x%08x", key.lo, key.hi)
+end
+
 return M

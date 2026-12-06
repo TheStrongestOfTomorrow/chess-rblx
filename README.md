@@ -2,9 +2,9 @@
 
 A pure-Luau chess engine and interactive Roblox `ScreenGui` workbench built in the modular **ProjectUAI** repository style (`init.lua`, `src/`, `ui-lib/`, `mods/`, `tools/`, `test/`, `dist/`).
 
-- **Pure-Luau Engine (`src/core/`):** `--!optimize 2`, native `bit32` operations (with pure-Lua fallback off-Roblox), `table.create` pre-allocations, full legal move generation (castling, en passant, underpromotions), FEN & PGN import/export, 64-bit Zobrist hashing (`bit32` `{lo, hi}` pairs), iterative-deepening negamax alpha-beta + quiescence search, PST evaluation, and cooperative `os.clock()` / `task.wait()` frame yielding every **2,500 nodes**.
-- **Interactive Workbench (`ui-lib/`, `src/ui/`):** Draggable & resizable `ScreenGui` board, legal move dots/capture rings, promotion picker, board flip, move history, and a **Ctrl+K Command Palette** (`Find a command`) for switching ELO presets, flipping the board, importing FEN/PGN, swapping themes/PST mods, configuring a 2P HTTP relay, or cleanly unloading.
-- **Mods, Vault & Relay (`mods/`, `src/storage/`, `src/net/`):** Custom board color themes and PST weight profiles, optional encrypted local persistence (`vault.dat`) for PGN history & settings, and an optional HTTP relay adapter (`sendMove` / `pollMove`) for 2-player matches.
+- **Pure-Luau Engine (`src/core/`):** `--!optimize 2`, native `bit32` operations (with pure-Lua fallback off-Roblox), `table.create` pre-allocations, full legal move generation (castling, en passant, underpromotions), full FIDE draw rules (50-move, threefold repetition, insufficient material), FEN & PGN I/O, 64-bit Zobrist hashing, tapered MG/EG evaluation + passed pawns, iterative-deepening alpha-beta + quiescence + TT + null-move pruning + LMR + opening book, and cooperative `os.clock()` / `task.wait()` frame yielding every **2,500 nodes**.
+- **Interactive Workbench (`ui-lib/`, `src/ui/`):** Draggable & resizable `ScreenGui` board with transparent piece PNG auto-caching (`getcustomasset` + circular badge fallback), pointer drag-and-drop & click-to-move, hint/best-move arrows, vertical eval bar, captured pieces & material balance, optional Blitz/Rapid clocks, move-review navigation (`|< < > >|`), `SoundService` SFX, and a **Ctrl+K Command Palette**.
+- **Mods, `writefile`/`readfile` Vault & Relay (`mods/`, `src/storage/`, `src/net/`):** Custom themes and PST weight profiles, encrypted persistence (`ChessRBLX/vault.dat`), `.pgn`/`.fen` disk export/import under `chess-rblx/saves/`, saved-game browser, and an auto-polling 2-player relay supporting HTTP (`cloudflared` / Termux / VPS) or local `file://` (`writefile`/`readfile`).
 - **SDK & Bundler (`init.lua`, `tools/bundle.lua`, `dist/chess.lua`):** Clean `getgenv()` / module embedding SDK and deterministic single-file Luau bundler verified by Perft unit tests (`test/run.lua`).
 
 ## Quick Load (Roblox)
@@ -24,24 +24,27 @@ chess-rblx/
 │       └── build.yml            # CI: LuaJIT Perft tests -> bundle -> README update -> push
 ├── init.lua                     # Entrypoint & getgenv()/module embedding SDK
 ├── README.md
+├── docs/
+│   └── RELAY_TUTORIAL.md        # 2P HTTP Relay guide (cloudflared, Termux & file://)
 ├── src/
 │   ├── core/
 │   │   ├── bit32.lua            # Native bit32 wrapper + pure-Lua fallback
 │   │   ├── zobrist.lua          # Bit32 {lo, hi} Zobrist hash table keys
 │   │   ├── board.lua            # Position model, FEN I/O, make/unmake, attack detection
+│   │   ├── book.lua             # Built-in FEN-keyed opening book
 │   │   ├── moves.lua            # Pseudo-legal & full legal move generation
-│   │   ├── evaluate.lua         # Material + mirrored PST + pawn structure evaluation
-│   │   ├── search.lua           # ID alpha-beta + quiescence + TT + 2500-node yielding
+│   │   ├── evaluate.lua         # Tapered MG/EG Material + PST + passed pawns
+│   │   ├── search.lua           # ID alpha-beta + NMP + LMR + PV + 2500-node yielding
 │   │   ├── fen.lua              # SAN/UCI notation & PGN import/export
-│   │   └── engine.lua           # Public engine API, ELO presets, Perft/divide
+│   │   └── engine.lua           # Public engine API, draw rules, ELO presets, Perft
 │   ├── net/
-│   │   └── relay.lua            # Optional HTTP relay adapter (sendMove / pollMove)
+│   │   └── relay.lua            # 2P relay adapter (HTTP + local file:// writefile/readfile)
 │   ├── storage/
-│   │   └── storage.lua          # Optional encrypted local vault (PGN history & settings)
+│   │   └── storage.lua          # Encrypted vault + writefile/readfile helpers
 │   └── ui/
-│       ├── app.lua              # ScreenGui workbench orchestrator
+│       ├── app.lua              # ScreenGui workbench (eval bar, clocks, review, SFX)
 │       ├── assets.lua           # Auto-caching PNG loader (getcustomasset -> chess-rblx/assets/)
-│       ├── board.lua            # Interactive 8x8 board view & promotion picker
+│       ├── board.lua            # Interactive 8x8 board view, drag-drop, arrows & picker
 │       └── palette.lua          # Ctrl+K Command Palette ("Find a command")
 ├── assets/
 │   └── pieces/                  # 12 transparent 128x128 Staunton piece PNGs (wK..bP)
@@ -54,8 +57,10 @@ chess-rblx/
 ├── tools/
 │   └── bundle.lua               # Deterministic single-file bundler -> dist/chess.lua
 ├── test/
-│   └── run.lua                  # Headless Perft, Zobrist, FEN/PGN, search & bundle test suite
+│   └── run.lua                  # Headless Perft, Zobrist, FEN/PGN, search, UI & bundle suite
 ├── examples/
+│   ├── relay_server/
+│   │   └── server.py            # Zero-dependency Python 3 2P relay server (PC & Termux)
 │   └── embedding/
 │       ├── host_script.lua      # Roblox LocalScript / getgenv() embedding example
 │       └── headless_bot.lua     # Standalone headless Luau/Lua engine example
@@ -63,6 +68,32 @@ chess-rblx/
     ├── chess.lua                # Deterministic single-file Luau build
     └── chess.manifest.json      # Module hashes & source line mapping
 ```
+
+## 2-Player Relay Quickstart (Cloudflare Quick Tunnel & Termux)
+
+The fastest way to play 2-player online without port forwarding is the bundled Python relay + **Cloudflare Quick Tunnels (`cloudflared`)** — see [docs/RELAY_TUTORIAL.md](docs/RELAY_TUTORIAL.md) for the full guide.
+
+**PC / Mac / Linux:**
+```bash
+python3 examples/relay_server/server.py --port 8080
+cloudflared tunnel --url http://localhost:8080
+```
+
+**Mobile (Android Termux):**
+```bash
+pkg update && pkg install -y python cloudflared git
+git clone https://github.com/TheStrongestOfTomorrow/chess-rblx.git && cd chess-rblx
+python examples/relay_server/server.py --port 8080 &
+cloudflared tunnel --url http://localhost:8080
+```
+
+Copy the printed `https://*.trycloudflare.com` URL (valid as long as the terminal stays open), then on both Roblox clients open **`Ctrl+K`**:
+1. **`Relay: Configure Relay Server URL...`** → paste the tunnel URL (auto-saved to `vault.dat`).
+2. **`Relay: Set Relay Room ID...`** → enter the same room name (e.g., `match-1`).
+3. **`Relay: Set Relay Player ID...`** → `white` on White, `black` on Black (plus `Swap Player Side` on Black).
+4. **`Relay: Switch to 2-Player Relay Mode`** → moves automatically send and auto-poll!
+
+*(Testing two clients on the same device? Use **`Relay: Use Local File Relay (writefile/readfile)`** — no server required.)*
 
 ## Running Tests & Building
 

@@ -1,9 +1,11 @@
 --!optimize 2
 -- src/ui/board.lua
--- Interactive 8x8 Roblox chess board view rendering real piece PNG images
--- (via src/ui/assets.lua getcustomasset cache or theme rbxassetid:// overrides)
--- inside ImageLabel elements, with a clean styled circular badge fallback
--- ("K", "Q", "R", "B", "N", "P") for standard Studio LocalScripts.
+-- Interactive 8x8 Roblox chess board view:
+--   - Renders real piece PNGs (theme.pieceImages rbxassetid:// overrides ->
+--     src/ui/assets.lua getcustomasset cache) inside ImageLabels, with clean
+--     circular badge fallback ("K", "Q", "R", "B", "N", "P") for Studio.
+--   - Supports both click-to-move and pointer drag-and-drop.
+--   - Includes a Hint / Best-Move arrow overlay and 4-piece promotion picker.
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
 local Assets = require("src.ui.assets")
@@ -21,6 +23,12 @@ local PIECE_LABELS = {
 
 local PIECE_IMAGE_KEYS = Assets.PIECE_IMAGE_KEYS
 local FILES = { "a", "b", "c", "d", "e", "f", "g", "h" }
+
+local function getUIS()
+	if type(game) ~= "userdata" and type(game) ~= "table" then return nil end
+	local ok, svc = pcall(function() return game:GetService("UserInputService") end)
+	return ok and svc or nil
+end
 
 local function createPieceWidget(parent, zBase)
 	local badge = Instance.new("Frame")
@@ -138,6 +146,8 @@ function M.create(parent, opts)
 	opts = opts or {}
 	local theme = opts.theme
 	local onUserMove = opts.onMove
+	local trackFn = opts.track
+	local UIS = getUIS()
 	local assetLoader = opts.assets or Assets.createLoader({
 		baseUrl = opts.assetBaseUrl,
 		cacheDir = opts.assetCacheDir,
@@ -179,14 +189,69 @@ function M.create(parent, opts)
 	gridFrame.BackgroundTransparency = 1
 	gridFrame.Parent = boardFrame
 
+	-- Best-move / Hint arrow overlay (pure Frames, scales proportionally with Grid)
+	local arrowLayer = Instance.new("Frame")
+	arrowLayer.Name = "HintArrowLayer"
+	arrowLayer.Size = UDim2.fromScale(1, 1)
+	arrowLayer.BackgroundTransparency = 1
+	arrowLayer.Visible = false
+	arrowLayer.ZIndex = 12
+	arrowLayer.Parent = gridFrame
+
+	local arrowShaft = Instance.new("Frame")
+	arrowShaft.Name = "ArrowShaft"
+	arrowShaft.BorderSizePixel = 0
+	arrowShaft.BackgroundTransparency = 0.22
+	arrowShaft.ZIndex = 12
+	arrowShaft.Parent = arrowLayer
+	if Vector2 and Vector2.new then
+		arrowShaft.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	local shaftCorner = Instance.new("UICorner")
+	shaftCorner.CornerRadius = UDim.new(1, 0)
+	shaftCorner.Parent = arrowShaft
+
+	local arrowHead = Instance.new("Frame")
+	arrowHead.Name = "ArrowHead"
+	arrowHead.Size = UDim2.fromScale(0.052, 0.052)
+	arrowHead.BorderSizePixel = 0
+	arrowHead.BackgroundTransparency = 0.14
+	arrowHead.ZIndex = 13
+	arrowHead.Parent = arrowLayer
+	if Vector2 and Vector2.new then
+		arrowHead.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	local headCorner = Instance.new("UICorner")
+	headCorner.CornerRadius = UDim.new(0, 3)
+	headCorner.Parent = arrowHead
+
+	-- Floating drag piece overlay
+	local dragOverlay = Instance.new("Frame")
+	dragOverlay.Name = "DragOverlay"
+	dragOverlay.Size = UDim2.fromScale(1 / 8, 1 / 8)
+	dragOverlay.BackgroundTransparency = 1
+	dragOverlay.Visible = false
+	dragOverlay.ZIndex = 25
+	dragOverlay.Parent = gridFrame
+	if Vector2 and Vector2.new then
+		dragOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	local dragWidget = createPieceWidget(dragOverlay, 25)
+
 	local squares = {}
 	local selectedSq = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
+	local activeArrow = nil
 	local flipped = opts.flipped == true
 	local interactive = true
 	local humanSide = opts.humanSide or Engine.WHITE
+
+	local dragFrom = nil
+	local dragStartX, dragStartY = 0, 0
+	local dragActive = false
+	local suppressNextClick = false
 
 	-- Promotion picker overlay (hidden until a promotion move is clicked).
 	local promoOverlay = Instance.new("Frame")
@@ -292,6 +357,40 @@ function M.create(parent, opts)
 		return col, row
 	end
 
+	local function gridToSq(col, row)
+		if col < 0 or col > 7 or row < 0 or row > 7 then return nil end
+		local f = flipped and (7 - col) or col
+		local r = flipped and row or (7 - row)
+		return r * 8 + f
+	end
+
+	local function renderArrow()
+		if not activeArrow then
+			arrowLayer.Visible = false
+			return
+		end
+		local c1, r1 = sqToGrid(activeArrow.from)
+		local c2, r2 = sqToGrid(activeArrow.to)
+		local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+		local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+		local dx, dy = x2 - x1, y2 - y1
+		local dist = math.sqrt(dx * dx + dy * dy)
+		if dist < 0.01 then
+			arrowLayer.Visible = false
+			return
+		end
+		local deg = math.deg(math.atan2(dy, dx))
+		local col = Win.color3(activeArrow.color or theme.accent)
+		arrowShaft.BackgroundColor3 = col
+		arrowHead.BackgroundColor3 = col
+		arrowShaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.024)
+		arrowShaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+		arrowShaft.Rotation = deg
+		arrowHead.Position = UDim2.fromScale(x2 - (dx / dist) * 0.022, y2 - (dy / dist) * 0.022)
+		arrowHead.Rotation = deg + 45
+		arrowLayer.Visible = true
+	end
+
 	function view.redraw()
 		if not currentPos then return end
 		local b = currentPos.board
@@ -332,12 +431,12 @@ function M.create(parent, opts)
 			end
 			cell.btn.BackgroundColor3 = Win.color3(bg)
 
-			local p = b[s]
+			local p = (dragActive and dragFrom == s) and 0 or b[s]
 			renderPiece(cell.piece, p, theme, assetLoader)
 
 			local tm = targetMap[s]
 			if tm then
-				local isCapture = (p ~= 0) or (tm[1] and tm[1].flag == "e")
+				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
 				cell.dot.Visible = not isCapture
 				cell.ring.Visible = isCapture
 				cell.dot.BackgroundColor3 = Win.color3(theme.legalDot)
@@ -355,34 +454,44 @@ function M.create(parent, opts)
 			cell.fileLbl.Text = FILES[f + 1]
 			cell.fileLbl.TextColor3 = Win.color3(isLight and theme.darkSq or theme.lightSq)
 		end
+
+		renderArrow()
+	end
+
+	local function tryExecuteMove(fromSq, toSq)
+		local list = legalByFrom[fromSq]
+		if not list then return false end
+		local matches = {}
+		for i = 1, #list do
+			if list[i].to == toSq then
+				matches[#matches + 1] = list[i]
+			end
+		end
+		if #matches == 1 then
+			selectedSq = nil
+			activeArrow = nil
+			view.redraw()
+			if onUserMove then onUserMove(matches[1]) end
+			return true
+		elseif #matches > 1 then
+			pendingPromos = matches
+			refreshPromoPieces()
+			promoOverlay.Visible = true
+			return true
+		end
+		return false
 	end
 
 	local function handleSquareClick(s)
+		if suppressNextClick then
+			suppressNextClick = false
+			return
+		end
 		if not interactive or not currentPos or promoOverlay.Visible then return end
 		if humanSide ~= 0 and currentPos.side ~= humanSide then return end
 
-		if selectedSq ~= nil then
-			local list = legalByFrom[selectedSq]
-			if list then
-				local matches = {}
-				for i = 1, #list do
-					if list[i].to == s then
-						matches[#matches + 1] = list[i]
-					end
-				end
-				if #matches == 1 then
-					selectedSq = nil
-					view.redraw()
-					if onUserMove then onUserMove(matches[1]) end
-					return
-				elseif #matches > 1 then
-					-- Promotion choice
-					pendingPromos = matches
-					refreshPromoPieces()
-					promoOverlay.Visible = true
-					return
-				end
-			end
+		if selectedSq ~= nil and tryExecuteMove(selectedSq, s) then
+			return
 		end
 
 		local p = currentPos.board[s]
@@ -392,6 +501,13 @@ function M.create(parent, opts)
 			selectedSq = nil
 		end
 		view.redraw()
+	end
+
+	local function canControlSquare(s)
+		if not interactive or not currentPos or promoOverlay.Visible then return false end
+		if humanSide ~= 0 and currentPos.side ~= humanSide then return false end
+		local p = currentPos.board[s]
+		return p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] ~= nil
 	end
 
 	for s = 0, 63 do
@@ -457,6 +573,20 @@ function M.create(parent, opts)
 			handleSquareClick(s)
 		end)
 
+		if btn.InputBegan and Enum and Enum.UserInputType then
+			btn.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.Touch then
+					if canControlSquare(s) and input.Position then
+						dragFrom = s
+						dragStartX = input.Position.X
+						dragStartY = input.Position.Y
+						dragActive = false
+					end
+				end
+			end)
+		end
+
 		squares[s] = {
 			btn = btn,
 			piece = pieceWidget,
@@ -466,6 +596,75 @@ function M.create(parent, opts)
 			rankLbl = rankLbl,
 			fileLbl = fileLbl,
 		}
+	end
+
+	if UIS and Enum and Enum.UserInputType then
+		local function pointerRel(pos)
+			local absPos = gridFrame.AbsolutePosition
+			local absSize = gridFrame.AbsoluteSize
+			if not absPos or not absSize or absSize.X <= 0 or absSize.Y <= 0 then
+				return nil, nil
+			end
+			return (pos.X - absPos.X) / absSize.X, (pos.Y - absPos.Y) / absSize.Y
+		end
+
+		local c1 = UIS.InputChanged:Connect(function(input)
+			if dragFrom == nil or not currentPos then return end
+			if input.UserInputType ~= Enum.UserInputType.MouseMovement
+				and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			local p = input.Position
+			if not p then return end
+			local dx, dy = p.X - dragStartX, p.Y - dragStartY
+			if not dragActive and (dx * dx + dy * dy) > 36 then
+				dragActive = true
+				selectedSq = dragFrom
+				renderPiece(dragWidget, currentPos.board[dragFrom], theme, assetLoader)
+				dragOverlay.Visible = true
+				view.redraw()
+			end
+			if dragActive then
+				local rx, ry = pointerRel(p)
+				if rx and ry then
+					dragOverlay.Position = UDim2.fromScale(rx, ry)
+				end
+			end
+		end)
+
+		local c2 = UIS.InputEnded:Connect(function(input)
+			if dragFrom == nil then return end
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1
+				and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			local fromSq = dragFrom
+			local wasDragging = dragActive
+			dragFrom = nil
+			dragActive = false
+			dragOverlay.Visible = false
+			if wasDragging and input.Position then
+				suppressNextClick = true
+				local rx, ry = pointerRel(input.Position)
+				if rx and ry then
+					local col = math.floor(rx * 8)
+					local row = math.floor(ry * 8)
+					local targetSq = gridToSq(col, row)
+					if targetSq ~= nil and targetSq ~= fromSq then
+						if tryExecuteMove(fromSq, targetSq) then
+							return
+						end
+					end
+				end
+				selectedSq = fromSq
+				view.redraw()
+			end
+		end)
+
+		if type(trackFn) == "function" then
+			trackFn(c1)
+			trackFn(c2)
+		end
 	end
 
 	-- Warm local getcustomasset PNG cache (sync if already cached, async download if first run).
@@ -481,6 +680,9 @@ function M.create(parent, opts)
 		selectedSq = nil
 		promoOverlay.Visible = false
 		pendingPromos = nil
+		dragFrom = nil
+		dragActive = false
+		dragOverlay.Visible = false
 		refreshLegalIndex()
 		view.redraw()
 	end
@@ -492,6 +694,20 @@ function M.create(parent, opts)
 
 	function view.isFlipped()
 		return flipped
+	end
+
+	function view.setArrow(fromSq, toSq, color)
+		if fromSq == nil or toSq == nil then
+			activeArrow = nil
+		else
+			activeArrow = { from = fromSq, to = toSq, color = color }
+		end
+		renderArrow()
+	end
+
+	function view.clearArrow()
+		activeArrow = nil
+		renderArrow()
 	end
 
 	function view.setInteractive(flag, side)

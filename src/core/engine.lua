@@ -1,12 +1,15 @@
 --!optimize 2
 -- src/core/engine.lua
 -- Public engine facade: ties together board, moves, search, FEN/PGN, evaluation,
+-- opening book, draw rules (50-move, threefold repetition, insufficient material),
 -- difficulty/ELO presets, and Perft verification. Pure Luau/Lua.
 local B = require("src.core.board")
 local Mv = require("src.core.moves")
 local SR = require("src.core.search")
 local FEN = require("src.core.fen")
 local EV = require("src.core.evaluate")
+local Zob = require("src.core.zobrist")
+local Book = require("src.core.book")
 
 local M = {}
 
@@ -46,6 +49,7 @@ M.exportPGN = FEN.exportPGN
 M.importPGN = FEN.importPGN
 M.evaluate = EV.evaluate
 M.DEFAULT_WEIGHTS = EV.DEFAULT
+M.bookMove = Book.pick
 
 M.PRESETS = {
 	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.40 },
@@ -65,7 +69,45 @@ function M.preset(id)
 	return M.PRESETS[3]
 end
 
-function M.gameStatus(pos)
+function M.positionKey(pos)
+	return Zob.id(pos.key)
+end
+
+-- Detects FIDE dead material draws: K vs K, K+N vs K, K+B vs K,
+-- and K+B vs K+B with bishops on the same square color.
+function M.insufficientMaterial(board)
+	local wMinors, bMinors = 0, 0
+	local wBishopColor, bBishopColor = nil, nil
+	for s = 0, 63 do
+		local p = board[s]
+		if p ~= 0 then
+			local t = B.typeOf(p)
+			if t == B.P_PAWN or t == B.P_ROOK or t == B.P_QUEEN then
+				return false
+			elseif t == B.P_KNIGHT then
+				if p > 0 then wMinors = wMinors + 1 else bMinors = bMinors + 1 end
+				if (wMinors + bMinors) > 1 then return false end
+			elseif t == B.P_BISHOP then
+				local sqCol = ((s % 8) + ((s - (s % 8)) / 8)) % 2
+				if p > 0 then
+					wMinors = wMinors + 1
+					if wBishopColor == nil then wBishopColor = sqCol end
+				else
+					bMinors = bMinors + 1
+					if bBishopColor == nil then bBishopColor = sqCol end
+				end
+			end
+		end
+	end
+	local total = wMinors + bMinors
+	if total <= 1 then return true end
+	if wMinors == 1 and bMinors == 1 and wBishopColor ~= nil and wBishopColor == bBishopColor then
+		return true
+	end
+	return false
+end
+
+function M.gameStatus(pos, repCounts)
 	local moves = Mv.legal(pos)
 	local kingSq = B.findKing(pos.board, pos.side)
 	local inCheck = B.isSquareAttacked(pos.board, kingSq, -pos.side)
@@ -78,11 +120,23 @@ function M.gameStatus(pos)
 	if pos.halfmove >= 100 then
 		return "fifty-move", "1/2-1/2"
 	end
+	if repCounts and (repCounts[Zob.id(pos.key)] or 0) >= 3 then
+		return "threefold", "1/2-1/2"
+	end
+	if M.insufficientMaterial(pos.board) then
+		return "insufficient", "1/2-1/2"
+	end
 	return inCheck and "check" or "ongoing", nil
 end
 
 function M.search(pos, opts)
 	opts = opts or {}
+	if opts.useBook == true then
+		local bm = Book.pick(pos, { deterministic = opts.deterministicBook })
+		if bm then
+			return bm, 0, 1, 1, { bm }
+		end
+	end
 	local p = M.preset(opts.preset or M.DEFAULT_PRESET)
 	return SR.search(pos, {
 		timeLimit = opts.timeLimit or p.time,
@@ -93,6 +147,9 @@ function M.search(pos, opts)
 		ttSize = opts.ttSize,
 		yieldEvery = opts.yieldEvery or 2500,
 		frameBudget = opts.frameBudget,
+		repCounts = opts.repCounts,
+		nullMove = opts.nullMove,
+		lmr = opts.lmr,
 	})
 end
 
@@ -120,13 +177,13 @@ function M.divide(pos, depth)
 	local lines = {}
 	for i = 1, #moves do
 		local m = moves[i]
-		local san = FEN.toSAN(pos, m)
 		local prev = B.applyMove(pos, m)
 		local n = M.perft(pos, depth - 1)
 		B.unmake(pos, m, prev)
 		total = total + n
-		lines[#lines + 1] = san .. ": " .. tostring(n)
+		lines[#lines + 1] = FEN.toUCI(m) .. ": " .. tostring(n)
 	end
+	table.sort(lines)
 	return total, lines
 end
 
