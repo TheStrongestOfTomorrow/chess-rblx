@@ -25,21 +25,24 @@ This document preserves all architectural context, invariants, build/test proced
 | `src/core/bit32.lua` | 32-bit unsigned bitwise helpers (`band`, `bor`, `bxor`, `bnot`, `lshift`, `rshift`). Uses native Luau `bit32` on Roblox, pure-Lua fallback elsewhere. |
 | `src/core/zobrist.lua` | Deterministic PRNG Zobrist keys as `{lo, hi}` 32-bit pairs (`compute`, `xor*`, `index`, `equal`). |
 | `src/core/board.lua` | Position model, 0..63 square helpers, FEN import/export, incremental `make`/`unmake`/`applyMove`, `isSquareAttacked`, `findKing`. |
+| `src/core/book.lua` | Compact opening book keyed by 4-field FEN prefix (`Book.pick`). |
 | `src/core/moves.lua` | `pseudo` and `legal` move generation (double pawn push, en-passant, castling under/through check checks, all 4 promotions). |
-| `src/core/evaluate.lua` | Material + FEN-ordered PST evaluation + bishop pair + doubled/isolated pawn penalties (`DEFAULT` weights). |
-| `src/core/search.lua` | Iterative-deepening negamax, quiescence (with king-safety filtering), Zobrist TT, MVV-LVA + killers + history ordering, 2,500-node yielding. |
+| `src/core/evaluate.lua` | Tapered MG/EG Material + PST evaluation + passed pawns + bishop pair + doubled/isolated pawn penalties (`DEFAULT` weights). |
+| `src/core/search.lua` | Iterative-deepening negamax, quiescence, Zobrist TT, repetition detection, NMP, LMR, MVV-LVA + killers + history, PV extraction, 2,500-node yielding. |
 | `src/core/fen.lua` | `toSAN`, `matchSAN`, `toUCI`, `matchUCI`, `exportPGN`, `importPGN` (handles PGN headers, `{comments}`, nested `(variations)`, NAGs). |
-| `src/core/engine.lua` | Public engine facade (`PRESETS`, `search`, `gameStatus`, `perft`, `divide`, board/FEN/PGN exports). |
+| `src/core/engine.lua` | Public engine facade (`PRESETS`, `search`, `gameStatus` with threefold & insufficient material, `perft`, `divide`, board/FEN/PGN/book exports). |
 | `ui-lib/window.lua` | Draggable & resizable `ScreenGui` window manager (`createWindow`, `applyTheme`, `track`, `destroy`). |
 | `src/ui/assets.lua` | Auto-caching PNG piece loader (`getcustomasset`/`getsynasset` + `writefile`/`isfile`/`makefolder` -> `chess-rblx/assets/`), safe Studio fallback. |
-| `src/ui/board.lua` | Interactive 8×8 board grid, `ImageLabel` piece PNGs / `theme.pieceImages` overrides / circular badge fallback, legal dots, promotion picker. |
-| `src/ui/palette.lua` | `Ctrl+K` fuzzy-searchable Command Palette with keyboard navigation and inline text-prompt mode (for FEN/PGN/Relay URL). |
-| `src/ui/app.lua` | Workbench orchestrator wiring board, sidebar move log, async bot search cancellation tokens, vault, relay, and palette. |
+| `src/ui/board.lua` | Interactive 8×8 board grid, `ImageLabel` piece PNGs / `theme.pieceImages` overrides / circular badge fallback, drag-and-drop, hint arrows, promotion picker modal. |
+| `src/ui/palette.lua` | `Ctrl+K` fuzzy-searchable Command Palette with keyboard navigation, dynamic submenus, and inline text-prompt mode. |
+| `src/ui/app.lua` | Workbench orchestrator wiring board, eval bar, clocks, captured strip, review stepping (`\|< < > >\|`), SFX, async bot search, `writefile`/`readfile` saves, relay auto-polling, and palette. |
 | `mods/themes.lua` | Built-in color themes (`slate_dark`, `classic_wood`, `emerald`, `midnight`). |
 | `mods/weights.lua` | Built-in PST evaluation profiles (`balanced`, `aggressive`, `positional`, `endgame`). |
 | `mods/registry.lua` | Runtime mod registry (`registerTheme`, `registerWeights`, `applyMods`, `getTheme`, `getWeights`). |
-| `src/storage/storage.lua` | Encrypted/local vault (`executor_fs` / `lua_io` / `memory` fallback) + deterministic JSON codec + V1 XOR-stream cipher. |
-| `src/net/relay.lua` | Optional 2-player HTTP relay client (`create`, `configure`, `sendMove`, `pollMove`) supporting executor `request()` and `HttpService`. |
+| `src/storage/storage.lua` | Encrypted vault (`executor_fs` / `lua_io` / `memory`), `createFS` (`writefile`/`readfile` helpers), deterministic JSON codec, V1 XOR-stream cipher. |
+| `src/net/relay.lua` | Optional 2-player relay client (`HTTP` via `request()`/`HttpService` + `file://` local `writefile`/`readfile` mode). |
+| `examples/relay_server/server.py` | Zero-dependency Python 3 2P HTTP relay server for PC & Android Termux (`cloudflared` Quick Tunnel ready). |
+| `docs/RELAY_TUTORIAL.md` | Full 2-player relay tutorial (`cloudflared`, Termux, `file://`, API spec). |
 | `tools/bundle.lua` | Deterministic bundler (`mods/` + `src/` + `ui-lib/` + `init.lua` → `dist/chess.lua` + `dist/chess.manifest.json`). Supports `--check`. |
 | `test/run.lua` | Headless Perft + Zobrist + FEN/PGN + tactics + 2,500-node yield + mods/vault/relay + SDK + `dist/chess.lua` test suite. |
 | `examples/embedding/` | `host_script.lua` (Roblox `getgenv()` embedding) and `headless_bot.lua` (CLI/ServerScript usage). |

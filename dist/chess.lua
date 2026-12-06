@@ -1,29 +1,30 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-9473b948dbee
+-- Build: 1.0.0-2445c7183c1d
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 18 modules, 125490 bytes of source.
+-- 19 modules, 170903 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
 --   mods.weights                   2055 bytes  5ff2ea781232b800
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
---   src.core.engine                3351 bytes  4152f8f02587a8e0
---   src.core.evaluate              4428 bytes  7ad24ea8c6aa2c00
+--   src.core.book                  3487 bytes  634d00b8ab29fa00
+--   src.core.engine                5075 bytes  1f1645c83ea10a00
+--   src.core.evaluate              7308 bytes  d8c76340ba21a800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
---   src.core.search                7123 bytes  16d5db1018be9400
---   src.core.zobrist               2304 bytes  75d47fd0ce9ac800
---   src.net.relay                  4517 bytes  a4e99260553d8400
---   src.storage.storage           10146 bytes  8046bb68092cd400
---   src.ui.app                    20570 bytes  87c3b3202db39c00
+--   src.core.search                9864 bytes  ff8851d0f97b7800
+--   src.core.zobrist               2378 bytes  d9da61efde9c6400
+--   src.net.relay                  7649 bytes  3830c568561f1e00
+--   src.storage.storage           12898 bytes  f700fa78b3211e00
+--   src.ui.app                    41930 bytes  d00c9958f7866800
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  14659 bytes  5864fc3831b79c00
---   src.ui.palette                 9655 bytes  80aa37e0f91b4c00
+--   src.ui.board                  21225 bytes  f61cd7784083f600
+--   src.ui.palette                10352 bytes  769ee7086ad1ec00
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-9473b948dbee"
+local __CHESS_BUILD = "1.0.0-2445c7183c1d"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -789,18 +790,114 @@ return C
 end
 
 -- ==========================================================================
+-- src.core.book
+-- ==========================================================================
+__CHESS_MODULES["src.core.book"] = function(require)
+--!optimize 2
+-- src/core/book.lua
+-- Compact built-in opening book keyed by 4-field position prefix
+-- (piece placement + side + castling + en-passant) for instant opening variety.
+local B = require("src.core.board")
+local FEN = require("src.core.fen")
+
+local M = {}
+
+local ENTRIES = {
+	-- Starting position
+	["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"] = { "e2e4", "d2d4", "c2c4", "g1f3" },
+	-- Responses to 1. e4
+	["rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3"] = { "e7e5", "c7c5", "e7e6", "c7c6" },
+	-- 1. e4 e5
+	["rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6"] = { "g1f3", "f1c4", "b1c3" },
+	-- 1. e4 e5 2. Nf3
+	["rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"] = { "b8c6", "g8f6" },
+	-- 1. e4 e5 2. Nf3 Nc6 (Ruy Lopez / Italian / Scotch)
+	["r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "f1b5", "f1c4", "d2d4" },
+	-- 3. Bb5 (Ruy Lopez)
+	["r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "a7a6", "g8f6" },
+	-- 3. Bb5 a6
+	["r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "b5a4", "b5c6" },
+	-- 3. Bc4 (Italian Game)
+	["r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "f8c5", "g8f6" },
+	-- 1. e4 c5 (Sicilian)
+	["rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6"] = { "g1f3", "b1c3", "c2c3" },
+	-- 1. e4 c5 2. Nf3
+	["rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"] = { "d7d6", "b8c6", "e7e6" },
+	-- 1. e4 c5 2. Nf3 d6
+	["rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "d2d4", "f1b5" },
+	-- 1. e4 e6 (French)
+	["rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"] = { "d2d4", "d2d3" },
+	-- 1. e4 e6 2. d4
+	["rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3"] = { "d7d5" },
+	-- 1. e4 c6 (Caro-Kann)
+	["rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"] = { "d2d4", "b1c3" },
+	-- 1. e4 c6 2. d4
+	["rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3"] = { "d7d5" },
+	-- Responses to 1. d4
+	["rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3"] = { "d7d5", "g8f6", "e7e6" },
+	-- 1. d4 d5
+	["rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6"] = { "c2c4", "g1f3", "c1f4" },
+	-- 1. d4 d5 2. c4 (Queen's Gambit)
+	["rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3"] = { "e7e6", "c7c6", "d5c4" },
+	-- 1. d4 Nf6
+	["rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -"] = { "c2c4", "g1f3", "c1f4" },
+	-- 1. d4 Nf6 2. c4
+	["rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3"] = { "e7e6", "g7g6", "c7c5" },
+	-- 1. c4 (English)
+	["rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq c3"] = { "e7e5", "g8f6", "c7c5", "e7e6" },
+	-- 1. Nf3 (Reti)
+	["rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -"] = { "d7d5", "g8f6", "c7c5" },
+}
+M.ENTRIES = ENTRIES
+
+local function fenKey(pos)
+	local full = B.toFEN(pos)
+	local b, s, c, e = full:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+	if not b then return full end
+	return b .. " " .. s .. " " .. c .. " " .. e
+end
+M.fenKey = fenKey
+
+function M.pick(pos, opts)
+	opts = opts or {}
+	local list = ENTRIES[fenKey(pos)]
+	if not list or #list == 0 then return nil end
+
+	local legalCandidates = {}
+	for i = 1, #list do
+		local m = FEN.matchUCI(pos, list[i])
+		if m then
+			legalCandidates[#legalCandidates + 1] = m
+		end
+	end
+	if #legalCandidates == 0 then return nil end
+
+	if opts.deterministic then
+		return legalCandidates[1]
+	end
+	local idx = math.random(1, #legalCandidates)
+	return legalCandidates[idx]
+end
+
+return M
+end
+
+-- ==========================================================================
 -- src.core.engine
 -- ==========================================================================
 __CHESS_MODULES["src.core.engine"] = function(require)
 --!optimize 2
 -- src/core/engine.lua
 -- Public engine facade: ties together board, moves, search, FEN/PGN, evaluation,
+-- opening book, draw rules (50-move, threefold repetition, insufficient material),
 -- difficulty/ELO presets, and Perft verification. Pure Luau/Lua.
 local B = require("src.core.board")
 local Mv = require("src.core.moves")
 local SR = require("src.core.search")
 local FEN = require("src.core.fen")
 local EV = require("src.core.evaluate")
+local Zob = require("src.core.zobrist")
+local Book = require("src.core.book")
 
 local M = {}
 
@@ -840,6 +937,7 @@ M.exportPGN = FEN.exportPGN
 M.importPGN = FEN.importPGN
 M.evaluate = EV.evaluate
 M.DEFAULT_WEIGHTS = EV.DEFAULT
+M.bookMove = Book.pick
 
 M.PRESETS = {
 	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.40 },
@@ -859,7 +957,45 @@ function M.preset(id)
 	return M.PRESETS[3]
 end
 
-function M.gameStatus(pos)
+function M.positionKey(pos)
+	return Zob.id(pos.key)
+end
+
+-- Detects FIDE dead material draws: K vs K, K+N vs K, K+B vs K,
+-- and K+B vs K+B with bishops on the same square color.
+function M.insufficientMaterial(board)
+	local wMinors, bMinors = 0, 0
+	local wBishopColor, bBishopColor = nil, nil
+	for s = 0, 63 do
+		local p = board[s]
+		if p ~= 0 then
+			local t = B.typeOf(p)
+			if t == B.P_PAWN or t == B.P_ROOK or t == B.P_QUEEN then
+				return false
+			elseif t == B.P_KNIGHT then
+				if p > 0 then wMinors = wMinors + 1 else bMinors = bMinors + 1 end
+				if (wMinors + bMinors) > 1 then return false end
+			elseif t == B.P_BISHOP then
+				local sqCol = ((s % 8) + ((s - (s % 8)) / 8)) % 2
+				if p > 0 then
+					wMinors = wMinors + 1
+					if wBishopColor == nil then wBishopColor = sqCol end
+				else
+					bMinors = bMinors + 1
+					if bBishopColor == nil then bBishopColor = sqCol end
+				end
+			end
+		end
+	end
+	local total = wMinors + bMinors
+	if total <= 1 then return true end
+	if wMinors == 1 and bMinors == 1 and wBishopColor ~= nil and wBishopColor == bBishopColor then
+		return true
+	end
+	return false
+end
+
+function M.gameStatus(pos, repCounts)
 	local moves = Mv.legal(pos)
 	local kingSq = B.findKing(pos.board, pos.side)
 	local inCheck = B.isSquareAttacked(pos.board, kingSq, -pos.side)
@@ -872,11 +1008,23 @@ function M.gameStatus(pos)
 	if pos.halfmove >= 100 then
 		return "fifty-move", "1/2-1/2"
 	end
+	if repCounts and (repCounts[Zob.id(pos.key)] or 0) >= 3 then
+		return "threefold", "1/2-1/2"
+	end
+	if M.insufficientMaterial(pos.board) then
+		return "insufficient", "1/2-1/2"
+	end
 	return inCheck and "check" or "ongoing", nil
 end
 
 function M.search(pos, opts)
 	opts = opts or {}
+	if opts.useBook == true then
+		local bm = Book.pick(pos, { deterministic = opts.deterministicBook })
+		if bm then
+			return bm, 0, 1, 1, { bm }
+		end
+	end
 	local p = M.preset(opts.preset or M.DEFAULT_PRESET)
 	return SR.search(pos, {
 		timeLimit = opts.timeLimit or p.time,
@@ -887,6 +1035,9 @@ function M.search(pos, opts)
 		ttSize = opts.ttSize,
 		yieldEvery = opts.yieldEvery or 2500,
 		frameBudget = opts.frameBudget,
+		repCounts = opts.repCounts,
+		nullMove = opts.nullMove,
+		lmr = opts.lmr,
 	})
 end
 
@@ -914,13 +1065,13 @@ function M.divide(pos, depth)
 	local lines = {}
 	for i = 1, #moves do
 		local m = moves[i]
-		local san = FEN.toSAN(pos, m)
 		local prev = B.applyMove(pos, m)
 		local n = M.perft(pos, depth - 1)
 		B.unmake(pos, m, prev)
 		total = total + n
-		lines[#lines + 1] = san .. ": " .. tostring(n)
+		lines[#lines + 1] = FEN.toUCI(m) .. ": " .. tostring(n)
 	end
+	table.sort(lines)
 	return total, lines
 end
 
@@ -933,7 +1084,8 @@ end
 __CHESS_MODULES["src.core.evaluate"] = function(require)
 --!optimize 2
 -- src/core/evaluate.lua
--- Material + Piece-Square Table (PST) evaluation with moddable weights.
+-- Tapered Material + Piece-Square Table (MG/EG interpolated King PST) +
+-- Passed Pawn + Bishop Pair + Doubled/Isolated Pawn evaluation with moddable weights.
 -- Positive scores favour WHITE (in centipawns). Pure Luau/Lua.
 local bit = require("src.core.bit32")
 local B = require("src.core.board")
@@ -1021,6 +1173,20 @@ local PST_KING = {
 	 20, 20,  0,  0,  0,  0, 20, 20,
 	 20, 30, 10,  0,  0, 10, 30, 20,
 }
+local PST_KING_EG = {
+	-50,-40,-30,-20,-20,-30,-40,-50,
+	-30,-20,-10,  0,  0,-10,-20,-30,
+	-30,-10, 20, 30, 30, 20,-10,-30,
+	-30,-10, 30, 40, 40, 30,-10,-30,
+	-30,-10, 30, 40, 40, 30,-10,-30,
+	-30,-10, 20, 30, 30, 20,-10,-30,
+	-30,-30,  0,  0,  0,  0,-30,-30,
+	-50,-30,-30,-30,-30,-30,-30,-50,
+}
+
+local PASSED_PAWN = { 0, 10, 18, 30, 50, 80, 120, 0 }
+local PHASE_WEIGHT = { [P_PAWN] = 0, [P_KNIGHT] = 1, [P_BISHOP] = 1, [P_ROOK] = 2, [P_QUEEN] = 4, [P_KING] = 0 }
+local MAX_PHASE = 24
 
 local DEFAULT = {
 	id = "balanced",
@@ -1034,6 +1200,8 @@ local DEFAULT = {
 		[P_QUEEN] = PST_QUEEN,
 		[P_KING] = PST_KING,
 	},
+	kingEndgamePst = PST_KING_EG,
+	passedPawn = PASSED_PAWN,
 	doubledPawn = 20,
 	isolatedPawn = 15,
 	bishopPair = 25,
@@ -1042,30 +1210,111 @@ local DEFAULT = {
 local function evaluate(pos, weights)
 	local W = weights or DEFAULT
 	local values, pst = W.values, W.pst
-	local b, score = pos.board, 0
+	local kingEgPst = W.kingEndgamePst or PST_KING_EG
+	local passedTable = W.passedPawn or PASSED_PAWN
+	local b, score, phase = pos.board, 0, 0
+
 	local wp = tableCreate(8, 0)
 	local bp = tableCreate(8, 0)
+	-- Track lowest enemy pawn rank blocking White (wBlock[f]=max black rank on file)
+	-- and highest enemy pawn rank blocking Black (bBlock[f]=min white rank on file).
+	local wMaxRankOnFile = tableCreate(8, -1)
+	local bMinRankOnFile = tableCreate(8, 8)
 	if #wp < 8 then
-		for i = 1, 8 do wp[i] = 0; bp[i] = 0 end
+		for i = 1, 8 do
+			wp[i] = 0; bp[i] = 0
+			wMaxRankOnFile[i] = -1
+			bMinRankOnFile[i] = 8
+		end
 	end
+
 	local wBishops, bBishops = 0, 0
+	local wKingSq, bKingSq = -1, -1
+	local whitePawns = {}
+	local blackPawns = {}
 
 	for s = 0, 63 do
 		local p = b[s]
 		if p ~= 0 then
 			local t, isWhite = B.typeOf(p), (p > 0)
-			local idx = isWhite and bit.bxor(s, 56) or s
-			local v = values[t] + pst[t][idx + 1]
-			if isWhite then
-				score = score + v
-				if t == P_BISHOP then wBishops = wBishops + 1 end
+			phase = phase + (PHASE_WEIGHT[t] or 0)
+			if t == P_KING then
+				if isWhite then wKingSq = s else bKingSq = s end
 			else
-				score = score - v
-				if t == P_BISHOP then bBishops = bBishops + 1 end
+				local idx = isWhite and bit.bxor(s, 56) or s
+				local v = values[t] + pst[t][idx + 1]
+				if isWhite then
+					score = score + v
+					if t == P_BISHOP then wBishops = wBishops + 1 end
+				else
+					score = score - v
+					if t == P_BISHOP then bBishops = bBishops + 1 end
+				end
+				if t == P_PAWN then
+					local f = (s % 8) + 1
+					local r = (s - (s % 8)) / 8
+					if isWhite then
+						wp[f] = wp[f] + 1
+						whitePawns[#whitePawns + 1] = s
+						if r < bMinRankOnFile[f] then bMinRankOnFile[f] = r end
+					else
+						bp[f] = bp[f] + 1
+						blackPawns[#blackPawns + 1] = s
+						if r > wMaxRankOnFile[f] then wMaxRankOnFile[f] = r end
+					end
+				end
 			end
-			if t == P_PAWN then
-				local f = (s % 8) + 1
-				if isWhite then wp[f] = wp[f] + 1 else bp[f] = bp[f] + 1 end
+		end
+	end
+
+	-- Tapered middlegame/endgame King PST
+	if phase > MAX_PHASE then phase = MAX_PHASE end
+	local egWeight = MAX_PHASE - phase
+	if wKingSq ~= -1 then
+		local wi = bit.bxor(wKingSq, 56) + 1
+		local mg = values[P_KING] + pst[P_KING][wi]
+		local eg = values[P_KING] + kingEgPst[wi]
+		score = score + math.floor((mg * phase + eg * egWeight) / MAX_PHASE)
+	end
+	if bKingSq ~= -1 then
+		local bi = bKingSq + 1
+		local mg = values[P_KING] + pst[P_KING][bi]
+		local eg = values[P_KING] + kingEgPst[bi]
+		score = score - math.floor((mg * phase + eg * egWeight) / MAX_PHASE)
+	end
+
+	-- Passed pawn bonuses
+	if passedTable then
+		for i = 1, #whitePawns do
+			local s = whitePawns[i]
+			local f = (s % 8) + 1
+			local r = (s - (s % 8)) / 8
+			local blocked = false
+			for df = -1, 1 do
+				local nf = f + df
+				if nf >= 1 and nf <= 8 and wMaxRankOnFile[nf] > r then
+					blocked = true
+					break
+				end
+			end
+			if not blocked then
+				score = score + (passedTable[r + 1] or 0)
+			end
+		end
+		for i = 1, #blackPawns do
+			local s = blackPawns[i]
+			local f = (s % 8) + 1
+			local r = (s - (s % 8)) / 8
+			local blocked = false
+			for df = -1, 1 do
+				local nf = f + df
+				if nf >= 1 and nf <= 8 and bMinRankOnFile[nf] < r then
+					blocked = true
+					break
+				end
+			end
+			if not blocked then
+				score = score - (passedTable[8 - r] or 0)
 			end
 		end
 	end
@@ -1544,8 +1793,9 @@ __CHESS_MODULES["src.core.search"] = function(require)
 --!optimize 2
 -- src/core/search.lua
 -- Iterative-deepening negamax with alpha-beta pruning, quiescence search,
--- Zobrist transposition table, MVV-LVA + killer + history move ordering,
--- and cooperative os.clock() / task.wait() frame yielding every 2,500 nodes.
+-- Zobrist transposition table, repetition detection, null-move pruning, LMR,
+-- MVV-LVA + killer + history ordering, PV extraction, and cooperative
+-- os.clock() / task.wait() frame yielding every 2,500 nodes.
 -- Pure Luau/Lua (no Roblox API dependencies; dynamic task.wait fallback).
 local B = require("src.core.board")
 local Mv = require("src.core.moves")
@@ -1566,6 +1816,19 @@ end
 
 local function moveKey(m)
 	return m.from * 64 + m.to + m.promo * 4096
+end
+
+local function hasNonPawnMaterial(board, side)
+	local minP, maxP = side * B.P_KNIGHT, side * B.P_QUEEN
+	for s = 0, 63 do
+		local p = board[s]
+		if side == 1 then
+			if p >= minP and p <= maxP then return true end
+		else
+			if p <= minP and p >= maxP then return true end
+		end
+	end
+	return false
 end
 
 local function genCaptures(pos, side)
@@ -1608,6 +1871,29 @@ local function orderMoves(moves, ttKey, ply, killers, history, VALUES)
 	table.sort(moves, function(a, b) return a.score > b.score end)
 end
 
+local function extractPV(pos, tt, mask, rootMove, maxLen)
+	local pv = {}
+	if not rootMove then return pv end
+	local clonePos = B.clone(pos)
+	local seen = {}
+	local cur = rootMove
+	for _ = 1, (maxLen or 8) do
+		if not cur then break end
+		local hid = Zob.id(clonePos.key)
+		if seen[hid] then break end
+		seen[hid] = true
+		pv[#pv + 1] = cur
+		B.applyMove(clonePos, cur)
+		local entry = tt[Zob.index(clonePos.key, mask)]
+		if entry and Zob.equal(entry.key, clonePos.key) then
+			cur = entry.move
+		else
+			cur = nil
+		end
+	end
+	return pv
+end
+
 local function search(pos, opts)
 	opts = opts or {}
 	local timeLimit = opts.timeLimit or 1.0
@@ -1621,12 +1907,16 @@ local function search(pos, opts)
 	local yieldEvery = opts.yieldEvery or 2500
 	local frameBudget = opts.frameBudget
 	if frameBudget == nil then frameBudget = 0.008 end
+	local repCounts = opts.repCounts
+	local enableNMP = (opts.nullMove ~= false)
+	local enableLMR = (opts.lmr ~= false)
 
 	local now0 = getTime()
 	local ctx = {
 		tt = {},
 		killers = {},
 		history = {},
+		pathIds = {},
 		nodes = 0,
 		timeUp = false,
 		start = now0,
@@ -1634,6 +1924,18 @@ local function search(pos, opts)
 		timeLimit = timeLimit,
 		mask = mask,
 	}
+
+	local function isRepetition(ply, hid)
+		if repCounts and (repCounts[hid] or 0) >= 2 then
+			return true
+		end
+		for p = ply - 2, 0, -2 do
+			if ctx.pathIds[p] == hid then
+				return true
+			end
+		end
+		return false
+	end
 
 	local function maybeYield()
 		ctx.nodes = ctx.nodes + 1
@@ -1688,12 +1990,18 @@ local function search(pos, opts)
 		return alpha
 	end
 
-	local function negamax(depth, alpha, beta, ply)
+	local function negamax(depth, alpha, beta, ply, allowNull)
 		maybeYield()
 		if ctx.timeUp then return alpha end
 		if pos.halfmove >= 100 then return 0 end
 
 		local key = pos.key
+		local hid = Zob.id(key)
+		if ply > 0 and isRepetition(ply, hid) then
+			return 0
+		end
+		ctx.pathIds[ply] = hid
+
 		local idx = Zob.index(key, ctx.mask)
 		local entry = ctx.tt[idx]
 		local ttMove = nil
@@ -1712,6 +2020,29 @@ local function search(pos, opts)
 		end
 
 		local inCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
+
+		-- Null-move pruning (skip when in check or pawn-only endgame to guard against zugzwang).
+		if enableNMP and allowNull and ply > 0 and depth >= 3 and not inCheck
+			and beta < MATE - 200 and beta > -MATE + 200
+			and hasNonPawnMaterial(pos.board, pos.side) then
+			local prevEp = pos.ep
+			pos.ep = -1
+			if prevEp ~= -1 then Zob.xorEp(pos.key, prevEp % 8) end
+			pos.side = -pos.side
+			Zob.xorSide(pos.key)
+
+			local R = (depth >= 6) and 3 or 2
+			local nsc = -negamax(depth - 1 - R, -beta, -beta + 1, ply + 1, false)
+
+			Zob.xorSide(pos.key)
+			pos.side = -pos.side
+			pos.ep = prevEp
+			if prevEp ~= -1 then Zob.xorEp(pos.key, prevEp % 8) end
+
+			if ctx.timeUp then return alpha end
+			if nsc >= beta then return beta end
+		end
+
 		local moves = Mv.legal(pos)
 		if #moves == 0 then
 			return inCheck and (-MATE + ply) or 0
@@ -1722,8 +2053,26 @@ local function search(pos, opts)
 		for i = 1, #moves do
 			local m = moves[i]
 			local prev = B.applyMove(pos, m)
-			local sc = -negamax(depth - 1, -beta, -alpha, ply + 1)
+			local sc
+			local didReduced = false
+
+			if enableLMR and i > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 then
+				local givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
+				if not givesCheck then
+					local red = (depth >= 6 and i >= 8) and 2 or 1
+					sc = -negamax(depth - 1 - red, -alpha - 1, -alpha, ply + 1, true)
+					didReduced = true
+					if sc > alpha and not ctx.timeUp then
+						sc = -negamax(depth - 1, -beta, -alpha, ply + 1, true)
+					end
+				end
+			end
+
+			if not didReduced then
+				sc = -negamax(depth - 1, -beta, -alpha, ply + 1, true)
+			end
 			B.unmake(pos, m, prev)
+
 			if ctx.timeUp then return alpha end
 			if sc > best then
 				best = sc
@@ -1759,9 +2108,10 @@ local function search(pos, opts)
 	local first = Mv.legal(pos)
 	if #first == 0 then
 		local inCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
-		return nil, inCheck and -MATE or 0, 0, 0
+		return nil, inCheck and -MATE or 0, 0, 0, {}
 	end
 
+	ctx.pathIds[0] = Zob.id(pos.key)
 	local bestMove, bestScore, depthReached = first[1], 0, 0
 	for depth = 1, maxDepth do
 		if ctx.timeUp then break end
@@ -1772,7 +2122,7 @@ local function search(pos, opts)
 		for i = 1, #moves do
 			local m = moves[i]
 			local prev = B.applyMove(pos, m)
-			local sc = -negamax(depth - 1, -INF, -a, 1)
+			local sc = -negamax(depth - 1, -INF, -a, 1, true)
 			B.unmake(pos, m, prev)
 			if ctx.timeUp then break end
 			if sc > bestVal then
@@ -1784,12 +2134,12 @@ local function search(pos, opts)
 		if not ctx.timeUp and localBest then
 			bestMove, bestScore, depthReached = localBest, bestVal, depth
 		end
-		-- Stop early if a forced mate was already found.
 		if bestScore >= MATE - 100 or bestScore <= -MATE + 100 then
 			break
 		end
 	end
-	return bestMove, bestScore, ctx.nodes, depthReached
+	local pv = extractPV(pos, ctx.tt, ctx.mask, bestMove, 8)
+	return bestMove, bestScore, ctx.nodes, depthReached, pv
 end
 
 local M = {}
@@ -1895,6 +2245,10 @@ function M.equal(a, b)
 	return a.lo == b.lo and a.hi == b.hi
 end
 
+function M.id(key)
+	return string.format("%08x%08x", key.lo, key.hi)
+end
+
 return M
 end
 
@@ -1904,14 +2258,21 @@ end
 __CHESS_MODULES["src.net.relay"] = function(require)
 --!optimize 2
 -- src/net/relay.lua
--- Optional HTTP relay adapter (sendMove / pollMove) for 2-player matches.
--- Works with Roblox HttpService, executor request() / http_request(), or
--- injected custom transport functions for standalone tests.
+-- Optional 2-player relay adapter (sendMove / pollMove) supporting:
+--   1. HTTP relay (executor request()/http_request()/syn.request or HttpService)
+--   2. Local file relay ("file://<room>" via writefile/readfile for same-device 2P)
+--   3. Custom injected transport functions for standalone tests
 local Storage = require("src.storage.storage")
 
 local M = {}
 
-local function resolveTransport(customHttp)
+local function sanitizeName(s, fallback)
+	local clean = tostring(s or ""):gsub("[^%w%-%_]", "")
+	if clean == "" then return fallback or "default" end
+	return clean
+end
+
+local function resolveHttpTransport(customHttp)
 	if type(customHttp) == "function" then
 		return customHttp
 	end
@@ -1967,39 +2328,113 @@ end
 function M.create(opts)
 	opts = opts or {}
 	local baseUrl = (opts.baseUrl or ""):gsub("/+$", "")
-	local roomId = opts.roomId or "default"
-	local playerId = opts.playerId or "player1"
-	local transport = resolveTransport(opts.transport)
+	local roomId = sanitizeName(opts.roomId, "default")
+	local playerId = tostring(opts.playerId or "player1")
+	local fileDir = (opts.fileDir or "chess-rblx/relay"):gsub("/+$", "")
+	local fs = opts.fs or Storage.createFS({ env = opts.env, useLuaIO = opts.useLuaIO, memoryStore = opts.memoryStore })
+	local customTransport = (type(opts.transport) == "function") and opts.transport or nil
+	local httpTransport = resolveHttpTransport(customTransport)
 
 	local adapter = {
-		enabled = (baseUrl ~= "" and transport ~= nil),
+		enabled = false,
+		mode = "none",
 		baseUrl = baseUrl,
 		roomId = roomId,
 		playerId = playerId,
 		lastPly = 0,
+		fs = fs,
 	}
+
+	local function refreshMode()
+		local isFileMode = (opts.transport == "file") or (baseUrl:sub(1, 7) == "file://")
+		if isFileMode then
+			local urlRoom = baseUrl:sub(8):gsub("^/+", "")
+			if urlRoom ~= "" then
+				roomId = sanitizeName(urlRoom, roomId)
+				adapter.roomId = roomId
+			end
+			adapter.mode = "file"
+			adapter.enabled = (fs ~= nil)
+		elseif baseUrl ~= "" and httpTransport ~= nil then
+			adapter.mode = "http"
+			adapter.enabled = true
+		else
+			adapter.mode = "none"
+			adapter.enabled = false
+		end
+	end
+	refreshMode()
+
+	local function roomFilePath()
+		return fileDir .. "/" .. sanitizeName(roomId, "default") .. ".json"
+	end
 
 	function adapter.configure(cfg)
 		if cfg.baseUrl ~= nil then baseUrl = (cfg.baseUrl):gsub("/+$", ""); adapter.baseUrl = baseUrl end
-		if cfg.roomId ~= nil then roomId = cfg.roomId; adapter.roomId = roomId end
-		if cfg.playerId ~= nil then playerId = cfg.playerId; adapter.playerId = playerId end
-		if cfg.transport ~= nil then transport = resolveTransport(cfg.transport) end
-		adapter.enabled = (baseUrl ~= "" and transport ~= nil)
+		if cfg.roomId ~= nil then roomId = sanitizeName(cfg.roomId, "default"); adapter.roomId = roomId end
+		if cfg.playerId ~= nil then playerId = tostring(cfg.playerId); adapter.playerId = playerId end
+		if cfg.transport ~= nil then
+			opts.transport = cfg.transport
+			if type(cfg.transport) == "function" then
+				httpTransport = cfg.transport
+			elseif cfg.transport ~= "file" then
+				httpTransport = resolveHttpTransport(nil)
+			end
+		end
+		refreshMode()
+	end
+
+	function adapter.reset()
+		adapter.lastPly = 0
+		if not adapter.enabled then return false end
+		if adapter.mode == "file" then
+			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {} }))
+		end
+		return true
 	end
 
 	function adapter.sendMove(payload)
 		if not adapter.enabled then
 			return false, "relay not configured"
 		end
-		local body = Storage.encodeJSON({
+		local record = {
 			roomId = roomId,
 			playerId = playerId,
 			ply = payload.ply or 0,
 			uci = payload.uci or "",
 			san = payload.san or "",
 			fen = payload.fen or "",
-		})
-		local ok, status, resBody = transport({
+		}
+		if adapter.mode == "file" then
+			local path = roomFilePath()
+			local state = { roomId = roomId, moves = {} }
+			local existing = fs.readText(path)
+			if existing then
+				local parsed = Storage.decodeJSON(existing)
+				if type(parsed) == "table" and type(parsed.moves) == "table" then
+					state.moves = parsed.moves
+				end
+			end
+			local replaced = false
+			for i = 1, #state.moves do
+				if state.moves[i].ply == record.ply and state.moves[i].playerId == record.playerId then
+					state.moves[i] = record
+					replaced = true
+					break
+				end
+			end
+			if not replaced then
+				state.moves[#state.moves + 1] = record
+			end
+			local ok, err = fs.writeText(path, Storage.encodeJSON(state))
+			if ok and record.ply > adapter.lastPly then
+				adapter.lastPly = record.ply
+			end
+			return ok, err
+		end
+
+		local body = Storage.encodeJSON(record)
+		local ok, status, resBody = httpTransport({
 			url = baseUrl .. "/rooms/" .. roomId .. "/moves",
 			method = "POST",
 			headers = { ["Content-Type"] = "application/json" },
@@ -2020,8 +2455,24 @@ function M.create(opts)
 			return nil, "relay not configured"
 		end
 		local since = afterPly or adapter.lastPly
+
+		if adapter.mode == "file" then
+			local raw = fs.readText(roomFilePath())
+			if not raw then return nil end
+			local data = Storage.decodeJSON(raw)
+			if type(data) ~= "table" or type(data.moves) ~= "table" then return nil end
+			for i = 1, #data.moves do
+				local mv = data.moves[i]
+				if mv.ply and mv.ply > since and (not mv.playerId or mv.playerId ~= playerId) then
+					if mv.ply > adapter.lastPly then adapter.lastPly = mv.ply end
+					return mv
+				end
+			end
+			return nil
+		end
+
 		local url = string.format("%s/rooms/%s/moves?after=%d&player=%s", baseUrl, roomId, since, playerId)
-		local ok, status, resBody = transport({
+		local ok, status, resBody = httpTransport({
 			url = url,
 			method = "GET",
 			headers = { ["Accept"] = "application/json" },
@@ -2034,15 +2485,20 @@ function M.create(opts)
 			return nil, err or "invalid JSON"
 		end
 		if type(data) == "table" and data.uci and (not data.ply or data.ply > since) then
+			if data.playerId and data.playerId == playerId then
+				return nil
+			end
 			if data.ply then adapter.lastPly = data.ply end
 			return data
 		end
 		if type(data) == "table" and type(data.moves) == "table" and #data.moves > 0 then
-			local mv = data.moves[1]
-			if mv.ply and mv.ply > adapter.lastPly then
-				adapter.lastPly = mv.ply
+			for i = 1, #data.moves do
+				local mv = data.moves[i]
+				if (not mv.ply or mv.ply > since) and (not mv.playerId or mv.playerId ~= playerId) then
+					if mv.ply then adapter.lastPly = mv.ply end
+					return mv
+				end
 			end
-			return mv
 		end
 		return nil
 	end
@@ -2059,9 +2515,9 @@ end
 __CHESS_MODULES["src.storage.storage"] = function(require)
 --!optimize 2
 -- src/storage/storage.lua
--- Optional encrypted/local persistence vault for PGN history & settings.
--- Automatically adapts to Roblox executor file APIs (writefile/readfile),
--- standard Lua io.open (when enabled), or an in-memory fallback.
+-- Optional encrypted/local persistence vault for PGN history & settings, plus
+-- general executor writefile/readfile/isfile/makefolder helpers for .pgn/.fen
+-- exports and local file relay transport.
 local bit = require("src.core.bit32")
 
 local M = {}
@@ -2070,6 +2526,21 @@ local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local B64_REV = {}
 for i = 1, 64 do
 	B64_REV[string.sub(B64, i, i)] = i - 1
+end
+
+local function lookupGlobal(name, envOverride)
+	if type(envOverride) == "table" and envOverride[name] ~= nil then
+		return envOverride[name]
+	end
+	local v = rawget(_G, name)
+	if v ~= nil then return v end
+	if type(getgenv) == "function" then
+		local ok, g = pcall(getgenv)
+		if ok and type(g) == "table" and g[name] ~= nil then
+			return g[name]
+		end
+	end
+	return nil
 end
 
 local function b64Encode(data)
@@ -2292,45 +2763,160 @@ function M.decodeJSON(str)
 	return res
 end
 
-function M.createVault(opts)
+-- General file-system helper supporting executor writefile/readfile/isfile/makefolder,
+-- optional lua io.open, or an in-memory fallback table.
+function M.createFS(opts)
 	opts = opts or {}
-	local folder = opts.folder or "ChessRBLX"
-	local file = opts.file or (folder .. "/vault.dat")
-	local secret = opts.secret or ""
-	local memoryStore = {}
+	local envOverride = opts.env
+	local memoryStore = opts.memoryStore or {}
 
-	local writeFn = rawget(_G, "writefile")
-	local readFn = rawget(_G, "readfile")
-	local isfileFn = rawget(_G, "isfile")
-	local makefolderFn = rawget(_G, "makefolder")
-	local isfolderFn = rawget(_G, "isfolder")
-
-	if type(getgenv) == "function" then
-		local ok, g = pcall(getgenv)
-		if ok and type(g) == "table" then
-			writeFn = writeFn or g.writefile
-			readFn = readFn or g.readfile
-			isfileFn = isfileFn or g.isfile
-			makefolderFn = makefolderFn or g.makefolder
-			isfolderFn = isfolderFn or g.isfolder
-		end
-	end
+	local writeFn = lookupGlobal("writefile", envOverride)
+	local readFn = lookupGlobal("readfile", envOverride)
+	local isfileFn = lookupGlobal("isfile", envOverride)
+	local makefolderFn = lookupGlobal("makefolder", envOverride)
+	local isfolderFn = lookupGlobal("isfolder", envOverride)
+	local listfilesFn = lookupGlobal("listfiles", envOverride)
 
 	local backend = "memory"
-	if type(writeFn) == "function" and type(readFn) == "function" then
+	if opts.disabled ~= true and type(writeFn) == "function" and type(readFn) == "function" then
 		backend = "executor_fs"
 	elseif opts.useLuaIO and type(io) == "table" and type(io.open) == "function" then
 		backend = "lua_io"
 	end
 
-	local vault = {
+	local fs = {
 		backend = backend,
+		supported = (backend ~= "memory"),
+	}
+
+	function fs.ensureDir(dirPath)
+		if not dirPath or dirPath == "" or backend ~= "executor_fs" then return true end
+		if type(makefolderFn) ~= "function" then return false end
+		local acc = {}
+		for part in dirPath:gmatch("[^/]+") do
+			acc[#acc + 1] = part
+			local path = table.concat(acc, "/")
+			local exists = false
+			if type(isfolderFn) == "function" then
+				local ok, res = pcall(isfolderFn, path)
+				exists = ok and (res == true)
+			end
+			if not exists then
+				pcall(makefolderFn, path)
+			end
+		end
+		return true
+	end
+
+	function fs.exists(filePath)
+		if backend == "executor_fs" then
+			if type(isfileFn) == "function" then
+				local ok, res = pcall(isfileFn, filePath)
+				return ok and (res == true)
+			end
+			local ok, body = pcall(readFn, filePath)
+			return ok and type(body) == "string"
+		elseif backend == "lua_io" then
+			local fh = io.open(filePath, "rb")
+			if fh then fh:close(); return true end
+			return false
+		else
+			return memoryStore[filePath] ~= nil
+		end
+	end
+
+	function fs.writeText(filePath, content)
+		if type(filePath) ~= "string" or filePath == "" then
+			return false, "invalid path"
+		end
+		local parent = filePath:match("^(.+)/[^/]+$")
+		if parent then
+			fs.ensureDir(parent)
+		end
+		if backend == "executor_fs" then
+			local ok, err = pcall(writeFn, filePath, content)
+			return ok, err
+		elseif backend == "lua_io" then
+			local fh, err = io.open(filePath, "wb")
+			if not fh then return false, err end
+			fh:write(content)
+			fh:close()
+			return true
+		else
+			memoryStore[filePath] = content
+			return true
+		end
+	end
+
+	function fs.readText(filePath)
+		if backend == "executor_fs" then
+			if type(isfileFn) == "function" then
+				local okEx, exists = pcall(isfileFn, filePath)
+				if not okEx or exists ~= true then
+					return nil, "file not found: " .. tostring(filePath)
+				end
+			end
+			local ok, res = pcall(readFn, filePath)
+			if not ok or type(res) ~= "string" then
+				return nil, "readfile failed: " .. tostring(res)
+			end
+			return res
+		elseif backend == "lua_io" then
+			local fh = io.open(filePath, "rb")
+			if not fh then return nil, "file not found: " .. tostring(filePath) end
+			local body = fh:read("*a")
+			fh:close()
+			return body
+		else
+			local body = memoryStore[filePath]
+			if body == nil then return nil, "file not found: " .. tostring(filePath) end
+			return body
+		end
+	end
+
+	function fs.listDir(dirPath)
+		if backend == "executor_fs" and type(listfilesFn) == "function" then
+			local ok, res = pcall(listfilesFn, dirPath)
+			if ok and type(res) == "table" then return res end
+		elseif backend == "memory" then
+			local prefix = dirPath:gsub("/+$", "") .. "/"
+			local out = {}
+			for k in pairs(memoryStore) do
+				if k:sub(1, #prefix) == prefix then
+					out[#out + 1] = k
+				end
+			end
+			table.sort(out)
+			return out
+		end
+		return {}
+	end
+
+	return fs
+end
+
+function M.createVault(opts)
+	opts = opts or {}
+	local folder = opts.folder or "ChessRBLX"
+	local file = opts.file or (folder .. "/vault.dat")
+	local secret = opts.secret or ""
+	local fs = opts.fs or M.createFS(opts)
+
+	local vault = {
+		backend = fs.backend,
+		fs = fs,
 		data = {
 			settings = {
 				preset = "intermediate",
 				theme = "slate_dark",
 				weights = "balanced",
 				flipped = false,
+				soundMuted = false,
+				timeControl = "untimed",
+				useBook = true,
+				relayUrl = "",
+				relayRoom = "default",
+				relayPlayer = "player1",
 			},
 			history = {},
 		},
@@ -2343,47 +2929,21 @@ function M.createVault(opts)
 	function vault.save()
 		local raw = encodeValue(vault.data)
 		local sealed = M.encrypt(raw, secret)
-		if backend == "executor_fs" then
-			if type(makefolderFn) == "function" and (type(isfolderFn) ~= "function" or not isfolderFn(folder)) then
-				pcall(makefolderFn, folder)
-			end
-			local ok, err = pcall(writeFn, file, sealed)
-			return ok, err
-		elseif backend == "lua_io" then
-			local fh, err = io.open(file, "wb")
-			if not fh then return false, err end
-			fh:write(sealed)
-			fh:close()
-			return true
-		else
-			memoryStore[file] = sealed
-			return true
-		end
+		return fs.writeText(file, sealed)
 	end
 
 	function vault.load()
-		local raw
-		if backend == "executor_fs" then
-			if type(isfileFn) == "function" and not isfileFn(file) then
-				return false, "no saved vault"
-			end
-			local ok, res = pcall(readFn, file)
-			if not ok or type(res) ~= "string" then return false, "read failed" end
-			raw = res
-		elseif backend == "lua_io" then
-			local fh = io.open(file, "rb")
-			if not fh then return false, "no saved vault" end
-			raw = fh:read("*a")
-			fh:close()
-		else
-			raw = memoryStore[file]
-			if not raw then return false, "empty memory vault" end
-		end
+		local raw, rerr = fs.readText(file)
+		if not raw then return false, rerr end
 		local plain, derr = M.decrypt(raw, secret)
 		if not plain then return false, derr end
 		local parsed, jerr = M.decodeJSON(plain)
 		if not parsed or type(parsed) ~= "table" then return false, jerr or "corrupt vault" end
-		vault.data.settings = parsed.settings or vault.data.settings
+		if type(parsed.settings) == "table" then
+			for k, v in pairs(parsed.settings) do
+				vault.data.settings[k] = v
+			end
+		end
 		vault.data.history = parsed.history or {}
 		return true
 	end
@@ -2429,8 +2989,12 @@ end
 __CHESS_MODULES["src.ui.app"] = function(require)
 --!optimize 2
 -- src/ui/app.lua
--- Main ScreenGui chess workbench orchestrating the board, AI engine,
--- Command Palette, custom themes/PST mods, encrypted vault, and 2P HTTP relay.
+-- Main ScreenGui chess workbench orchestrating:
+--   - Eval bar, interactive board (PNG/badge + drag-drop + hint arrows), captured strip
+--   - Move list + review controls (|< < > >|) + optional chess clocks
+--   - Ctrl+K Command Palette (ELO, Relay URL/Room/Player/File mode, Vault browser,
+--     writefile/readfile .pgn/.fen I/O, Opening Book, Clocks, Sound mute, Themes/PST)
+--   - Async search cancellation, cooperative yielding, encrypted vault, and 2P auto-polling
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
 local BoardUI = require("src.ui.board")
@@ -2440,6 +3004,32 @@ local Storage = require("src.storage.storage")
 local Relay = require("src.net.relay")
 
 local M = {}
+
+local TIME_CONTROLS = {
+	{ id = "untimed", label = "Untimed",          base = 0,   inc = 0 },
+	{ id = "1+0",     label = "1+0 Bullet",       base = 60,  inc = 0 },
+	{ id = "3+2",     label = "3+2 Blitz",        base = 180, inc = 2 },
+	{ id = "5+0",     label = "5+0 Blitz",        base = 300, inc = 0 },
+	{ id = "10+0",    label = "10+0 Rapid",       base = 600, inc = 0 },
+}
+
+local SOUND_IDS = {
+	move    = "rbxassetid://9118823101",
+	capture = "rbxassetid://9118826040",
+	castle  = "rbxassetid://9118823101",
+	check   = "rbxassetid://9118828562",
+	gameover = "rbxassetid://9118830902",
+}
+
+local PIECE_LETTERS = {
+	[Engine.P_PAWN] = "P", [Engine.P_KNIGHT] = "N", [Engine.P_BISHOP] = "B",
+	[Engine.P_ROOK] = "R", [Engine.P_QUEEN] = "Q",
+}
+
+local MAT_VALUES = {
+	[Engine.P_PAWN] = 1, [Engine.P_KNIGHT] = 3, [Engine.P_BISHOP] = 3,
+	[Engine.P_ROOK] = 5, [Engine.P_QUEEN] = 9,
+}
 
 local function spawnTask(fn)
 	if type(task) == "table" and type(task.spawn) == "function" then
@@ -2467,6 +3057,51 @@ local function copyToClipboard(str)
 	return false
 end
 
+local function formatClock(sec)
+	local s = math.max(0, math.floor(sec + 0.5))
+	local m = math.floor(s / 60)
+	local r = s % 60
+	return string.format("%02d:%02d", m, r)
+end
+
+local function sanitizeFilename(name, ext)
+	local clean = tostring(name or "game"):gsub("[^%w%-%_%.]", "_")
+	if clean == "" then clean = "game" end
+	if clean:sub(-#ext) ~= ext then
+		clean = clean .. ext
+	end
+	return "chess-rblx/saves/" .. clean
+end
+
+local function computeCaptured(pos)
+	local counts = {
+		[1] = 0, [2] = 0, [3] = 0, [4] = 0, [5] = 0,
+		[-1] = 0, [-2] = 0, [-3] = 0, [-4] = 0, [-5] = 0,
+	}
+	local wMat, bMat = 0, 0
+	for s = 0, 63 do
+		local p = pos.board[s]
+		if p ~= 0 then
+			local t = Engine.typeOf(p)
+			if t ~= Engine.P_KING then
+				counts[p] = (counts[p] or 0) + 1
+				local v = MAT_VALUES[t] or 0
+				if p > 0 then wMat = wMat + v else bMat = bMat + v end
+			end
+		end
+	end
+	local startMax = { [1] = 8, [2] = 2, [3] = 2, [4] = 2, [5] = 1 }
+	local wLost, bLost = {}, {}
+	local order = { Engine.P_QUEEN, Engine.P_ROOK, Engine.P_BISHOP, Engine.P_KNIGHT, Engine.P_PAWN }
+	for _, t in ipairs(order) do
+		local mw = math.max(0, startMax[t] - (counts[t] or 0))
+		for _ = 1, mw do wLost[#wLost + 1] = PIECE_LETTERS[t] end
+		local mb = math.max(0, startMax[t] - (counts[-t] or 0))
+		for _ = 1, mb do bLost[#bLost + 1] = PIECE_LETTERS[t] end
+	end
+	return table.concat(bLost, ""), table.concat(wLost, ""), wMat - bMat
+end
+
 function M.mount(context)
 	context = context or {}
 	if context.mods then
@@ -2479,22 +3114,65 @@ function M.mount(context)
 	})
 	pcall(vault.load)
 
-	local relay = context.relay or Relay.create(context.relayConfig or {})
+	local relayCfg = context.relayConfig or {}
+	local relay = context.relay or Relay.create({
+		baseUrl = relayCfg.baseUrl or vault.getSetting("relayUrl", ""),
+		roomId = relayCfg.roomId or vault.getSetting("relayRoom", "default"),
+		playerId = relayCfg.playerId or vault.getSetting("relayPlayer", "player1"),
+		transport = relayCfg.transport,
+	})
+
 	local currentTheme = Mods.getTheme(context.theme or vault.getSetting("theme", "slate_dark"))
 	local currentWeights = Mods.getWeights(context.weights or vault.getSetting("weights", "balanced"))
 	local currentPreset = context.preset or vault.getSetting("preset", Engine.DEFAULT_PRESET)
 	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", false)
+	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
+	local useBook = (context.useBook ~= nil) and context.useBook or vault.getSetting("useBook", true)
+	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
 	local humanSide = context.humanSide or Engine.WHITE
 
+	local function getTC(id)
+		for _, tc in ipairs(TIME_CONTROLS) do
+			if tc.id == id then return tc end
+		end
+		return TIME_CONTROLS[1]
+	end
+
 	local win, err = Win.createWindow({
 		title = "Chess.rblx — Luau Workbench",
-		width = context.width or 780,
-		height = context.height or 540,
+		width = context.width or 790,
+		height = context.height or 550,
 		theme = currentTheme,
 	})
 	if not win then
 		return nil, err
+	end
+
+	-- SoundService helper (safe pcall; never blocks or fails if unsupported)
+	local soundCache = {}
+	local soundSvc = nil
+	if type(game) == "userdata" or type(game) == "table" then
+		pcall(function() soundSvc = game:GetService("SoundService") end)
+	end
+	local function playSound(kind)
+		if soundMuted or not soundSvc or not SOUND_IDS[kind] then return end
+		pcall(function()
+			local snd = soundCache[kind]
+			if not snd then
+				snd = Instance.new("Sound")
+				snd.Name = "ChessSFX_" .. kind
+				snd.SoundId = SOUND_IDS[kind]
+				snd.Volume = 0.45
+				snd.Parent = soundSvc
+				soundCache[kind] = snd
+			end
+			if type(soundSvc.PlayLocalSound) == "function" then
+				soundSvc:PlayLocalSound(snd)
+			else
+				snd:Play()
+			end
+		end)
 	end
 
 	-- Main split layout inside window.body
@@ -2504,6 +3182,38 @@ function M.mount(context)
 	leftPane.Position = UDim2.fromOffset(12, 10)
 	leftPane.BackgroundTransparency = 1
 	leftPane.Parent = win.body
+
+	-- Vertical Evaluation Bar along the left side of BoardPane
+	local evalBarBg = Instance.new("Frame")
+	evalBarBg.Name = "EvalBar"
+	evalBarBg.Size = UDim2.new(0, 14, 1, -4)
+	evalBarBg.Position = UDim2.fromOffset(0, 2)
+	evalBarBg.BackgroundColor3 = Color3.fromRGB(32, 36, 44)
+	evalBarBg.BorderSizePixel = 0
+	evalBarBg.ClipsDescendants = true
+	evalBarBg.Parent = leftPane
+	local evalCorner = Instance.new("UICorner")
+	evalCorner.CornerRadius = UDim.new(0, 4)
+	evalCorner.Parent = evalBarBg
+	local evalStroke = Instance.new("UIStroke")
+	evalStroke.Color = Win.color3(currentTheme.border)
+	evalStroke.Thickness = 1
+	evalStroke.Parent = evalBarBg
+
+	local evalWhiteFill = Instance.new("Frame")
+	evalWhiteFill.Name = "WhiteFill"
+	evalWhiteFill.Size = UDim2.fromScale(1, 0.5)
+	evalWhiteFill.Position = UDim2.fromScale(0, 0.5)
+	evalWhiteFill.BackgroundColor3 = Color3.fromRGB(238, 242, 248)
+	evalWhiteFill.BorderSizePixel = 0
+	evalWhiteFill.Parent = evalBarBg
+
+	local boardHolder = Instance.new("Frame")
+	boardHolder.Name = "BoardHolder"
+	boardHolder.Size = UDim2.new(1, -20, 1, 0)
+	boardHolder.Position = UDim2.fromOffset(20, 0)
+	boardHolder.BackgroundTransparency = 1
+	boardHolder.Parent = leftPane
 
 	local rightPane = Instance.new("Frame")
 	rightPane.Name = "Sidebar"
@@ -2528,7 +3238,7 @@ function M.mount(context)
 	sidePad.Parent = rightPane
 
 	local statusTitle = Instance.new("TextLabel")
-	statusTitle.Size = UDim2.new(1, 0, 0, 22)
+	statusTitle.Size = UDim2.new(1, 0, 0, 20)
 	statusTitle.BackgroundTransparency = 1
 	statusTitle.Font = Enum.Font.GothamBold
 	statusTitle.TextSize = 14
@@ -2538,8 +3248,8 @@ function M.mount(context)
 	statusTitle.Parent = rightPane
 
 	local metaLabel = Instance.new("TextLabel")
-	metaLabel.Size = UDim2.new(1, 0, 0, 34)
-	metaLabel.Position = UDim2.fromOffset(0, 24)
+	metaLabel.Size = UDim2.new(1, 0, 0, 28)
+	metaLabel.Position = UDim2.fromOffset(0, 21)
 	metaLabel.BackgroundTransparency = 1
 	metaLabel.Font = Enum.Font.Gotham
 	metaLabel.TextSize = 11
@@ -2549,9 +3259,23 @@ function M.mount(context)
 	metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
 	metaLabel.Parent = rightPane
 
+	local clockCapLabel = Instance.new("TextLabel")
+	clockCapLabel.Name = "ClockAndMaterial"
+	clockCapLabel.Size = UDim2.new(1, 0, 0, 32)
+	clockCapLabel.Position = UDim2.fromOffset(0, 51)
+	clockCapLabel.BackgroundTransparency = 1
+	clockCapLabel.Font = Enum.Font.Code
+	clockCapLabel.TextSize = 11
+	clockCapLabel.TextWrapped = true
+	clockCapLabel.TextXAlignment = Enum.TextXAlignment.Left
+	clockCapLabel.TextYAlignment = Enum.TextYAlignment.Top
+	clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
+	clockCapLabel.Text = "Untimed | Material: Even"
+	clockCapLabel.Parent = rightPane
+
 	local toastLabel = Instance.new("TextLabel")
 	toastLabel.Size = UDim2.new(1, 0, 0, 22)
-	toastLabel.Position = UDim2.fromOffset(0, 58)
+	toastLabel.Position = UDim2.fromOffset(0, 86)
 	toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 	toastLabel.BorderSizePixel = 0
 	toastLabel.Font = Enum.Font.GothamMedium
@@ -2565,8 +3289,8 @@ function M.mount(context)
 
 	local moveScroll = Instance.new("ScrollingFrame")
 	moveScroll.Name = "MoveList"
-	moveScroll.Size = UDim2.new(1, 0, 1, -168)
-	moveScroll.Position = UDim2.fromOffset(0, 86)
+	moveScroll.Size = UDim2.new(1, 0, 1, -228)
+	moveScroll.Position = UDim2.fromOffset(0, 114)
 	moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 	moveScroll.BorderSizePixel = 0
 	moveScroll.ScrollBarThickness = 5
@@ -2591,6 +3315,19 @@ function M.mount(context)
 	moveText.Text = "(No moves yet)"
 	moveText.Parent = moveScroll
 
+	-- Move review controls (|<  <  >  >|)
+	local reviewBar = Instance.new("Frame")
+	reviewBar.Name = "ReviewBar"
+	reviewBar.Size = UDim2.new(1, 0, 0, 26)
+	reviewBar.Position = UDim2.new(0, 0, 1, -108)
+	reviewBar.BackgroundTransparency = 1
+	reviewBar.Parent = rightPane
+
+	local reviewLayout = Instance.new("UIGridLayout")
+	reviewLayout.CellSize = UDim2.new(0.235, 0, 1, 0)
+	reviewLayout.CellPadding = UDim2.new(0.02, 0, 0, 0)
+	reviewLayout.Parent = reviewBar
+
 	local btnGrid = Instance.new("Frame")
 	btnGrid.Size = UDim2.new(1, 0, 0, 74)
 	btnGrid.Position = UDim2.new(0, 0, 1, -74)
@@ -2603,7 +3340,7 @@ function M.mount(context)
 	btnLayout.Parent = btnGrid
 
 	local actionButtons = {}
-	local function makeButton(label, onClick)
+	local function makeStyledButton(parentFrame, label, onClick)
 		local b = Instance.new("TextButton")
 		b.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		b.BorderSizePixel = 0
@@ -2611,7 +3348,7 @@ function M.mount(context)
 		b.TextSize = 12
 		b.TextColor3 = Win.color3(currentTheme.text)
 		b.Text = label
-		b.Parent = btnGrid
+		b.Parent = parentFrame
 		local bc = Instance.new("UICorner")
 		bc.CornerRadius = UDim.new(0, 6)
 		bc.Parent = b
@@ -2630,9 +3367,17 @@ function M.mount(context)
 	local historyMoves = {}
 	local historyStates = {}
 	local sanLog = {}
+	local repCounts = { [Engine.positionKey(pos)] = 1 }
 	local lastTelemetry = { score = 0, depth = 0, nodes = 0 }
 	local searchToken = 0
+	local relayToken = 0
+	local clockToken = 0
 	local botThinking = false
+	local reviewIdx = nil
+	local clockExpiredResult = nil
+	local tcObj = getTC(timeControlId)
+	local whiteClock = tcObj.base
+	local blackClock = tcObj.base
 	local boardView
 
 	local app = {
@@ -2646,15 +3391,50 @@ function M.mount(context)
 		toastLabel.Text = msg
 	end
 
-	local function updateSidebar()
-		local status, result = Engine.gameStatus(pos)
+	local function buildPositionAt(plyIndex)
+		local p = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
+		local last = nil
+		for i = 1, math.min(plyIndex, #historyMoves) do
+			last = historyMoves[i]
+			Engine.applyMove(p, last)
+		end
+		return p, last
+	end
+
+	local function updateEvalBar(whiteCp)
+		local ratio
+		if math.abs(whiteCp) >= 900000 then
+			ratio = (whiteCp > 0) and 0.96 or 0.04
+		else
+			ratio = 0.5 + 0.46 * (whiteCp / (math.abs(whiteCp) + 450))
+		end
+		evalWhiteFill.Size = UDim2.fromScale(1, ratio)
+		evalWhiteFill.Position = UDim2.fromScale(0, 1 - ratio)
+	end
+
+	local function updateSidebar(displayPos)
+		local cur = displayPos or pos
+		local status, result = Engine.gameStatus(pos, repCounts)
+		if clockExpiredResult then
+			status = "timeout"
+			result = clockExpiredResult
+		end
+
 		local sideName = (pos.side == Engine.WHITE) and "White" or "Black"
-		if status == "checkmate" then
+		if reviewIdx ~= nil then
+			statusTitle.Text = string.format("Review (%d / %d)", reviewIdx, #historyMoves)
+		elseif status == "timeout" then
+			statusTitle.Text = "Time out (" .. tostring(result) .. ")"
+		elseif status == "checkmate" then
 			statusTitle.Text = "Checkmate (" .. tostring(result) .. ")"
 		elseif status == "stalemate" then
 			statusTitle.Text = "Stalemate (1/2-1/2)"
 		elseif status == "fifty-move" then
 			statusTitle.Text = "Draw: 50-move rule"
+		elseif status == "threefold" then
+			statusTitle.Text = "Draw: Threefold rep."
+		elseif status == "insufficient" then
+			statusTitle.Text = "Draw: Insufficient mat."
 		elseif botThinking then
 			statusTitle.Text = sideName .. " thinking..."
 		elseif status == "check" then
@@ -2664,15 +3444,28 @@ function M.mount(context)
 		end
 
 		local presetObj = Engine.preset(currentPreset)
-		local modeLabel = twoPlayerMode and "2P Relay" or ("Bot: " .. presetObj.label)
+		local modeLabel = twoPlayerMode
+			and ("2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")")
+			or ("Bot: " .. presetObj.label)
+		local whiteEval = (pos.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
+		updateEvalBar(whiteEval)
+
 		metaLabel.Text = string.format(
-			"%s | PST: %s\nEval %+d cp | d%d (%d nodes)",
+			"%s | %s\nEval %+d cp | d%d (%d nodes)",
 			modeLabel,
 			currentWeights.name or currentWeights.id,
-			lastTelemetry.score or 0,
+			whiteEval,
 			lastTelemetry.depth or 0,
 			lastTelemetry.nodes or 0
 		)
+
+		local wCap, bCap, matDiff = computeCaptured(cur)
+		local matStr = (matDiff == 0) and "Even" or string.format("%+d", matDiff)
+		local clockLine = (tcObj.base > 0)
+			and string.format("W %s  |  B %s  (Mat %s)", formatClock(whiteClock), formatClock(blackClock), matStr)
+			or string.format("Untimed  |  Mat: %s", matStr)
+		local capLine = string.format("Cap W:[%s]  B:[%s]", wCap ~= "" and wCap or "-", bCap ~= "" and bCap or "-")
+		clockCapLabel.Text = clockLine .. "\n" .. capLine
 
 		if #sanLog == 0 then
 			moveText.Text = "(No moves yet)"
@@ -2682,6 +3475,8 @@ function M.mount(context)
 				local n = math.floor((i - 1) / 2) + 1
 				local w = sanLog[i] or ""
 				local bl = sanLog[i + 1]
+				if reviewIdx == i then w = "[" .. w .. "]" end
+				if bl and reviewIdx == (i + 1) then bl = "[" .. bl .. "]" end
 				lines[#lines + 1] = bl and string.format("%d. %s %s", n, w, bl) or string.format("%d. %s", n, w)
 			end
 			moveText.Text = table.concat(lines, "\n")
@@ -2689,46 +3484,128 @@ function M.mount(context)
 	end
 
 	local function syncBoard()
+		if reviewIdx ~= nil then
+			local rPos, rLast = buildPositionAt(reviewIdx)
+			boardView.setInteractive(false, 0)
+			boardView.setPosition(rPos, rLast, flipped)
+			updateSidebar(rPos)
+			return
+		end
+		local _, ended = Engine.gameStatus(pos, repCounts)
+		local isOver = (ended ~= nil) or (clockExpiredResult ~= nil)
 		local last = historyMoves[#historyMoves]
-		local allowInput = not botThinking and (twoPlayerMode or pos.side == humanSide)
+		local allowInput = (not isOver) and (not botThinking) and (twoPlayerMode or pos.side == humanSide)
 		local activeSide = twoPlayerMode and 0 or humanSide
 		boardView.setInteractive(allowInput, activeSide)
 		boardView.setPosition(pos, last, flipped)
-		updateSidebar()
+		updateSidebar(pos)
+	end
+
+	local function startClockLoop()
+		clockToken = clockToken + 1
+		local myClock = clockToken
+		if tcObj.base <= 0 then return end
+		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
+			return
+		end
+		spawnTask(function()
+			local lastT = os.clock()
+			while app.alive and myClock == clockToken and tcObj.base > 0 do
+				waitFrame(0.25)
+				if not app.alive or myClock ~= clockToken then break end
+				local now = os.clock()
+				local dt = now - lastT
+				lastT = now
+				local _, ended = Engine.gameStatus(pos, repCounts)
+				if not ended and not clockExpiredResult and #historyMoves > 0 then
+					if pos.side == Engine.WHITE then
+						whiteClock = math.max(0, whiteClock - dt)
+						if whiteClock <= 0 then
+							clockExpiredResult = "0-1"
+							playSound("gameover")
+							syncBoard()
+							notify("White flagged — 0-1")
+							if context.hooks and type(context.hooks.onGameOver) == "function" then
+								pcall(context.hooks.onGameOver, "0-1")
+							end
+							break
+						end
+					else
+						blackClock = math.max(0, blackClock - dt)
+						if blackClock <= 0 then
+							clockExpiredResult = "1-0"
+							playSound("gameover")
+							syncBoard()
+							notify("Black flagged — 1-0")
+							if context.hooks and type(context.hooks.onGameOver) == "function" then
+								pcall(context.hooks.onGameOver, "1-0")
+							end
+							break
+						end
+					end
+					if reviewIdx == nil then updateSidebar(pos) end
+				end
+			end
+		end)
 	end
 
 	local function commitMove(move)
+		reviewIdx = nil
+		boardView.clearArrow()
+		local mover = pos.side
 		local san = Engine.toSAN(pos, move)
-		local prev = Engine.applyMove(pos, move)
-		historyMoves[#historyMoves + 1] = move
-		historyStates[#historyStates + 1] = prev
 		sanLog[#sanLog + 1] = san
+		historyStates[#historyStates + 1] = Engine.applyMove(pos, move)
+		historyMoves[#historyMoves + 1] = move
 
-		local status, result = Engine.gameStatus(pos)
-		if type(context.hooks) == "table" and type(context.hooks.onMove) == "function" then
-			pcall(context.hooks.onMove, { san = san, uci = Engine.toUCI(move), fen = Engine.toFEN(pos), status = status })
+		if tcObj.inc > 0 then
+			if mover == Engine.WHITE then whiteClock = whiteClock + tcObj.inc
+			else blackClock = blackClock + tcObj.inc end
+		end
+
+		local k = Engine.positionKey(pos)
+		repCounts[k] = (repCounts[k] or 0) + 1
+
+		local status, result = Engine.gameStatus(pos, repCounts)
+		if result then
+			playSound("gameover")
+		elseif status == "check" then
+			playSound("check")
+		elseif move.flag == "k" or move.flag == "q" then
+			playSound("castle")
+		elseif move.cap ~= 0 or move.flag == "e" then
+			playSound("capture")
+		else
+			playSound("move")
+		end
+
+		syncBoard()
+
+		if context.hooks and type(context.hooks.onMove) == "function" then
+			pcall(context.hooks.onMove, {
+				uci = Engine.toUCI(move),
+				san = san,
+				fen = Engine.toFEN(pos),
+				ply = #historyMoves,
+			})
 		end
 		if result then
-			vault.recordGame({
-				pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result }),
-				result = result,
-				preset = currentPreset,
-				fen = Engine.toFEN(pos),
-			})
-			if type(context.hooks) == "table" and type(context.hooks.onGameOver) == "function" then
+			local fen = Engine.toFEN(pos)
+			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
+			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
+			if context.hooks and type(context.hooks.onGameOver) == "function" then
 				pcall(context.hooks.onGameOver, result)
 			end
 		end
-		syncBoard()
 		return san, result
 	end
 
-	local function triggerBotMove(force)
-		if not app.alive then return end
-		if not force and twoPlayerMode then return end
-		local status = Engine.gameStatus(pos)
-		if status == "checkmate" or status == "stalemate" or status == "fifty-move" then return end
-		if not force and pos.side == humanSide then return end
+	local startRelayPoller
+	local function triggerBotMove(forcePlay)
+		if not app.alive or botThinking or clockExpiredResult then return end
+		if not forcePlay and (twoPlayerMode or pos.side == humanSide) then return end
+		local _, ended = Engine.gameStatus(pos, repCounts)
+		if ended then return end
 
 		searchToken = searchToken + 1
 		local myToken = searchToken
@@ -2739,12 +3616,10 @@ function M.mount(context)
 			local best, score, nodes, depth = Engine.search(pos, {
 				preset = currentPreset,
 				weights = currentWeights,
-				yield = function() waitFrame(0) end,
-				yieldEvery = 2500,
+				repCounts = repCounts,
+				useBook = (useBook and not forcePlay),
 			})
-			if not app.alive or myToken ~= searchToken then
-				return
-			end
+			if not app.alive or myToken ~= searchToken then return end
 			botThinking = false
 			lastTelemetry = { score = score or 0, depth = depth or 0, nodes = nodes or 0 }
 			if best then
@@ -2756,8 +3631,71 @@ function M.mount(context)
 		end)
 	end
 
+	local function showHintArrow()
+		if botThinking or clockExpiredResult then return end
+		local _, ended = Engine.gameStatus(pos, repCounts)
+		if ended then return end
+		searchToken = searchToken + 1
+		local myToken = searchToken
+		botThinking = true
+		syncBoard()
+		spawnTask(function()
+			local best, score, nodes, depth, pv = Engine.search(pos, {
+				preset = currentPreset,
+				weights = currentWeights,
+				repCounts = repCounts,
+				useBook = false,
+			})
+			if not app.alive or myToken ~= searchToken then return end
+			botThinking = false
+			lastTelemetry = { score = score or 0, depth = depth or 0, nodes = nodes or 0 }
+			syncBoard()
+			if best then
+				boardView.setArrow(best.from, best.to, currentTheme.accent)
+				local lineStr = Engine.toSAN(pos, best)
+				if pv and #pv > 1 then
+					local cloneP = Engine.clone(pos)
+					local parts = {}
+					for i = 1, math.min(4, #pv) do
+						parts[#parts + 1] = Engine.toSAN(cloneP, pv[i])
+						Engine.applyMove(cloneP, pv[i])
+					end
+					lineStr = table.concat(parts, " ")
+				end
+				notify(string.format("Hint: %s (%+d cp, d%d)", lineStr, score or 0, depth or 0))
+			end
+		end)
+	end
+
+	startRelayPoller = function()
+		relayToken = relayToken + 1
+		local myRelay = relayToken
+		if not twoPlayerMode or not relay.enabled then return end
+		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
+			return
+		end
+		spawnTask(function()
+			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
+				local _, ended = Engine.gameStatus(pos, repCounts)
+				if ended or clockExpiredResult then break end
+				if humanSide == 0 or pos.side ~= humanSide then
+					local mv = relay.pollMove(#historyMoves)
+					if not app.alive or myRelay ~= relayToken then break end
+					if mv and mv.uci then
+						local matched = Engine.matchUCI(pos, mv.uci)
+						if matched then
+							local san = commitMove(matched)
+							notify("Opponent played " .. san)
+						end
+					end
+				end
+				waitFrame(1.2)
+			end
+		end)
+	end
+
 	local function onUserMove(move)
-		if botThinking then return end
+		if botThinking or clockExpiredResult then return end
 		local san, result = commitMove(move)
 		if twoPlayerMode and relay.enabled then
 			spawnTask(function()
@@ -2769,12 +3707,13 @@ function M.mount(context)
 				})
 				notify(ok and ("Sent " .. san .. " to relay") or ("Relay error: " .. tostring(errMsg)))
 			end)
+			if not result then startRelayPoller() end
 		elseif not result and not twoPlayerMode then
 			triggerBotMove()
 		end
 	end
 
-	boardView = BoardUI.create(leftPane, {
+	boardView = BoardUI.create(boardHolder, {
 		theme = currentTheme,
 		flipped = flipped,
 		humanSide = humanSide,
@@ -2782,19 +3721,33 @@ function M.mount(context)
 		assetCacheDir = context.assetCacheDir,
 		disableCustomAssets = context.disableCustomAssets,
 		assets = context.assets,
+		track = win.track,
 		onMove = onUserMove,
 	})
 
 	function app.newGame()
 		searchToken = searchToken + 1
 		botThinking = false
+		reviewIdx = nil
+		clockExpiredResult = nil
 		pos = Engine.initialPosition()
 		startFEN = nil
 		historyMoves, historyStates, sanLog = {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
 		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		boardView.clearArrow()
+		if twoPlayerMode and relay.enabled and relay.mode == "file" then
+			relay.reset()
+		else
+			relay.lastPly = 0
+		end
 		syncBoard()
+		startClockLoop()
 		notify("Started new game")
-		if not twoPlayerMode and pos.side ~= humanSide then
+		if twoPlayerMode then
+			startRelayPoller()
+		elseif pos.side ~= humanSide then
 			triggerBotMove()
 		end
 	end
@@ -2804,12 +3757,19 @@ function M.mount(context)
 			searchToken = searchToken + 1
 			botThinking = false
 		end
+		reviewIdx = nil
+		clockExpiredResult = nil
+		boardView.clearArrow()
 		local steps = (not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
 			return
 		end
 		for _ = 1, math.min(steps, #historyMoves) do
+			local k = Engine.positionKey(pos)
+			if repCounts[k] then
+				repCounts[k] = math.max(0, repCounts[k] - 1)
+			end
 			local m = table.remove(historyMoves)
 			local prev = table.remove(historyStates)
 			table.remove(sanLog)
@@ -2830,8 +3790,19 @@ function M.mount(context)
 		local p = Engine.preset(presetId)
 		currentPreset = p.id
 		vault.setSetting("preset", currentPreset)
-		updateSidebar()
+		updateSidebar(pos)
 		notify("Difficulty: " .. p.label)
+	end
+
+	function app.setTimeControl(tcId)
+		tcObj = getTC(tcId)
+		timeControlId = tcObj.id
+		vault.setSetting("timeControl", timeControlId)
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		clockExpiredResult = nil
+		startClockLoop()
+		syncBoard()
+		notify("Clock: " .. tcObj.label)
 	end
 
 	function app.setTheme(themeId)
@@ -2839,10 +3810,12 @@ function M.mount(context)
 		vault.setSetting("theme", currentTheme.id)
 		win.applyTheme(currentTheme)
 		boardView.applyTheme(currentTheme)
+		evalStroke.Color = Win.color3(currentTheme.border)
 		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
 		sideStroke.Color = Win.color3(currentTheme.border)
 		statusTitle.TextColor3 = Win.color3(currentTheme.text)
 		metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
+		clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
 		toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
 		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
@@ -2859,7 +3832,7 @@ function M.mount(context)
 	function app.setWeights(weightId)
 		currentWeights = Mods.getWeights(weightId)
 		vault.setSetting("weights", currentWeights.id)
-		updateSidebar()
+		updateSidebar(pos)
 		notify("PST Profile: " .. (currentWeights.name or currentWeights.id))
 	end
 
@@ -2871,9 +3844,13 @@ function M.mount(context)
 		end
 		searchToken = searchToken + 1
 		botThinking = false
+		reviewIdx = nil
+		clockExpiredResult = nil
 		pos = parsed
 		startFEN = fen
 		historyMoves, historyStates, sanLog = {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		boardView.clearArrow()
 		syncBoard()
 		notify("Imported FEN position")
 		return true
@@ -2887,48 +3864,84 @@ function M.mount(context)
 		end
 		searchToken = searchToken + 1
 		botThinking = false
+		reviewIdx = nil
+		clockExpiredResult = nil
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
 		historyMoves, historyStates, sanLog = {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		boardView.clearArrow()
 		for i = 1, #parsed.moves do
 			local m = parsed.moves[i]
 			sanLog[#sanLog + 1] = Engine.toSAN(pos, m)
 			historyStates[#historyStates + 1] = Engine.applyMove(pos, m)
 			historyMoves[#historyMoves + 1] = m
+			local k = Engine.positionKey(pos)
+			repCounts[k] = (repCounts[k] or 0) + 1
 		end
 		syncBoard()
 		notify("Imported PGN (" .. tostring(#historyMoves) .. " plies)")
 		return true
 	end
 
+	function app.stepReview(delta)
+		if #historyMoves == 0 then return end
+		if delta == "start" then
+			reviewIdx = 0
+		elseif delta == "end" then
+			reviewIdx = nil
+		elseif type(delta) == "number" then
+			local base = (reviewIdx ~= nil) and reviewIdx or #historyMoves
+			local nextIdx = math.max(0, math.min(#historyMoves, base + delta))
+			reviewIdx = (nextIdx >= #historyMoves) and nil or nextIdx
+		end
+		syncBoard()
+		if reviewIdx ~= nil then
+			notify(string.format("Review: ply %d / %d", reviewIdx, #historyMoves))
+		else
+			notify("Returned to live position")
+		end
+	end
+
 	function app.unload()
 		if not app.alive then return end
 		app.alive = false
 		searchToken = searchToken + 1
+		relayToken = relayToken + 1
+		clockToken = clockToken + 1
 		botThinking = false
-		pcall(vault.save)
 		win.destroy()
 		if type(context.onUnload) == "function" then
 			pcall(context.onUnload)
 		end
-		if type(context.hooks) == "table" and type(context.hooks.onUnload) == "function" then
-			pcall(context.hooks.onUnload)
-		end
 	end
 
-	makeButton("New Game", app.newGame)
-	makeButton("Undo", app.undo)
-	makeButton("Flip Board", app.flipBoard)
-	makeButton("Hint / AI Move", function()
-		if botThinking then return end
-		triggerBotMove(true)
-	end)
+	-- Review controls bar
+	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
+	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
+	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
+	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
+
+	-- Action buttons (2x2)
+	makeStyledButton(btnGrid, "New Game", app.newGame)
+	makeStyledButton(btnGrid, "Undo", app.undo)
+	makeStyledButton(btnGrid, "Flip Board", app.flipBoard)
+	makeStyledButton(btnGrid, "Hint", showHintArrow)
 
 	local function buildCommands()
 		local cmds = {
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
 			{ category = "Game", label = "Flip Board", keywords = "rotate orientation", run = app.flipBoard },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
+			{ category = "Game", label = "Show Hint Arrow (Best Move)", keywords = "hint best move arrow analyze", run = showHintArrow },
+			{
+				category = "Game",
+				label = "Force Bot Move Now",
+				keywords = "ai play move force",
+				run = function()
+					if not botThinking then triggerBotMove(true) end
+				end,
+			},
 			{
 				category = "Game",
 				label = "Swap Player Side (White / Black)",
@@ -2938,7 +3951,31 @@ function M.mount(context)
 					flipped = (humanSide == Engine.BLACK)
 					syncBoard()
 					notify(humanSide == Engine.WHITE and "Playing as White" or "Playing as Black")
-					if not twoPlayerMode and pos.side ~= humanSide then triggerBotMove() end
+					if twoPlayerMode then
+						startRelayPoller()
+					elseif pos.side ~= humanSide then
+						triggerBotMove()
+					end
+				end,
+			},
+			{
+				category = "Audio",
+				label = soundMuted and "Unmute Move Sounds" or "Mute Move Sounds",
+				keywords = "sound audio sfx mute",
+				run = function()
+					soundMuted = not soundMuted
+					vault.setSetting("soundMuted", soundMuted)
+					notify(soundMuted and "Sounds muted" or "Sounds enabled")
+				end,
+			},
+			{
+				category = "Book",
+				label = useBook and "Disable Opening Book" or "Enable Opening Book",
+				keywords = "opening book bot variety",
+				run = function()
+					useBook = not useBook
+					vault.setSetting("useBook", useBook)
+					notify(useBook and "Opening book enabled" or "Opening book disabled")
 				end,
 			},
 			{
@@ -2984,11 +4021,81 @@ function M.mount(context)
 				end,
 			},
 			{
+				category = "Files",
+				label = "Export PGN to File (writefile)...",
+				keywords = "save pgn file writefile disk",
+				prompt = {
+					title = "Save PGN under chess-rblx/saves/",
+					initial = "game1.pgn",
+					placeholder = "game1.pgn",
+					submit = function(name)
+						local p = sanitizeFilename(name, ".pgn")
+						local _, res = Engine.gameStatus(pos, repCounts)
+						local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" })
+						local ok, werr = vault.fs.writeText(p, pgn)
+						notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr)))
+					end,
+				},
+			},
+			{
+				category = "Files",
+				label = "Import PGN from File (readfile)...",
+				keywords = "load open pgn file readfile disk",
+				prompt = {
+					title = "Load PGN from chess-rblx/saves/",
+					initial = "game1.pgn",
+					placeholder = "game1.pgn",
+					submit = function(name)
+						local p = sanitizeFilename(name, ".pgn")
+						local body, rerr = vault.fs.readText(p)
+						if not body then
+							notify("Read failed: " .. tostring(rerr))
+							return
+						end
+						app.importPGN(body)
+					end,
+				},
+			},
+			{
+				category = "Files",
+				label = "Export FEN to File (writefile)...",
+				keywords = "save fen file writefile disk",
+				prompt = {
+					title = "Save FEN under chess-rblx/saves/",
+					initial = "pos1.fen",
+					placeholder = "pos1.fen",
+					submit = function(name)
+						local p = sanitizeFilename(name, ".fen")
+						local ok, werr = vault.fs.writeText(p, Engine.toFEN(pos))
+						notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr)))
+					end,
+				},
+			},
+			{
+				category = "Files",
+				label = "Import FEN from File (readfile)...",
+				keywords = "load open fen file readfile disk",
+				prompt = {
+					title = "Load FEN from chess-rblx/saves/",
+					initial = "pos1.fen",
+					placeholder = "pos1.fen",
+					submit = function(name)
+						local p = sanitizeFilename(name, ".fen")
+						local body, rerr = vault.fs.readText(p)
+						if not body then
+							notify("Read failed: " .. tostring(rerr))
+							return
+						end
+						app.importFEN(body:gsub("^%s+", ""):gsub("%s+$", ""))
+					end,
+				},
+			},
+			{
 				category = "Vault",
-				label = "Save Current Game to Vault",
-				keywords = "persist save history",
+				label = "Save Current Game to Vault (writefile)",
+				keywords = "persist save history writefile",
 				run = function()
-					local _, res = Engine.gameStatus(pos)
+					local _, res = Engine.gameStatus(pos, repCounts)
 					local ok = vault.recordGame({
 						pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
 						result = res or "*",
@@ -2999,32 +4106,121 @@ function M.mount(context)
 				end,
 			},
 			{
+				category = "Vault",
+				label = "Browse & Load Saved Games (readfile)...",
+				keywords = "load vault history saved games readfile",
+				placeholder = "Select saved game to load...",
+				submenu = function()
+					local list = vault.listGames()
+					if #list == 0 then
+						return {
+							{
+								category = "Vault",
+								label = "(No saved games in vault yet)",
+								run = function() notify("No saved games in vault") end,
+							},
+						}
+					end
+					local sub = {}
+					for i = #list, 1, -1 do
+						local g = list[i]
+						local preview = (g.pgn and g.pgn ~= "") and g.pgn:sub(1, 28) or (g.fen or ""):sub(1, 28)
+						sub[#sub + 1] = {
+							category = "#" .. tostring(i),
+							label = string.format("%s | %s | %s", tostring(g.result or "*"), tostring(g.preset or "?"), preview),
+							keywords = tostring(g.result) .. " " .. tostring(g.pgn),
+							run = function()
+								if g.pgn and g.pgn ~= "" then
+									app.importPGN(g.pgn)
+								elseif g.fen and g.fen ~= "" then
+									app.importFEN(g.fen)
+								end
+							end,
+						}
+					end
+					return sub
+				end,
+			},
+			{
 				category = "Relay",
 				label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode",
-				keywords = "multiplayer http network",
+				keywords = "multiplayer http network 2p",
 				run = function()
 					twoPlayerMode = not twoPlayerMode
 					syncBoard()
-					notify(twoPlayerMode and "Mode: 2-Player HTTP Relay" or "Mode: Player vs Bot")
+					if twoPlayerMode then
+						startRelayPoller()
+						notify("Mode: 2-Player Relay (" .. relay.roomId .. ")")
+					else
+						relayToken = relayToken + 1
+						notify("Mode: Player vs Bot")
+					end
 				end,
 			},
 			{
 				category = "Relay",
 				label = "Configure Relay Server URL...",
-				keywords = "http url room",
+				keywords = "http url cloudflared tunnel",
 				prompt = {
-					title = "Enter HTTP Relay base URL",
+					title = "Enter Relay URL (https://...trycloudflare.com or file://room)",
 					initial = relay.baseUrl,
-					placeholder = "https://your-relay.example.com",
+					placeholder = "https://your-tunnel.trycloudflare.com",
 					submit = function(url)
+						vault.setSetting("relayUrl", url)
 						relay.configure({ baseUrl = url })
-						notify(relay.enabled and ("Relay connected: " .. url) or "Relay URL saved (no HTTP transport)")
+						if relay.enabled and twoPlayerMode then startRelayPoller() end
+						notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)")
 					end,
 				},
 			},
 			{
 				category = "Relay",
-				label = "Poll Opponent Move from Relay",
+				label = "Set Relay Room ID...",
+				keywords = "room code lobby id",
+				prompt = {
+					title = "Enter Room ID (shared by both players)",
+					initial = relay.roomId,
+					placeholder = "room-42",
+					submit = function(rm)
+						vault.setSetting("relayRoom", rm)
+						relay.configure({ roomId = rm })
+						if relay.enabled and twoPlayerMode then startRelayPoller() end
+						notify("Relay Room: " .. relay.roomId)
+					end,
+				},
+			},
+			{
+				category = "Relay",
+				label = "Set Relay Player ID...",
+				keywords = "player id name white black",
+				prompt = {
+					title = "Enter your unique Player ID (e.g. white or black)",
+					initial = relay.playerId,
+					placeholder = "player1",
+					submit = function(pid)
+						vault.setSetting("relayPlayer", pid)
+						relay.configure({ playerId = pid })
+						notify("Relay Player ID: " .. relay.playerId)
+					end,
+				},
+			},
+			{
+				category = "Relay",
+				label = "Use Local File Relay (writefile/readfile)",
+				keywords = "local file relay writefile readfile same pc",
+				run = function()
+					local url = "file://" .. (relay.roomId or "default")
+					vault.setSetting("relayUrl", url)
+					relay.configure({ baseUrl = url })
+					twoPlayerMode = true
+					syncBoard()
+					startRelayPoller()
+					notify("Local File Relay active: " .. url)
+				end,
+			},
+			{
+				category = "Relay",
+				label = "Poll Opponent Move Now",
 				keywords = "sync fetch network",
 				run = function()
 					if not relay.enabled then notify("Relay not configured") return end
@@ -3043,6 +4239,15 @@ function M.mount(context)
 				end,
 			},
 		}
+
+		for _, tcItem in ipairs(TIME_CONTROLS) do
+			cmds[#cmds + 1] = {
+				category = "Clock",
+				label = "Time Control: " .. tcItem.label,
+				keywords = "clock timer blitz rapid bullet " .. tcItem.id,
+				run = function() app.setTimeControl(tcItem.id) end,
+			}
+		end
 
 		for _, preset in ipairs(Engine.PRESETS) do
 			cmds[#cmds + 1] = {
@@ -3089,6 +4294,10 @@ function M.mount(context)
 	win.track(win.closeButton.MouseButton1Click:Connect(app.unload))
 
 	syncBoard()
+	startClockLoop()
+	if twoPlayerMode and relay.enabled then
+		startRelayPoller()
+	end
 	return app
 end
 
@@ -3316,10 +4525,12 @@ end
 __CHESS_MODULES["src.ui.board"] = function(require)
 --!optimize 2
 -- src/ui/board.lua
--- Interactive 8x8 Roblox chess board view rendering real piece PNG images
--- (via src/ui/assets.lua getcustomasset cache or theme rbxassetid:// overrides)
--- inside ImageLabel elements, with a clean styled circular badge fallback
--- ("K", "Q", "R", "B", "N", "P") for standard Studio LocalScripts.
+-- Interactive 8x8 Roblox chess board view:
+--   - Renders real piece PNGs (theme.pieceImages rbxassetid:// overrides ->
+--     src/ui/assets.lua getcustomasset cache) inside ImageLabels, with clean
+--     circular badge fallback ("K", "Q", "R", "B", "N", "P") for Studio.
+--   - Supports both click-to-move and pointer drag-and-drop.
+--   - Includes a Hint / Best-Move arrow overlay and 4-piece promotion picker.
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
 local Assets = require("src.ui.assets")
@@ -3337,6 +4548,12 @@ local PIECE_LABELS = {
 
 local PIECE_IMAGE_KEYS = Assets.PIECE_IMAGE_KEYS
 local FILES = { "a", "b", "c", "d", "e", "f", "g", "h" }
+
+local function getUIS()
+	if type(game) ~= "userdata" and type(game) ~= "table" then return nil end
+	local ok, svc = pcall(function() return game:GetService("UserInputService") end)
+	return ok and svc or nil
+end
 
 local function createPieceWidget(parent, zBase)
 	local badge = Instance.new("Frame")
@@ -3454,6 +4671,8 @@ function M.create(parent, opts)
 	opts = opts or {}
 	local theme = opts.theme
 	local onUserMove = opts.onMove
+	local trackFn = opts.track
+	local UIS = getUIS()
 	local assetLoader = opts.assets or Assets.createLoader({
 		baseUrl = opts.assetBaseUrl,
 		cacheDir = opts.assetCacheDir,
@@ -3495,14 +4714,69 @@ function M.create(parent, opts)
 	gridFrame.BackgroundTransparency = 1
 	gridFrame.Parent = boardFrame
 
+	-- Best-move / Hint arrow overlay (pure Frames, scales proportionally with Grid)
+	local arrowLayer = Instance.new("Frame")
+	arrowLayer.Name = "HintArrowLayer"
+	arrowLayer.Size = UDim2.fromScale(1, 1)
+	arrowLayer.BackgroundTransparency = 1
+	arrowLayer.Visible = false
+	arrowLayer.ZIndex = 12
+	arrowLayer.Parent = gridFrame
+
+	local arrowShaft = Instance.new("Frame")
+	arrowShaft.Name = "ArrowShaft"
+	arrowShaft.BorderSizePixel = 0
+	arrowShaft.BackgroundTransparency = 0.22
+	arrowShaft.ZIndex = 12
+	arrowShaft.Parent = arrowLayer
+	if Vector2 and Vector2.new then
+		arrowShaft.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	local shaftCorner = Instance.new("UICorner")
+	shaftCorner.CornerRadius = UDim.new(1, 0)
+	shaftCorner.Parent = arrowShaft
+
+	local arrowHead = Instance.new("Frame")
+	arrowHead.Name = "ArrowHead"
+	arrowHead.Size = UDim2.fromScale(0.052, 0.052)
+	arrowHead.BorderSizePixel = 0
+	arrowHead.BackgroundTransparency = 0.14
+	arrowHead.ZIndex = 13
+	arrowHead.Parent = arrowLayer
+	if Vector2 and Vector2.new then
+		arrowHead.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	local headCorner = Instance.new("UICorner")
+	headCorner.CornerRadius = UDim.new(0, 3)
+	headCorner.Parent = arrowHead
+
+	-- Floating drag piece overlay
+	local dragOverlay = Instance.new("Frame")
+	dragOverlay.Name = "DragOverlay"
+	dragOverlay.Size = UDim2.fromScale(1 / 8, 1 / 8)
+	dragOverlay.BackgroundTransparency = 1
+	dragOverlay.Visible = false
+	dragOverlay.ZIndex = 25
+	dragOverlay.Parent = gridFrame
+	if Vector2 and Vector2.new then
+		dragOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	local dragWidget = createPieceWidget(dragOverlay, 25)
+
 	local squares = {}
 	local selectedSq = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
+	local activeArrow = nil
 	local flipped = opts.flipped == true
 	local interactive = true
 	local humanSide = opts.humanSide or Engine.WHITE
+
+	local dragFrom = nil
+	local dragStartX, dragStartY = 0, 0
+	local dragActive = false
+	local suppressNextClick = false
 
 	-- Promotion picker overlay (hidden until a promotion move is clicked).
 	local promoOverlay = Instance.new("Frame")
@@ -3608,6 +4882,40 @@ function M.create(parent, opts)
 		return col, row
 	end
 
+	local function gridToSq(col, row)
+		if col < 0 or col > 7 or row < 0 or row > 7 then return nil end
+		local f = flipped and (7 - col) or col
+		local r = flipped and row or (7 - row)
+		return r * 8 + f
+	end
+
+	local function renderArrow()
+		if not activeArrow then
+			arrowLayer.Visible = false
+			return
+		end
+		local c1, r1 = sqToGrid(activeArrow.from)
+		local c2, r2 = sqToGrid(activeArrow.to)
+		local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+		local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+		local dx, dy = x2 - x1, y2 - y1
+		local dist = math.sqrt(dx * dx + dy * dy)
+		if dist < 0.01 then
+			arrowLayer.Visible = false
+			return
+		end
+		local deg = math.deg(math.atan2(dy, dx))
+		local col = Win.color3(activeArrow.color or theme.accent)
+		arrowShaft.BackgroundColor3 = col
+		arrowHead.BackgroundColor3 = col
+		arrowShaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.024)
+		arrowShaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+		arrowShaft.Rotation = deg
+		arrowHead.Position = UDim2.fromScale(x2 - (dx / dist) * 0.022, y2 - (dy / dist) * 0.022)
+		arrowHead.Rotation = deg + 45
+		arrowLayer.Visible = true
+	end
+
 	function view.redraw()
 		if not currentPos then return end
 		local b = currentPos.board
@@ -3648,12 +4956,12 @@ function M.create(parent, opts)
 			end
 			cell.btn.BackgroundColor3 = Win.color3(bg)
 
-			local p = b[s]
+			local p = (dragActive and dragFrom == s) and 0 or b[s]
 			renderPiece(cell.piece, p, theme, assetLoader)
 
 			local tm = targetMap[s]
 			if tm then
-				local isCapture = (p ~= 0) or (tm[1] and tm[1].flag == "e")
+				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
 				cell.dot.Visible = not isCapture
 				cell.ring.Visible = isCapture
 				cell.dot.BackgroundColor3 = Win.color3(theme.legalDot)
@@ -3671,34 +4979,44 @@ function M.create(parent, opts)
 			cell.fileLbl.Text = FILES[f + 1]
 			cell.fileLbl.TextColor3 = Win.color3(isLight and theme.darkSq or theme.lightSq)
 		end
+
+		renderArrow()
+	end
+
+	local function tryExecuteMove(fromSq, toSq)
+		local list = legalByFrom[fromSq]
+		if not list then return false end
+		local matches = {}
+		for i = 1, #list do
+			if list[i].to == toSq then
+				matches[#matches + 1] = list[i]
+			end
+		end
+		if #matches == 1 then
+			selectedSq = nil
+			activeArrow = nil
+			view.redraw()
+			if onUserMove then onUserMove(matches[1]) end
+			return true
+		elseif #matches > 1 then
+			pendingPromos = matches
+			refreshPromoPieces()
+			promoOverlay.Visible = true
+			return true
+		end
+		return false
 	end
 
 	local function handleSquareClick(s)
+		if suppressNextClick then
+			suppressNextClick = false
+			return
+		end
 		if not interactive or not currentPos or promoOverlay.Visible then return end
 		if humanSide ~= 0 and currentPos.side ~= humanSide then return end
 
-		if selectedSq ~= nil then
-			local list = legalByFrom[selectedSq]
-			if list then
-				local matches = {}
-				for i = 1, #list do
-					if list[i].to == s then
-						matches[#matches + 1] = list[i]
-					end
-				end
-				if #matches == 1 then
-					selectedSq = nil
-					view.redraw()
-					if onUserMove then onUserMove(matches[1]) end
-					return
-				elseif #matches > 1 then
-					-- Promotion choice
-					pendingPromos = matches
-					refreshPromoPieces()
-					promoOverlay.Visible = true
-					return
-				end
-			end
+		if selectedSq ~= nil and tryExecuteMove(selectedSq, s) then
+			return
 		end
 
 		local p = currentPos.board[s]
@@ -3708,6 +5026,13 @@ function M.create(parent, opts)
 			selectedSq = nil
 		end
 		view.redraw()
+	end
+
+	local function canControlSquare(s)
+		if not interactive or not currentPos or promoOverlay.Visible then return false end
+		if humanSide ~= 0 and currentPos.side ~= humanSide then return false end
+		local p = currentPos.board[s]
+		return p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] ~= nil
 	end
 
 	for s = 0, 63 do
@@ -3773,6 +5098,20 @@ function M.create(parent, opts)
 			handleSquareClick(s)
 		end)
 
+		if btn.InputBegan and Enum and Enum.UserInputType then
+			btn.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.Touch then
+					if canControlSquare(s) and input.Position then
+						dragFrom = s
+						dragStartX = input.Position.X
+						dragStartY = input.Position.Y
+						dragActive = false
+					end
+				end
+			end)
+		end
+
 		squares[s] = {
 			btn = btn,
 			piece = pieceWidget,
@@ -3782,6 +5121,75 @@ function M.create(parent, opts)
 			rankLbl = rankLbl,
 			fileLbl = fileLbl,
 		}
+	end
+
+	if UIS and Enum and Enum.UserInputType then
+		local function pointerRel(pos)
+			local absPos = gridFrame.AbsolutePosition
+			local absSize = gridFrame.AbsoluteSize
+			if not absPos or not absSize or absSize.X <= 0 or absSize.Y <= 0 then
+				return nil, nil
+			end
+			return (pos.X - absPos.X) / absSize.X, (pos.Y - absPos.Y) / absSize.Y
+		end
+
+		local c1 = UIS.InputChanged:Connect(function(input)
+			if dragFrom == nil or not currentPos then return end
+			if input.UserInputType ~= Enum.UserInputType.MouseMovement
+				and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			local p = input.Position
+			if not p then return end
+			local dx, dy = p.X - dragStartX, p.Y - dragStartY
+			if not dragActive and (dx * dx + dy * dy) > 36 then
+				dragActive = true
+				selectedSq = dragFrom
+				renderPiece(dragWidget, currentPos.board[dragFrom], theme, assetLoader)
+				dragOverlay.Visible = true
+				view.redraw()
+			end
+			if dragActive then
+				local rx, ry = pointerRel(p)
+				if rx and ry then
+					dragOverlay.Position = UDim2.fromScale(rx, ry)
+				end
+			end
+		end)
+
+		local c2 = UIS.InputEnded:Connect(function(input)
+			if dragFrom == nil then return end
+			if input.UserInputType ~= Enum.UserInputType.MouseButton1
+				and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			local fromSq = dragFrom
+			local wasDragging = dragActive
+			dragFrom = nil
+			dragActive = false
+			dragOverlay.Visible = false
+			if wasDragging and input.Position then
+				suppressNextClick = true
+				local rx, ry = pointerRel(input.Position)
+				if rx and ry then
+					local col = math.floor(rx * 8)
+					local row = math.floor(ry * 8)
+					local targetSq = gridToSq(col, row)
+					if targetSq ~= nil and targetSq ~= fromSq then
+						if tryExecuteMove(fromSq, targetSq) then
+							return
+						end
+					end
+				end
+				selectedSq = fromSq
+				view.redraw()
+			end
+		end)
+
+		if type(trackFn) == "function" then
+			trackFn(c1)
+			trackFn(c2)
+		end
 	end
 
 	-- Warm local getcustomasset PNG cache (sync if already cached, async download if first run).
@@ -3797,6 +5205,9 @@ function M.create(parent, opts)
 		selectedSq = nil
 		promoOverlay.Visible = false
 		pendingPromos = nil
+		dragFrom = nil
+		dragActive = false
+		dragOverlay.Visible = false
 		refreshLegalIndex()
 		view.redraw()
 	end
@@ -3808,6 +5219,20 @@ function M.create(parent, opts)
 
 	function view.isFlipped()
 		return flipped
+	end
+
+	function view.setArrow(fromSq, toSq, color)
+		if fromSq == nil or toSq == nil then
+			activeArrow = nil
+		else
+			activeArrow = { from = fromSq, to = toSq, color = color }
+		end
+		renderArrow()
+	end
+
+	function view.clearArrow()
+		activeArrow = nil
+		renderArrow()
 	end
 
 	function view.setInteractive(flag, side)
@@ -3841,7 +5266,7 @@ __CHESS_MODULES["src.ui.palette"] = function(require)
 --!optimize 2
 -- src/ui/palette.lua
 -- ProjectUAI-style Ctrl+K Command Palette ("Find a command") with fuzzy filter,
--- keyboard navigation, and inline text-prompt mode for FEN / PGN / Relay URLs.
+-- keyboard navigation, dynamic submenus, and inline text-prompt mode.
 local Win = require("ui-lib.window")
 
 local M = {}
@@ -3916,7 +5341,7 @@ function M.create(window, opts)
 	searchBox.TextSize = 13
 	searchBox.TextColor3 = Win.color3(theme.text)
 	searchBox.PlaceholderColor3 = Win.color3(theme.mutedText)
-	searchBox.PlaceholderText = "Find a command (ELO preset, Flip, Import FEN, Theme, Unload)..."
+	searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
 	searchBox.Text = ""
 	searchBox.ClearTextOnFocus = false
 	searchBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -3965,6 +5390,8 @@ function M.create(window, opts)
 	local selectedIdx = 1
 	local rows = {}
 	local promptHandler = nil
+	local submenuGetter = nil
+	local renderList
 
 	local function clearRows()
 		for i = 1, #rows do
@@ -3976,15 +5403,27 @@ function M.create(window, opts)
 	local function close()
 		palette.isOpen = false
 		promptHandler = nil
+		submenuGetter = nil
 		backdrop.Visible = false
-		searchBox.PlaceholderText = "Find a command (ELO preset, Flip, Import FEN, Theme, Unload)..."
+		searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
 		searchBox.Text = ""
 	end
 
 	local function executeCommand(cmd)
 		if not cmd then return end
+		if type(cmd.submenu) == "function" then
+			submenuGetter = cmd.submenu
+			promptHandler = nil
+			selectedIdx = 1
+			searchBox.Text = ""
+			searchBox.PlaceholderText = cmd.placeholder or ("Filter " .. (cmd.label or "items") .. "...")
+			hintLabel.Text = (cmd.label or "Submenu") .. " — Enter to select · Esc to go back"
+			renderList()
+			pcall(function() searchBox:CaptureFocus() end)
+			return
+		end
 		if type(cmd.prompt) == "table" then
-			-- Switch into inline text prompt mode for FEN/PGN/URL input.
+			-- Switch into inline text prompt mode for FEN/PGN/URL/File input.
 			promptHandler = cmd.prompt
 			clearRows()
 			searchBox.Text = cmd.prompt.initial or ""
@@ -3999,11 +5438,11 @@ function M.create(window, opts)
 		end
 	end
 
-	local function renderList()
+	renderList = function()
 		clearRows()
 		if promptHandler then return end
 		local q = searchBox.Text or ""
-		local all = getCommands()
+		local all = submenuGetter and submenuGetter() or getCommands()
 		local scored = {}
 		for i = 1, #all do
 			local c = all[i]
@@ -4018,7 +5457,7 @@ function M.create(window, opts)
 			return a.order < b.order
 		end)
 		filtered = {}
-		for i = 1, math.min(24, #scored) do
+		for i = 1, math.min(28, #scored) do
 			filtered[i] = scored[i].cmd
 		end
 		if selectedIdx > #filtered then selectedIdx = math.max(1, #filtered) end
@@ -4073,9 +5512,11 @@ function M.create(window, opts)
 	function palette.open()
 		palette.isOpen = true
 		promptHandler = nil
+		submenuGetter = nil
 		selectedIdx = 1
 		backdrop.Visible = true
 		searchBox.Text = ""
+		searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
 		hintLabel.Text = "Up/Down to navigate · Enter to run · Esc to close"
 		renderList()
 		pcall(function() searchBox:CaptureFocus() end)
@@ -4129,7 +5570,11 @@ function M.create(window, opts)
 			end
 			if not palette.isOpen then return end
 			if input.KeyCode == Enum.KeyCode.Escape then
-				close()
+				if submenuGetter and not promptHandler then
+					palette.open()
+				else
+					close()
+				end
 			elseif not promptHandler and input.KeyCode == Enum.KeyCode.Down then
 				if #filtered > 0 then
 					selectedIdx = (selectedIdx % #filtered) + 1

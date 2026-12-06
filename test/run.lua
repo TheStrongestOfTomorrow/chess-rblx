@@ -160,7 +160,7 @@ do
 	-- Depth-3 search on Kiwipete to exercise 2500-node yield boundaries without timeout
 	local kiwi = Engine.fromFEN("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
 	local y2 = 0
-	local b2, _, n2, d2 = Engine.search(kiwi, {
+	local b2, _, n2, d2, pv2 = Engine.search(kiwi, {
 		maxDepth = 3,
 		timeLimit = 10.0,
 		yieldEvery = 2500,
@@ -168,11 +168,37 @@ do
 		yield = function() y2 = y2 + 1 end,
 	})
 	check("Kiwipete search returned move", b2 ~= nil and (d2 or 0) == 3)
+	check("Search extracts PV line", type(pv2) == "table" and #pv2 >= 1)
 	check("Cooperative yield invoked every 2500 nodes", n2 >= 2500 and y2 == math.floor(n2 / 2500),
 		string.format("nodes=%d yields=%d", n2 or 0, y2))
+
+	-- Draw rules: Insufficient material & Threefold repetition
+	checkEq("K vs K is insufficient", Engine.gameStatus(Engine.fromFEN("8/8/8/4k3/8/8/4K3/8 w - - 0 1")), "insufficient")
+	checkEq("K+B vs K is insufficient", Engine.gameStatus(Engine.fromFEN("8/8/8/4k3/8/2B5/4K3/8 w - - 0 1")), "insufficient")
+	checkEq("K+N vs K is insufficient", Engine.gameStatus(Engine.fromFEN("8/8/8/4k3/8/2N5/4K3/8 w - - 0 1")), "insufficient")
+	checkEq("Same-color K+B vs K+B is insufficient", Engine.gameStatus(Engine.fromFEN("8/2b5/8/4k3/8/2B5/4K3/8 w - - 0 1")), "insufficient")
+	checkEq("Opposite-color K+B vs K+B is ongoing", Engine.gameStatus(Engine.fromFEN("8/2b5/8/4k3/8/3B4/4K3/8 w - - 0 1")), "ongoing")
+	checkEq("K+N+N vs K is ongoing", Engine.gameStatus(Engine.fromFEN("8/8/8/4k3/8/2NN4/4K3/8 w - - 0 1")), "ongoing")
+
+	local repPos = Engine.initialPosition()
+	local repCounts = { [Engine.positionKey(repPos)] = 3 }
+	checkEq("Threefold repetition detected", Engine.gameStatus(repPos, repCounts), "threefold")
+
+	-- Tapered endgame King centralization & Passed pawn scoring
+	local egCenter = Engine.evaluate(Engine.fromFEN("4k3/8/8/8/4K3/8/8/8 w - - 0 1"))
+	local egCorner = Engine.evaluate(Engine.fromFEN("4k3/8/8/8/8/8/8/K7 w - - 0 1"))
+	check("Tapered endgame favors central King over corner King", egCenter > egCorner)
+
+	local passedPos = Engine.evaluate(Engine.fromFEN("4k3/8/3P4/8/8/8/8/4K3 w - - 0 1"))
+	local blockedPos = Engine.evaluate(Engine.fromFEN("4k3/3p4/3P4/8/8/8/8/4K3 w - - 0 1"))
+	check("Passed pawn scores higher than blocked pawn", passedPos > blockedPos + 100)
+
+	-- Opening book
+	local bm = Engine.bookMove(Engine.initialPosition(), { deterministic = true })
+	check("Opening book returns legal move on startpos", bm ~= nil and Engine.toUCI(bm) == "e2e4")
 end
 
-print("\n=== 5. Mods, Encrypted Vault, & HTTP Relay ===")
+print("\n=== 5. Mods, Encrypted Vault, writefile/readfile FS & Relay ===")
 do
 	local themes = Mods.listThemes()
 	local weights = Mods.listWeights()
@@ -196,6 +222,29 @@ do
 	local badOk = vault.load()
 	check("Wrong passphrase fails encrypted vault decode", not badOk)
 
+	-- General writefile / readfile FS + Local File Relay ("file://")
+	local fsFiles, fsDirs = {}, {}
+	local fsEnv = {
+		writefile = function(p, d) fsFiles[p] = d end,
+		readfile = function(p) return fsFiles[p] end,
+		isfile = function(p) return fsFiles[p] ~= nil end,
+		makefolder = function(p) fsDirs[p] = true end,
+		isfolder = function(p) return fsDirs[p] == true end,
+	}
+	local fs = Storage.createFS({ env = fsEnv })
+	check("Storage.createFS detects writefile/readfile executor backend", fs.backend == "executor_fs")
+	local okWr = fs.writeText("chess-rblx/saves/test.pgn", "1. e4 e5 *")
+	local rdBody = fs.readText("chess-rblx/saves/test.pgn")
+	check("FS writeText + readText round-trip creates nested dirs", okWr and fsDirs["chess-rblx/saves"] == true and rdBody == "1. e4 e5 *")
+
+	local fRelayW = Relay.create({ baseUrl = "file://local-room", playerId = "white", env = fsEnv })
+	local fRelayB = Relay.create({ baseUrl = "file://local-room", playerId = "black", env = fsEnv })
+	check("File relay enabled via file:// URI", fRelayW.enabled and fRelayW.mode == "file" and fRelayW.roomId == "local-room")
+	fRelayW.sendMove({ ply = 1, uci = "e2e4", san = "e4" })
+	check("File relay guards against echoing own move", fRelayW.pollMove(0) == nil)
+	local oppMove = fRelayB.pollMove(0)
+	check("File relay delivers move to opponent via readfile", oppMove ~= nil and oppMove.uci == "e2e4")
+
 	local sentBody
 	local relay = Relay.create({
 		baseUrl = "https://relay.example.local",
@@ -206,7 +255,7 @@ do
 				sentBody = req.body
 				return true, 200, '{"ok":true}'
 			end
-			return true, 200, '{"ply":2,"uci":"e7e5","san":"e5"}'
+			return true, 200, '{"ply":2,"playerId":"black","uci":"e7e5","san":"e5"}'
 		end,
 	})
 	local okSend = relay.sendMove({ ply = 1, uci = "e2e4", san = "e4" })
@@ -229,14 +278,7 @@ do
 		isfile = function(path) return mockFs[path] ~= nil end,
 		makefolder = function(path) mockDirs[path] = true end,
 		isfolder = function(path) return mockDirs[path] == true end,
-		httpGet = function(url)
-			fetchCount = fetchCount + 1
-			if url:find("bQ%.png$") then
-				-- Also make sure bad non-PNG responses never overwrite cache if returned
-				return fakePng
-			end
-			return fakePng
-		end,
+		httpGet = function() fetchCount = fetchCount + 1; return fakePng end,
 	}
 	local execLoader = Assets.createLoader({ env = mockEnv, sync = true })
 	local warmed = execLoader.warm()
@@ -247,7 +289,6 @@ do
 		and execLoader.getUri("bP") == "rbxasset://chess-rblx/assets/bP.png")
 	check("Assets loader created nested cache folder", mockDirs["chess-rblx"] == true and mockDirs["chess-rblx/assets"] == true)
 
-	-- Second run with populated cache should NOT refetch via HTTP
 	fetchCount = 0
 	mockEnv.getcustomasset = nil
 	mockEnv.getsynasset = function(path) return "synasset://" .. path end
@@ -255,7 +296,6 @@ do
 	cachedLoader.warm()
 	check("Assets loader hits disk cache on 2nd run and supports getsynasset", fetchCount == 0 and cachedLoader.getUri(1) == "synasset://chess-rblx/assets/wP.png")
 
-	-- Non-PNG error pages (e.g. HTML 404) must be rejected and never written to disk
 	local errFs = {}
 	local badLoader = Assets.createLoader({
 		sync = true,
@@ -271,7 +311,163 @@ do
 	check("Assets loader refuses to cache non-PNG HTTP responses", errFs["chess-rblx/assets/wK.png"] == nil and badLoader.getUri(6) == nil)
 end
 
-print("\n=== 6. SDK Headless Bootstrap & Bundle Verification ===")
+print("\n=== 6. Mock Roblox Instance UI & Workbench Smoke Suite ===")
+do
+	local function makeSignal()
+		local fns = {}
+		return {
+			Connect = function(_, fn)
+				local entry = { fn = fn }
+				fns[#fns + 1] = entry
+				return { Disconnect = function() entry.fn = nil end }
+			end,
+			Fire = function(_, ...)
+				for _, e in ipairs(fns) do
+					if e.fn then e.fn(...) end
+				end
+			end,
+		}
+	end
+
+	local function makeInst(className)
+		local children = {}
+		local propChanged = {}
+		local inst
+		inst = {
+			ClassName = className,
+			Name = className,
+			Visible = true,
+			Text = "",
+			Image = "",
+			Size = {},
+			Position = {},
+			BackgroundTransparency = 0,
+			BorderSizePixel = 0,
+			ZIndex = 1,
+			AbsolutePosition = { X = 0, Y = 0 },
+			AbsoluteSize = { X = 400, Y = 400 },
+			MouseButton1Click = makeSignal(),
+			InputBegan = makeSignal(),
+			InputChanged = makeSignal(),
+			InputEnded = makeSignal(),
+			FocusLost = makeSignal(),
+			GetPropertyChangedSignal = function(_, prop)
+				if not propChanged[prop] then propChanged[prop] = makeSignal() end
+				return propChanged[prop]
+			end,
+			FindFirstChild = function(_, n)
+				for _, c in ipairs(children) do
+					if c.Name == n then return c end
+				end
+				return nil
+			end,
+			FindFirstChildOfClass = function(_, cls)
+				for _, c in ipairs(children) do
+					if c.ClassName == cls then return c end
+				end
+				return nil
+			end,
+			GetChildren = function() return children end,
+			Destroy = function(self) self._destroyed = true end,
+		}
+		return setmetatable(inst, {
+			__newindex = function(t, k, v)
+				rawset(t, k, v)
+				if k == "Parent" and v ~= nil and v ~= t then
+					local kids = v:GetChildren()
+					kids[#kids + 1] = t
+				end
+				if propChanged[k] then propChanged[k]:Fire() end
+			end,
+		})
+	end
+
+	_G.Instance = { new = function(cls) return makeInst(cls) end }
+	_G.UDim = { new = function(a, b) return { a, b } end }
+	_G.UDim2 = {
+		new = function(a, b, c, d) return { a, b, c, d } end,
+		fromScale = function(a, b) return { a, 0, b, 0 } end,
+		fromOffset = function(a, b) return { 0, a, 0, b } end,
+	}
+	_G.Vector2 = { new = function(x, y) return { X = x, Y = y } end }
+	_G.Color3 = {
+		fromRGB = function(r, g, b) return { r, g, b } end,
+		new = function(r, g, b) return { r * 255, g * 255, b * 255 } end,
+	}
+	_G.Enum = {
+		Font = { GothamBlack = "GothamBlack", GothamBold = "GothamBold", GothamMedium = "GothamMedium", Gotham = "Gotham", Code = "Code" },
+		ScaleType = { Fit = "Fit" },
+		ApplyStrokeMode = { Border = "Border" },
+		TextXAlignment = { Left = "Left", Right = "Right" },
+		TextYAlignment = { Top = "Top" },
+		AutomaticSize = { Y = "Y" },
+		ZIndexBehavior = { Sibling = "Sibling" },
+		SortOrder = { LayoutOrder = "LayoutOrder" },
+		DominantAxis = { Height = "Height" },
+		UserInputType = { MouseButton1 = "M1", Touch = "Touch", MouseMovement = "MM" },
+		KeyCode = { K = "K", Escape = "Esc", Up = "Up", Down = "Down", Return = "Return", LeftControl = "LC", RightControl = "RC" },
+	}
+
+	local BoardUI = require("src.ui.board")
+	local Themes = require("mods.themes")
+
+	-- Studio circular badge mode + hint arrow + theme.pieceImages override
+	local hostA = makeInst("Frame")
+	local viewA = BoardUI.create(hostA, { theme = Themes[1] })
+	viewA.setPosition(Engine.initialPosition())
+	local gridA = hostA:FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+	local e1A = gridA:FindFirstChild("e1")
+	check("Studio UI renders circular K badge on e1", e1A:FindFirstChild("PieceBadge").Visible and e1A:FindFirstChild("PieceBadge"):FindFirstChild("PieceLetter").Text == "K")
+	check("Studio UI hides PieceImage when no PNG asset", e1A:FindFirstChild("PieceImage").Visible == false)
+
+	viewA.setArrow(Engine.parseSquare("e2"), Engine.parseSquare("e4"))
+	check("BoardUI Hint Arrow becomes visible", gridA:FindFirstChild("HintArrowLayer").Visible == true)
+	viewA.clearArrow()
+	check("BoardUI clearArrow hides HintArrowLayer", gridA:FindFirstChild("HintArrowLayer").Visible == false)
+
+	local overrideTheme = {}
+	for k, v in pairs(Themes[1]) do overrideTheme[k] = v end
+	overrideTheme.pieceImages = { wK = "rbxassetid://999111" }
+	viewA.applyTheme(overrideTheme)
+	check("theme.pieceImages override switches e1 to ImageLabel", e1A:FindFirstChild("PieceImage").Visible and e1A:FindFirstChild("PieceImage").Image == "rbxassetid://999111")
+
+	-- Full ScreenGui App mount + executor PNG caching + review stepping
+	local guiContainer = makeInst("Folder")
+	_G.gethui = function() return guiContainer end
+	local uiFs, uiDirs = {}, {}
+	local uiHttpHits = 0
+	local fakePng = "\137PNG\r\n\026\nMOCKPNG"
+	_G.getcustomasset = function(p) return "rbxasset://" .. p end
+	_G.writefile = function(p, d) uiFs[p] = d end
+	_G.readfile = function(p) return uiFs[p] end
+	_G.isfile = function(p) return uiFs[p] ~= nil end
+	_G.makefolder = function(p) uiDirs[p] = true end
+	_G.isfolder = function(p) return uiDirs[p] == true end
+	_G.game = {
+		HttpGet = function(_, url)
+			uiHttpHits = uiHttpHits + 1
+			return fakePng
+		end,
+		GetService = function() return nil end,
+	}
+
+	local App = require("src.ui.app")
+	local app = App.mount({ theme = "slate_dark", timeControl = "5+0" })
+	check("App.mount mounts ScreenGui workbench", app ~= nil and app.alive == true)
+	check("Executor auto-cache downloaded 12 piece PNGs", uiHttpHits == 12)
+	check("App PGN import + review step works", app.importPGN("1. e4 e5 2. Nf3 Nc6 *"))
+	app.stepReview(-1)
+	app.stepReview("end")
+	app.unload()
+	check("App.unload destroys ScreenGui cleanly", app.alive == false)
+
+	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
+	for _, g in ipairs({ "Instance", "UDim", "UDim2", "Vector2", "Color3", "Enum", "gethui", "getcustomasset", "writefile", "readfile", "isfile", "makefolder", "isfolder", "game" }) do
+		_G[g] = nil
+	end
+end
+
+print("\n=== 7. SDK Headless Bootstrap & Bundle Verification ===")
 do
 	local sdk = Boot.boot({ headless = true, preset = "casual" })
 	check("SDK headless boot", sdk ~= nil and sdk.alive == true and sdk.headless == true)

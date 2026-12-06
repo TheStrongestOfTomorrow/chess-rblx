@@ -1,8 +1,8 @@
 --!optimize 2
 -- src/storage/storage.lua
--- Optional encrypted/local persistence vault for PGN history & settings.
--- Automatically adapts to Roblox executor file APIs (writefile/readfile),
--- standard Lua io.open (when enabled), or an in-memory fallback.
+-- Optional encrypted/local persistence vault for PGN history & settings, plus
+-- general executor writefile/readfile/isfile/makefolder helpers for .pgn/.fen
+-- exports and local file relay transport.
 local bit = require("src.core.bit32")
 
 local M = {}
@@ -11,6 +11,21 @@ local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local B64_REV = {}
 for i = 1, 64 do
 	B64_REV[string.sub(B64, i, i)] = i - 1
+end
+
+local function lookupGlobal(name, envOverride)
+	if type(envOverride) == "table" and envOverride[name] ~= nil then
+		return envOverride[name]
+	end
+	local v = rawget(_G, name)
+	if v ~= nil then return v end
+	if type(getgenv) == "function" then
+		local ok, g = pcall(getgenv)
+		if ok and type(g) == "table" and g[name] ~= nil then
+			return g[name]
+		end
+	end
+	return nil
 end
 
 local function b64Encode(data)
@@ -233,45 +248,160 @@ function M.decodeJSON(str)
 	return res
 end
 
-function M.createVault(opts)
+-- General file-system helper supporting executor writefile/readfile/isfile/makefolder,
+-- optional lua io.open, or an in-memory fallback table.
+function M.createFS(opts)
 	opts = opts or {}
-	local folder = opts.folder or "ChessRBLX"
-	local file = opts.file or (folder .. "/vault.dat")
-	local secret = opts.secret or ""
-	local memoryStore = {}
+	local envOverride = opts.env
+	local memoryStore = opts.memoryStore or {}
 
-	local writeFn = rawget(_G, "writefile")
-	local readFn = rawget(_G, "readfile")
-	local isfileFn = rawget(_G, "isfile")
-	local makefolderFn = rawget(_G, "makefolder")
-	local isfolderFn = rawget(_G, "isfolder")
-
-	if type(getgenv) == "function" then
-		local ok, g = pcall(getgenv)
-		if ok and type(g) == "table" then
-			writeFn = writeFn or g.writefile
-			readFn = readFn or g.readfile
-			isfileFn = isfileFn or g.isfile
-			makefolderFn = makefolderFn or g.makefolder
-			isfolderFn = isfolderFn or g.isfolder
-		end
-	end
+	local writeFn = lookupGlobal("writefile", envOverride)
+	local readFn = lookupGlobal("readfile", envOverride)
+	local isfileFn = lookupGlobal("isfile", envOverride)
+	local makefolderFn = lookupGlobal("makefolder", envOverride)
+	local isfolderFn = lookupGlobal("isfolder", envOverride)
+	local listfilesFn = lookupGlobal("listfiles", envOverride)
 
 	local backend = "memory"
-	if type(writeFn) == "function" and type(readFn) == "function" then
+	if opts.disabled ~= true and type(writeFn) == "function" and type(readFn) == "function" then
 		backend = "executor_fs"
 	elseif opts.useLuaIO and type(io) == "table" and type(io.open) == "function" then
 		backend = "lua_io"
 	end
 
-	local vault = {
+	local fs = {
 		backend = backend,
+		supported = (backend ~= "memory"),
+	}
+
+	function fs.ensureDir(dirPath)
+		if not dirPath or dirPath == "" or backend ~= "executor_fs" then return true end
+		if type(makefolderFn) ~= "function" then return false end
+		local acc = {}
+		for part in dirPath:gmatch("[^/]+") do
+			acc[#acc + 1] = part
+			local path = table.concat(acc, "/")
+			local exists = false
+			if type(isfolderFn) == "function" then
+				local ok, res = pcall(isfolderFn, path)
+				exists = ok and (res == true)
+			end
+			if not exists then
+				pcall(makefolderFn, path)
+			end
+		end
+		return true
+	end
+
+	function fs.exists(filePath)
+		if backend == "executor_fs" then
+			if type(isfileFn) == "function" then
+				local ok, res = pcall(isfileFn, filePath)
+				return ok and (res == true)
+			end
+			local ok, body = pcall(readFn, filePath)
+			return ok and type(body) == "string"
+		elseif backend == "lua_io" then
+			local fh = io.open(filePath, "rb")
+			if fh then fh:close(); return true end
+			return false
+		else
+			return memoryStore[filePath] ~= nil
+		end
+	end
+
+	function fs.writeText(filePath, content)
+		if type(filePath) ~= "string" or filePath == "" then
+			return false, "invalid path"
+		end
+		local parent = filePath:match("^(.+)/[^/]+$")
+		if parent then
+			fs.ensureDir(parent)
+		end
+		if backend == "executor_fs" then
+			local ok, err = pcall(writeFn, filePath, content)
+			return ok, err
+		elseif backend == "lua_io" then
+			local fh, err = io.open(filePath, "wb")
+			if not fh then return false, err end
+			fh:write(content)
+			fh:close()
+			return true
+		else
+			memoryStore[filePath] = content
+			return true
+		end
+	end
+
+	function fs.readText(filePath)
+		if backend == "executor_fs" then
+			if type(isfileFn) == "function" then
+				local okEx, exists = pcall(isfileFn, filePath)
+				if not okEx or exists ~= true then
+					return nil, "file not found: " .. tostring(filePath)
+				end
+			end
+			local ok, res = pcall(readFn, filePath)
+			if not ok or type(res) ~= "string" then
+				return nil, "readfile failed: " .. tostring(res)
+			end
+			return res
+		elseif backend == "lua_io" then
+			local fh = io.open(filePath, "rb")
+			if not fh then return nil, "file not found: " .. tostring(filePath) end
+			local body = fh:read("*a")
+			fh:close()
+			return body
+		else
+			local body = memoryStore[filePath]
+			if body == nil then return nil, "file not found: " .. tostring(filePath) end
+			return body
+		end
+	end
+
+	function fs.listDir(dirPath)
+		if backend == "executor_fs" and type(listfilesFn) == "function" then
+			local ok, res = pcall(listfilesFn, dirPath)
+			if ok and type(res) == "table" then return res end
+		elseif backend == "memory" then
+			local prefix = dirPath:gsub("/+$", "") .. "/"
+			local out = {}
+			for k in pairs(memoryStore) do
+				if k:sub(1, #prefix) == prefix then
+					out[#out + 1] = k
+				end
+			end
+			table.sort(out)
+			return out
+		end
+		return {}
+	end
+
+	return fs
+end
+
+function M.createVault(opts)
+	opts = opts or {}
+	local folder = opts.folder or "ChessRBLX"
+	local file = opts.file or (folder .. "/vault.dat")
+	local secret = opts.secret or ""
+	local fs = opts.fs or M.createFS(opts)
+
+	local vault = {
+		backend = fs.backend,
+		fs = fs,
 		data = {
 			settings = {
 				preset = "intermediate",
 				theme = "slate_dark",
 				weights = "balanced",
 				flipped = false,
+				soundMuted = false,
+				timeControl = "untimed",
+				useBook = true,
+				relayUrl = "",
+				relayRoom = "default",
+				relayPlayer = "player1",
 			},
 			history = {},
 		},
@@ -284,47 +414,21 @@ function M.createVault(opts)
 	function vault.save()
 		local raw = encodeValue(vault.data)
 		local sealed = M.encrypt(raw, secret)
-		if backend == "executor_fs" then
-			if type(makefolderFn) == "function" and (type(isfolderFn) ~= "function" or not isfolderFn(folder)) then
-				pcall(makefolderFn, folder)
-			end
-			local ok, err = pcall(writeFn, file, sealed)
-			return ok, err
-		elseif backend == "lua_io" then
-			local fh, err = io.open(file, "wb")
-			if not fh then return false, err end
-			fh:write(sealed)
-			fh:close()
-			return true
-		else
-			memoryStore[file] = sealed
-			return true
-		end
+		return fs.writeText(file, sealed)
 	end
 
 	function vault.load()
-		local raw
-		if backend == "executor_fs" then
-			if type(isfileFn) == "function" and not isfileFn(file) then
-				return false, "no saved vault"
-			end
-			local ok, res = pcall(readFn, file)
-			if not ok or type(res) ~= "string" then return false, "read failed" end
-			raw = res
-		elseif backend == "lua_io" then
-			local fh = io.open(file, "rb")
-			if not fh then return false, "no saved vault" end
-			raw = fh:read("*a")
-			fh:close()
-		else
-			raw = memoryStore[file]
-			if not raw then return false, "empty memory vault" end
-		end
+		local raw, rerr = fs.readText(file)
+		if not raw then return false, rerr end
 		local plain, derr = M.decrypt(raw, secret)
 		if not plain then return false, derr end
 		local parsed, jerr = M.decodeJSON(plain)
 		if not parsed or type(parsed) ~= "table" then return false, jerr or "corrupt vault" end
-		vault.data.settings = parsed.settings or vault.data.settings
+		if type(parsed.settings) == "table" then
+			for k, v in pairs(parsed.settings) do
+				vault.data.settings[k] = v
+			end
+		end
 		vault.data.history = parsed.history or {}
 		return true
 	end

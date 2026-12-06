@@ -11,6 +11,15 @@ on:
       - "AGENT.md"
       - "AGENTS.md"
       - "agent.md"
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - "README.md"
+      - "LICENSE"
+      - "AGENT.md"
+      - "AGENTS.md"
+      - "agent.md"
   workflow_dispatch:
 
 permissions:
@@ -31,16 +40,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y luajit
 
-      - name: Run Perft and unit test suite
+      - name: Run Perft, rules, storage, relay, and UI tests
         run: luajit test/run.lua
 
+      - name: Verify bundle matches sources (PRs)
+        if: github.event_name == 'pull_request'
+        run: luajit tools/bundle.lua --check
+
       - name: Bundle single-file Luau script
+        if: github.event_name != 'pull_request'
         run: luajit tools/bundle.lua
 
       - name: Re-run tests including bundle verification
+        if: github.event_name != 'pull_request'
         run: luajit test/run.lua
 
       - name: Update README loadstring block
+        if: github.event_name != 'pull_request'
         env:
           REPO_SLUG: ${{ github.repository }}
         run: |
@@ -66,6 +82,7 @@ jobs:
           PY
 
       - name: Commit and push updated bundle and README
+        if: github.event_name != 'pull_request'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
