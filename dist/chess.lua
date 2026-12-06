@@ -1,31 +1,31 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-57d1b84002e8
+-- Build: 1.0.0-f5e2ab581253
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 20 modules, 206209 bytes of source.
+-- 20 modules, 227324 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
 --   mods.weights                   2055 bytes  5ff2ea781232b800
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
---   src.core.book                  4820 bytes  3d4b215068dfb800
---   src.core.engine                6040 bytes  f9694f40ed57be00
---   src.core.evaluate             12115 bytes  1dd6b6a81748fc00
+--   src.core.book                  5418 bytes  dbebf6302a1da400
+--   src.core.engine                6454 bytes  b1ae6ce0e1e54800
+--   src.core.evaluate             18160 bytes  700a11f84f86a800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
---   src.core.openings             10634 bytes  f525a0a08f2e3980
+--   src.core.openings             24077 bytes  a38631e84747d000
 --   src.core.search               17686 bytes  4cbc6df852152800
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                  7649 bytes  3830c568561f1e00
 --   src.storage.storage           12898 bytes  f700fa78b3211e00
---   src.ui.app                    51157 bytes  982f37e8f03adc00
+--   src.ui.app                    51772 bytes  dc45ef18a6fa6c00
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  21225 bytes  f61cd7784083f600
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-57d1b84002e8"
+local __CHESS_BUILD = "1.0.0-f5e2ab581253"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -796,85 +796,148 @@ end
 __CHESS_MODULES["src.core.book"] = function(require)
 --!optimize 2
 -- src/core/book.lua
--- Compact built-in opening book keyed by 4-field position prefix
--- (piece placement + side + castling + en-passant) for instant principled theory.
+-- Built-in opening book with two layers keyed by 3-field FEN prefix:
+--   1. Sound Mainline & Anti-Trap theory (default for Balanced / Strong / Expert)
+--   2. Sharp Gambit lines (Alien, Martian, Evans, King's, Smith-Morra, Nakhmanson,
+--      Stafford, Halloween, Englund, etc.) enabled via opts.gambitBook or Aggressive style.
 local B = require("src.core.board")
 local FEN = require("src.core.fen")
 
 local M = {}
 
-local ENTRIES = {
-	-- Startpos
-	["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"] = { "e2e4", "d2d4", "c2c4", "g1f3" },
-	-- 1. e4
-	["rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3"] = { "e7e5", "c7c5", "e7e6", "c7c6" },
-	-- 1. e4 e5
-	["rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6"] = { "g1f3", "f1c4", "b1c3" },
-	-- 1. e4 e5 2. Nf3
-	["rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"] = { "b8c6", "g8f6" },
-	-- 1. e4 e5 2. Nf3 Nc6
-	["r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "f1b5", "f1c4", "d2d4" },
-	-- Ruy Lopez 3. Bb5
-	["r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "a7a6", "g8f6" },
-	-- 3. Bb5 a6
-	["r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "b5a4", "b5c6" },
-	-- 3... a6 4. Ba4 Nf6 5. O-O
-	["r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "g8f6" },
-	["r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "e1g1" },
-	["r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 b kq -"] = { "f8e7", "b7b5" },
-	-- Italian 3. Bc4
-	["r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "f8c5", "g8f6" },
-	-- Italian: Giuoco Piano 3... Bc5
-	["r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "c2c3", "d2d3", "b2b4" },
-	-- Italian: Two Knights 3... Nf6
-	["r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "d2d3", "b1c3", "d2d4" },
-	-- Scotch 3. d4
-	["r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq d3"] = { "e5d4" },
-	["r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq -"] = { "f3d4", "f1c4" },
-	-- Petrov 2... Nf6
-	["rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "f3e5", "d2d4" },
-	["rnbqkb1r/pppp1ppp/5n2/4N3/4P3/8/PPPP1PPP/RNBQKB1R b KQkq -"] = { "d7d6" },
-	-- Sicilian 1. e4 c5
-	["rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6"] = { "g1f3", "b1c3", "c2c3" },
-	["rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"] = { "d7d6", "b8c6", "e7e6" },
-	["rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "d2d4", "f1b5" },
-	["rnbqkbnr/pp2pppp/3p4/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq -"] = { "f3d4" },
-	["rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq -"] = { "g8f6" },
-	["rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq -"] = { "b1c3" },
-	["rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq -"] = { "a7a6", "g7g6", "e7e6" },
-	-- French 1. e4 e6
-	["rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"] = { "d2d4" },
-	["rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3"] = { "d7d5" },
-	["rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq d6"] = { "b1c3", "b1d2", "e4e5" },
-	-- Caro-Kann 1. e4 c6
-	["rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"] = { "d2d4" },
-	["rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3"] = { "d7d5" },
-	["rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq d6"] = { "b1c3", "e4e5", "e4d5" },
-	-- 1. d4
-	["rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3"] = { "d7d5", "g8f6", "e7e6" },
-	["rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6"] = { "c2c4", "g1f3", "c1f4" },
-	["rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3"] = { "e7e6", "c7c6", "d5c4" },
-	["rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -"] = { "c2c4", "g1f3", "c1f4" },
-	["rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3"] = { "e7e6", "g7g6", "c7c5" },
-	["rnbqkb1r/pppp1ppp/4pn2/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -"] = { "b1c3", "g1f3", "g2g3" },
-	["rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -"] = { "b1c3", "g1f3" },
+local MAINLINE_SEQUENCES = {
+	-- Start & classical 1. e4 / 1. d4 / 1. c4 / 1. Nf3 mainlines
+	"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7",
+	"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d7c6",
+	"e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d3",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3",
+	"e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6",
+	"e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3", -- anti-Petrov / sound line
+	"e2e4 e7e5 g1f3 g8f6 d2d4 e5d4 e4e5",
+	-- Sicilian mainlines & anti-Morra
+	"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6",
+	"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6",
+	"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 e7e6",
+	"e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6",
+	"e2e4 c7c5 c2c3 d7d5",
+	-- French & Caro-Kann sound + Stockfish refutation vs Alien Gambit!
+	"e2e4 e7e6 d2d4 d7d5 b1c3 g8f6",
+	"e2e4 e7e6 d2d4 d7d5 b1d2 c7c5",
+	"e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3",
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g3 f5g6",
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7 e8f7 g1f3 c6c5", -- Stockfish refutation of Alien Gambit!
+	"e2e4 c7c6 d2d4 d7d5 e4e5 c8f5",
+	"e2e4 d7d5 e4d5 d8d5 b1c3 d5a5",
+	-- 1. d4 mainlines + refutation vs Englund Gambit
+	"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6",
+	"d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6",
+	"d2d4 d7d5 c2c4 d5c4 g1f3 g8f6",
+	"d2d4 d7d5 g1f3 g8f6 c1f4",
+	"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4",
+	"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7",
+	"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5",
+	"d2d4 e7e5 d4e5 b8c6 g1f3 d8e7 c1f4 e7b4 f4d2 b4b2 b1c3", -- Stockfish anti-Englund!
 	-- 1. c4 & 1. Nf3
-	["rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq c3"] = { "e7e5", "g8f6", "c7c5", "e7e6" },
-	["rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -"] = { "d7d5", "g8f6", "c7c5" },
+	"c2c4 e7e5 b1c3 g8f6 g2g3",
+	"c2c4 c7c5 b1c3 b8c6",
+	"g1f3 d7d5 d2d4 g8f6",
 }
-M.ENTRIES = ENTRIES
+
+local GAMBIT_SEQUENCES = {
+	-- Caro-Kann Alien & Martian Gambits
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7",
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g5 f5g6 g1f3 h7h6 g5e6",
+	-- Evans, Nakhmanson, Fried Liver, Rousseau, Traxler
+	"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d4 e5d4 e1g1 f6e4 b1c3",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 f8c5",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 f7f5",
+	-- King's Gambit, Danish, Halloween, Stafford, Vienna Gambit
+	"e2e4 e7e5 f2f4 e5f4 g1f3",
+	"e2e4 e7e5 d2d4 e5d4 c2c3 d4c3 f1c4",
+	"e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f3e5",
+	"e2e4 e7e5 g1f3 g8f6 f3e5 b8c6",
+	"e2e4 e7e5 b1c3 g8f6 f2f4 d7d5",
+	-- Sicilian Smith-Morra & Wing Gambit
+	"e2e4 c7c5 d2d4 c5d4 c2c3 d4c3 b1c3",
+	"e2e4 c7c5 b2b4",
+	-- Queen's Pawn Gambits: Blackmar-Diemer, Englund, Albin, Budapest, Benko, Marshall
+	"d2d4 d7d5 e2e4 d5e4 b1c3 g8f6 f2f3",
+	"d2d4 e7e5 d4e5 b8c6 g1f3 d8e7",
+	"d2d4 d7d5 c2c4 e7e5",
+	"d2d4 g8f6 c2c4 e7e5",
+	"d2d4 g8f6 c2c4 c7c5 d4d5 b7b5",
+	"d2d4 d7d5 c2c4 c7c6 b1c3 e7e6 e2e4",
+}
 
 local function fenKey(pos)
 	local full = B.toFEN(pos)
-	local b, s, c, e = full:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+	local b, s, c = full:match("^(%S+)%s+(%S+)%s+(%S+)")
 	if not b then return full end
-	return b .. " " .. s .. " " .. c .. " " .. e
+	return b .. " " .. s .. " " .. c
 end
 M.fenKey = fenKey
 
+local MAIN_BOOK = nil
+local GAMBIT_BOOK = nil
+
+local function compileBook(sequences)
+	local map = {}
+	local bad = {}
+	for i = 1, #sequences do
+		local p = B.initialPosition()
+		for uci in sequences[i]:gmatch("%S+") do
+			local m = FEN.matchUCI(p, uci)
+			if not m then
+				bad[#bad + 1] = string.format("seq #%d illegal %s", i, uci)
+				break
+			end
+			local k = fenKey(p)
+			local list = map[k]
+			if not list then
+				list = {}
+				map[k] = list
+			end
+			local dup = false
+			for j = 1, #list do
+				if list[j] == uci then dup = true break end
+			end
+			if not dup then
+				list[#list + 1] = uci
+			end
+			B.applyMove(p, m)
+		end
+	end
+	return map, bad
+end
+
+local BOOK_ERRORS = {}
+
+local function ensureBooks()
+	if not MAIN_BOOK then
+		local b1, e1 = compileBook(MAINLINE_SEQUENCES)
+		local b2, e2 = compileBook(GAMBIT_SEQUENCES)
+		MAIN_BOOK = b1
+		GAMBIT_BOOK = b2
+		BOOK_ERRORS = {}
+		for _, e in ipairs(e1) do BOOK_ERRORS[#BOOK_ERRORS + 1] = e end
+		for _, e in ipairs(e2) do BOOK_ERRORS[#BOOK_ERRORS + 1] = e end
+	end
+	return MAIN_BOOK, GAMBIT_BOOK
+end
+
 function M.pick(pos, opts)
 	opts = opts or {}
-	local list = ENTRIES[fenKey(pos)]
+	local mainBook, gambitBook = ensureBooks()
+	local k = fenKey(pos)
+	local list = nil
+	if opts.gambitBook then
+		list = gambitBook[k] or mainBook[k]
+	else
+		list = mainBook[k]
+	end
 	if not list or #list == 0 then return nil end
 
 	local legalCandidates = {}
@@ -889,10 +952,19 @@ function M.pick(pos, opts)
 	if opts.deterministic then
 		return legalCandidates[1]
 	end
-	local idx = math.random(1, #legalCandidates)
-	return legalCandidates[idx]
+	return legalCandidates[math.random(1, #legalCandidates)]
 end
 
+function M.validateAll()
+	local mainBook, gambitBook = ensureBooks()
+	local countMain, countGambit = 0, 0
+	for _ in pairs(mainBook) do countMain = countMain + 1 end
+	for _ in pairs(gambitBook) do countGambit = countGambit + 1 end
+	return #BOOK_ERRORS == 0, BOOK_ERRORS, countMain, countGambit
+end
+
+M.MAINLINE_SEQUENCES = MAINLINE_SEQUENCES
+M.GAMBIT_SEQUENCES = GAMBIT_SEQUENCES
 return M
 end
 
@@ -951,9 +1023,16 @@ M.exportPGN = FEN.exportPGN
 M.importPGN = FEN.importPGN
 M.evaluate = EV.evaluate
 M.DEFAULT_WEIGHTS = EV.DEFAULT
+M.extractFeatures = EV.extractFeatures
+M.packWeights = EV.packWeights
+M.unpackWeights = EV.unpackWeights
+M.dotFeatures = EV.dotFeatures
 M.bookMove = Book.pick
+M.validateBook = Book.validateAll
 M.detectOpening = Openings.detect
 M.lookupOpening = Openings.lookupPosition
+M.validateOpenings = Openings.validateAll
+M.openingCount = Openings.count
 M.see = SR.seeCapture
 
 M.PRESETS = {
@@ -1037,7 +1116,11 @@ end
 function M.search(pos, opts)
 	opts = opts or {}
 	if opts.useBook == true then
-		local bm = Book.pick(pos, { deterministic = opts.deterministicBook })
+		local useGambits = opts.gambitBook
+		if useGambits == nil and opts.weights and opts.weights.id == "aggressive" then
+			useGambits = true
+		end
+		local bm = Book.pick(pos, { deterministic = opts.deterministicBook, gambitBook = useGambits })
 		if bm then
 			return bm, 0, 1, 1, { bm }
 		end
@@ -1139,6 +1222,8 @@ __CHESS_MODULES["src.core.evaluate"] = function(require)
 -- Tapered Material + Piece-Square Table (MG/EG King interpolation) +
 -- Mobility + Rook Open/7th + King Safety Pawn Shield + Knight Outposts +
 -- Passed/Connected/Doubled/Isolated Pawns evaluation. Positive = WHITE (centipawns).
+-- Every term is exposed on DEFAULT weights and mirrored in extractFeatures(pos)
+-- so Stockfish Texel distillation trains exact coefficients 1:1.
 local bit = require("src.core.bit32")
 local B = require("src.core.board")
 
@@ -1258,6 +1343,12 @@ local DEFAULT = {
 	rookSeventh = 22,
 	knightOutpost = 18,
 	kingShield = 14,
+	mobilityKnight = 4,
+	mobilityBishop = 4,
+	mobilityRook = 3,
+	mobilityQueen = 2,
+	devPenalty = 14,
+	tempo = 0,
 }
 
 local KNIGHT_D = B.KNIGHT_D
@@ -1297,13 +1388,9 @@ local function countMobility(b, f, r, side, dirs, sliding)
 	return cnt
 end
 
-local function evaluate(pos, weights)
-	local W = weights or DEFAULT
-	local values, pst = W.values, W.pst
-	local kingEgPst = W.kingEndgamePst or PST_KING_EG
-	local passedTable = W.passedPawn or PASSED_PAWN
-	local b, score, phase = pos.board, 0, 0
-
+local function analyzeBoard(pos)
+	local b = pos.board
+	local phase = 0
 	local wp = tableCreate(8, 0)
 	local bp = tableCreate(8, 0)
 	local wMaxRankOnFile = tableCreate(8, -1)
@@ -1321,35 +1408,36 @@ local function evaluate(pos, weights)
 	local whitePawns, blackPawns = {}, {}
 	local whiteRooks, blackRooks = {}, {}
 	local whiteKnights, blackKnights = {}, {}
+	local matCnt = { 0, 0, 0, 0, 0, 0 }
+	local pstTerms = {} -- list of { pieceType, sqIdx1, sign }
+	local mobN, mobB, mobR, mobQ = 0, 0, 0, 0
 
 	for s = 0, 63 do
 		local p = b[s]
 		if p ~= 0 then
 			local t, isWhite = B.typeOf(p), (p > 0)
+			local sign = isWhite and 1 or -1
 			phase = phase + (PHASE_WEIGHT[t] or 0)
 			if t == P_KING then
 				if isWhite then wKingSq = s else bKingSq = s end
 			else
+				matCnt[t] = matCnt[t] + sign
 				local idx = isWhite and bit.bxor(s, 56) or s
-				local v = values[t] + pst[t][idx + 1]
+				pstTerms[#pstTerms + 1] = { t, idx + 1, sign }
 				local f = s % 8
 				local r = (s - f) / 8
 
 				if t == P_KNIGHT then
-					local mob = countMobility(b, f, r, isWhite and 1 or -1, KNIGHT_D, false)
-					v = v + (mob - 4) * 4
+					mobN = mobN + sign * (countMobility(b, f, r, sign, KNIGHT_D, false) - 4)
 					if isWhite then whiteKnights[#whiteKnights + 1] = s else blackKnights[#blackKnights + 1] = s end
 				elseif t == P_BISHOP then
-					local mob = countMobility(b, f, r, isWhite and 1 or -1, BISHOP_D, true)
-					v = v + (mob - 6) * 4
+					mobB = mobB + sign * (countMobility(b, f, r, sign, BISHOP_D, true) - 6)
 					if isWhite then wBishops = wBishops + 1 else bBishops = bBishops + 1 end
 				elseif t == P_ROOK then
-					local mob = countMobility(b, f, r, isWhite and 1 or -1, ROOK_D, true)
-					v = v + (mob - 6) * 3
+					mobR = mobR + sign * (countMobility(b, f, r, sign, ROOK_D, true) - 6)
 					if isWhite then whiteRooks[#whiteRooks + 1] = s else blackRooks[#blackRooks + 1] = s end
 				elseif t == P_QUEEN then
-					local mob = countMobility(b, f, r, isWhite and 1 or -1, ALL_D, true)
-					v = v + (mob - 10) * 2
+					mobQ = mobQ + sign * (countMobility(b, f, r, sign, ALL_D, true) - 10)
 				elseif t == P_PAWN then
 					local fi = f + 1
 					if isWhite then
@@ -1362,95 +1450,75 @@ local function evaluate(pos, weights)
 						if r > wMaxRankOnFile[fi] then wMaxRankOnFile[fi] = r end
 					end
 				end
-
-				if isWhite then score = score + v else score = score - v end
 			end
 		end
 	end
 
-	-- Tapered middlegame/endgame King PST + Middlegame Pawn Shield / King Safety
 	if phase > MAX_PHASE then phase = MAX_PHASE end
 	local egWeight = MAX_PHASE - phase
-	local shieldW = W.kingShield or 14
 
-	if wKingSq ~= -1 then
-		local wi = bit.bxor(wKingSq, 56) + 1
-		local mg = values[P_KING] + pst[P_KING][wi]
-		local eg = values[P_KING] + kingEgPst[wi]
-		score = score + math.floor((mg * phase + eg * egWeight) / MAX_PHASE)
-		if phase >= 8 then
+	-- King shield units (half-units: +2 = rank+1 pawn, +1 = rank+2 pawn, -2 = open file)
+	local shieldUnits = 0
+	if phase >= 8 then
+		if wKingSq ~= -1 then
 			local kf = wKingSq % 8
 			local kr = (wKingSq - kf) / 8
-			local shield = 0
 			if kr <= 1 then
 				for df = -1, 1 do
 					local nf = kf + df
 					if nf >= 0 and nf <= 7 then
 						if b[(kr + 1) * 8 + nf] == P_PAWN then
-							shield = shield + shieldW
+							shieldUnits = shieldUnits + 1
 						elseif b[(kr + 2) * 8 + nf] == P_PAWN then
-							shield = shield + math.floor(shieldW * 0.5)
+							shieldUnits = shieldUnits + 0.5
 						elseif wp[nf + 1] == 0 then
-							shield = shield - shieldW
+							shieldUnits = shieldUnits - 1
 						end
 					end
 				end
 			end
-			score = score + math.floor((shield * phase) / MAX_PHASE)
 		end
-	end
-	if bKingSq ~= -1 then
-		local bi = bKingSq + 1
-		local mg = values[P_KING] + pst[P_KING][bi]
-		local eg = values[P_KING] + kingEgPst[bi]
-		score = score - math.floor((mg * phase + eg * egWeight) / MAX_PHASE)
-		if phase >= 8 then
+		if bKingSq ~= -1 then
 			local kf = bKingSq % 8
 			local kr = (bKingSq - kf) / 8
-			local shield = 0
 			if kr >= 6 then
 				for df = -1, 1 do
 					local nf = kf + df
 					if nf >= 0 and nf <= 7 then
 						if b[(kr - 1) * 8 + nf] == -P_PAWN then
-							shield = shield + shieldW
+							shieldUnits = shieldUnits - 1
 						elseif b[(kr - 2) * 8 + nf] == -P_PAWN then
-							shield = shield + math.floor(shieldW * 0.5)
+							shieldUnits = shieldUnits - 0.5
 						elseif bp[nf + 1] == 0 then
-							shield = shield - shieldW
+							shieldUnits = shieldUnits + 1
 						end
 					end
 				end
 			end
-			score = score - math.floor((shield * phase) / MAX_PHASE)
 		end
 	end
 
-	-- Rook on open/semi-open file & 7th rank
-	local rOpen = W.rookOpenFile or 26
-	local rSemi = W.rookSemiOpen or 13
-	local r7th = W.rookSeventh or 22
+	local openFiles, semiOpenFiles, seventhRank = 0, 0, 0
 	for i = 1, #whiteRooks do
 		local s = whiteRooks[i]
 		local f = (s % 8) + 1
 		local r = (s - (s % 8)) / 8
 		if wp[f] == 0 then
-			score = score + (bp[f] == 0 and rOpen or rSemi)
+			if bp[f] == 0 then openFiles = openFiles + 1 else semiOpenFiles = semiOpenFiles + 1 end
 		end
-		if r == 6 then score = score + r7th end
+		if r == 6 then seventhRank = seventhRank + 1 end
 	end
 	for i = 1, #blackRooks do
 		local s = blackRooks[i]
 		local f = (s % 8) + 1
 		local r = (s - (s % 8)) / 8
 		if bp[f] == 0 then
-			score = score - (wp[f] == 0 and rOpen or rSemi)
+			if wp[f] == 0 then openFiles = openFiles - 1 else semiOpenFiles = semiOpenFiles - 1 end
 		end
-		if r == 1 then score = score - r7th end
+		if r == 1 then seventhRank = seventhRank - 1 end
 	end
 
-	-- Knight outposts (ranks 4..6 supported by friendly pawn, unassailable by enemy pawns)
-	local outpostW = W.knightOutpost or 18
+	local outposts = 0
 	for i = 1, #whiteKnights do
 		local s = whiteKnights[i]
 		local f = s % 8
@@ -1460,7 +1528,7 @@ local function evaluate(pos, weights)
 				or (f < 7 and b[(r - 1) * 8 + f + 1] == P_PAWN)
 			if supported then
 				local canAttack = (f > 0 and wMaxRankOnFile[f] > r) or (f < 7 and wMaxRankOnFile[f + 2] > r)
-				if not canAttack then score = score + outpostW end
+				if not canAttack then outposts = outposts + 1 end
 			end
 		end
 	end
@@ -1473,85 +1541,321 @@ local function evaluate(pos, weights)
 				or (f < 7 and b[(r + 1) * 8 + f + 1] == -P_PAWN)
 			if supported then
 				local canAttack = (f > 0 and bMinRankOnFile[f] < r) or (f < 7 and bMinRankOnFile[f + 2] < r)
-				if not canAttack then score = score - outpostW end
+				if not canAttack then outposts = outposts - 1 end
 			end
 		end
 	end
 
-	-- Passed pawn bonuses (with extra bonus if defended by adjacent friendly pawn)
-	if passedTable then
-		for i = 1, #whitePawns do
-			local s = whitePawns[i]
-			local f = (s % 8) + 1
-			local r = (s - (s % 8)) / 8
-			local blocked = false
-			for df = -1, 1 do
-				local nf = f + df
-				if nf >= 1 and nf <= 8 and wMaxRankOnFile[nf] > r then
-					blocked = true
-					break
-				end
-			end
-			if not blocked then
-				local baseB = passedTable[r + 1] or 0
-				local defended = (f > 1 and b[(r - 1) * 8 + (f - 2)] == P_PAWN)
-					or (f < 8 and b[(r - 1) * 8 + f] == P_PAWN)
-				score = score + baseB + (defended and math.floor(baseB * 0.25) or 0)
+	local passedUnits = { 0, 0, 0, 0, 0, 0, 0, 0 }
+	for i = 1, #whitePawns do
+		local s = whitePawns[i]
+		local f = (s % 8) + 1
+		local r = (s - (s % 8)) / 8
+		local blocked = false
+		for df = -1, 1 do
+			local nf = f + df
+			if nf >= 1 and nf <= 8 and wMaxRankOnFile[nf] > r then
+				blocked = true
+				break
 			end
 		end
-		for i = 1, #blackPawns do
-			local s = blackPawns[i]
-			local f = (s % 8) + 1
-			local r = (s - (s % 8)) / 8
-			local blocked = false
-			for df = -1, 1 do
-				local nf = f + df
-				if nf >= 1 and nf <= 8 and bMinRankOnFile[nf] < r then
-					blocked = true
-					break
-				end
+		if not blocked then
+			local defended = (f > 1 and b[(r - 1) * 8 + (f - 2)] == P_PAWN)
+				or (f < 8 and b[(r - 1) * 8 + f] == P_PAWN)
+			passedUnits[r + 1] = passedUnits[r + 1] + (defended and 1.25 or 1.0)
+		end
+	end
+	for i = 1, #blackPawns do
+		local s = blackPawns[i]
+		local f = (s % 8) + 1
+		local r = (s - (s % 8)) / 8
+		local blocked = false
+		for df = -1, 1 do
+			local nf = f + df
+			if nf >= 1 and nf <= 8 and bMinRankOnFile[nf] < r then
+				blocked = true
+				break
 			end
-			if not blocked then
-				local baseB = passedTable[8 - r] or 0
-				local defended = (f > 1 and b[(r + 1) * 8 + (f - 2)] == -P_PAWN)
-					or (f < 8 and b[(r + 1) * 8 + f] == -P_PAWN)
-				score = score - baseB - (defended and math.floor(baseB * 0.25) or 0)
-			end
+		end
+		if not blocked then
+			local defended = (f > 1 and b[(r + 1) * 8 + (f - 2)] == -P_PAWN)
+				or (f < 8 and b[(r + 1) * 8 + f] == -P_PAWN)
+			passedUnits[8 - r] = passedUnits[8 - r] - (defended and 1.25 or 1.0)
 		end
 	end
 
-	-- Undeveloped back-rank minor piece penalty in opening/middlegame
+	local devUnits = 0
 	if phase >= 16 then
-		local devPen = 14
 		for _, sq in ipairs({ 1, 2, 5, 6 }) do
-			if b[sq] == P_KNIGHT or b[sq] == P_BISHOP then score = score - devPen end
+			if b[sq] == P_KNIGHT or b[sq] == P_BISHOP then devUnits = devUnits + 1 end
 		end
 		for _, sq in ipairs({ 57, 58, 61, 62 }) do
-			if b[sq] == -P_KNIGHT or b[sq] == -P_BISHOP then score = score + devPen end
+			if b[sq] == -P_KNIGHT or b[sq] == -P_BISHOP then devUnits = devUnits - 1 end
 		end
 	end
 
-	local bpBonus = W.bishopPair or 0
-	if wBishops >= 2 then score = score + bpBonus end
-	if bBishops >= 2 then score = score - bpBonus end
-
-	local dw, iw = W.doubledPawn or 20, W.isolatedPawn or 15
+	local bishopPairs = ((wBishops >= 2) and 1 or 0) - ((bBishops >= 2) and 1 or 0)
+	local doubledCnt, isolatedCnt = 0, 0
 	for f = 1, 8 do
-		if wp[f] > 1 then score = score - (wp[f] - 1) * dw end
-		if bp[f] > 1 then score = score + (bp[f] - 1) * dw end
+		if wp[f] > 1 then doubledCnt = doubledCnt + (wp[f] - 1) end
+		if bp[f] > 1 then doubledCnt = doubledCnt - (bp[f] - 1) end
 		local wl = (f > 1) and wp[f - 1] or 0
 		local wr = (f < 8) and wp[f + 1] or 0
-		if wp[f] > 0 and wl == 0 and wr == 0 then score = score - iw end
+		if wp[f] > 0 and wl == 0 and wr == 0 then isolatedCnt = isolatedCnt + 1 end
 		local bl = (f > 1) and bp[f - 1] or 0
 		local br = (f < 8) and bp[f + 1] or 0
-		if bp[f] > 0 and bl == 0 and br == 0 then score = score + iw end
+		if bp[f] > 0 and bl == 0 and br == 0 then isolatedCnt = isolatedCnt - 1 end
 	end
+
+	return {
+		phase = phase,
+		egWeight = egWeight,
+		matCnt = matCnt,
+		pstTerms = pstTerms,
+		wKingIdx = (wKingSq ~= -1) and (bit.bxor(wKingSq, 56) + 1) or nil,
+		bKingIdx = (bKingSq ~= -1) and (bKingSq + 1) or nil,
+		shieldUnits = shieldUnits,
+		mobN = mobN,
+		mobB = mobB,
+		mobR = mobR,
+		mobQ = mobQ,
+		openFiles = openFiles,
+		semiOpenFiles = semiOpenFiles,
+		seventhRank = seventhRank,
+		outposts = outposts,
+		passedUnits = passedUnits,
+		devUnits = devUnits,
+		bishopPairs = bishopPairs,
+		doubledCnt = doubledCnt,
+		isolatedCnt = isolatedCnt,
+		tempo = pos.side,
+	}
+end
+
+local function evaluate(pos, weights)
+	local W = weights or DEFAULT
+	local values, pst = W.values, W.pst
+	local kingEgPst = W.kingEndgamePst or PST_KING_EG
+	local passedTable = W.passedPawn or PASSED_PAWN
+	local f = analyzeBoard(pos)
+	local score = 0
+
+	for t = 1, 5 do
+		if f.matCnt[t] ~= 0 then
+			score = score + f.matCnt[t] * values[t]
+		end
+	end
+	for i = 1, #f.pstTerms do
+		local term = f.pstTerms[i]
+		score = score + term[3] * pst[term[1]][term[2]]
+	end
+
+	score = score
+		+ f.mobN * (W.mobilityKnight or 4)
+		+ f.mobB * (W.mobilityBishop or 4)
+		+ f.mobR * (W.mobilityRook or 3)
+		+ f.mobQ * (W.mobilityQueen or 2)
+
+	if f.wKingIdx then
+		local mg = pst[P_KING][f.wKingIdx]
+		local eg = kingEgPst[f.wKingIdx]
+		score = score + math.floor((mg * f.phase + eg * f.egWeight) / MAX_PHASE)
+	end
+	if f.bKingIdx then
+		local mg = pst[P_KING][f.bKingIdx]
+		local eg = kingEgPst[f.bKingIdx]
+		score = score - math.floor((mg * f.phase + eg * f.egWeight) / MAX_PHASE)
+	end
+	if f.shieldUnits ~= 0 then
+		local shieldW = W.kingShield or 14
+		score = score + math.floor((f.shieldUnits * shieldW * f.phase) / MAX_PHASE)
+	end
+
+	score = score
+		+ f.openFiles * (W.rookOpenFile or 26)
+		+ f.semiOpenFiles * (W.rookSemiOpen or 13)
+		+ f.seventhRank * (W.rookSeventh or 22)
+		+ f.outposts * (W.knightOutpost or 18)
+
+	if passedTable then
+		for r = 1, 8 do
+			if f.passedUnits[r] ~= 0 then
+				local term = f.passedUnits[r] * (passedTable[r] or 0)
+				score = score + ((term >= 0) and math.floor(term) or -math.floor(-term))
+			end
+		end
+	end
+
+	score = score
+		- f.devUnits * (W.devPenalty or 14)
+		+ f.bishopPairs * (W.bishopPair or 0)
+		- f.doubledCnt * (W.doubledPawn or 20)
+		- f.isolatedCnt * (W.isolatedPawn or 15)
+		+ f.tempo * (W.tempo or 0)
+
 	return score
+end
+
+-- Extract fixed-order 470-element sparse float vector matching W weights 1:1 for Stockfish Texel training:
+--   [1..5]     values[1..5]
+--   [6..325]   pst[1..5][1..64] (5 * 64 = 320)
+--   [326..389] pst[6][1..64] (MG king PST weighted by phase/24)
+--   [390..453] kingEndgamePst[1..64] (EG king PST weighted by (24-phase)/24)
+--   [454..461] passedPawn[1..8]
+--   [462]      doubledPawn (negated sign so dot product adds)
+--   [463]      isolatedPawn (negated sign)
+--   [464]      bishopPair
+--   [465]      rookOpenFile
+--   [466]      rookSemiOpen
+--   [467]      rookSeventh
+--   [468]      knightOutpost
+--   [469]      kingShield (weighted by phase/24)
+--   [470]      mobilityKnight
+--   [471]      mobilityBishop
+--   [472]      mobilityRook
+--   [473]      mobilityQueen
+--   [474]      devPenalty (negated sign)
+--   [475]      tempo
+local FEATURE_DIM = 475
+
+local function extractFeatures(pos)
+	local f = analyzeBoard(pos)
+	local sparse = {}
+	local function add(idx, val)
+		if val ~= 0 then
+			sparse[idx] = (sparse[idx] or 0) + val
+		end
+	end
+	for t = 1, 5 do
+		add(t, f.matCnt[t])
+	end
+	for i = 1, #f.pstTerms do
+		local term = f.pstTerms[i]
+		local base = 5 + (term[1] - 1) * 64
+		add(base + term[2], term[3])
+	end
+	local pRatio = f.phase / MAX_PHASE
+	local egRatio = f.egWeight / MAX_PHASE
+	if f.wKingIdx then
+		add(325 + f.wKingIdx, pRatio)
+		add(389 + f.wKingIdx, egRatio)
+	end
+	if f.bKingIdx then
+		add(325 + f.bKingIdx, -pRatio)
+		add(389 + f.bKingIdx, -egRatio)
+	end
+	for r = 1, 8 do
+		add(453 + r, f.passedUnits[r])
+	end
+	add(462, -f.doubledCnt)
+	add(463, -f.isolatedCnt)
+	add(464, f.bishopPairs)
+	add(465, f.openFiles)
+	add(466, f.semiOpenFiles)
+	add(467, f.seventhRank)
+	add(468, f.outposts)
+	add(469, f.shieldUnits * pRatio)
+	add(470, f.mobN)
+	add(471, f.mobB)
+	add(472, f.mobR)
+	add(473, f.mobQ)
+	add(474, -f.devUnits)
+	add(475, f.tempo)
+	return sparse, FEATURE_DIM
+end
+
+local function packWeights(W)
+	W = W or DEFAULT
+	local vec = {}
+	for t = 1, 5 do vec[t] = W.values[t] or 0 end
+	for t = 1, 5 do
+		local p = W.pst[t]
+		local base = 5 + (t - 1) * 64
+		for i = 1, 64 do vec[base + i] = p[i] or 0 end
+	end
+	local kp = W.pst[P_KING]
+	local kep = W.kingEndgamePst or PST_KING_EG
+	for i = 1, 64 do
+		vec[325 + i] = kp[i] or 0
+		vec[389 + i] = kep[i] or 0
+	end
+	local pp = W.passedPawn or PASSED_PAWN
+	for i = 1, 8 do vec[453 + i] = pp[i] or 0 end
+	vec[462] = W.doubledPawn or 20
+	vec[463] = W.isolatedPawn or 15
+	vec[464] = W.bishopPair or 30
+	vec[465] = W.rookOpenFile or 26
+	vec[466] = W.rookSemiOpen or 13
+	vec[467] = W.rookSeventh or 22
+	vec[468] = W.knightOutpost or 18
+	vec[469] = W.kingShield or 14
+	vec[470] = W.mobilityKnight or 4
+	vec[471] = W.mobilityBishop or 4
+	vec[472] = W.mobilityRook or 3
+	vec[473] = W.mobilityQueen or 2
+	vec[474] = W.devPenalty or 14
+	vec[475] = W.tempo or 0
+	return vec
+end
+
+local function unpackWeights(vec, id, name)
+	local values = { 100, 320, 335, 500, 900, 0 }
+	for t = 1, 5 do values[t] = math.floor((vec[t] or values[t]) + 0.5) end
+	local pst = {}
+	for t = 1, 5 do
+		local p = {}
+		local base = 5 + (t - 1) * 64
+		for i = 1, 64 do p[i] = math.floor((vec[base + i] or 0) + 0.5) end
+		pst[t] = p
+	end
+	local kp, kep = {}, {}
+	for i = 1, 64 do
+		kp[i] = math.floor((vec[325 + i] or 0) + 0.5)
+		kep[i] = math.floor((vec[389 + i] or 0) + 0.5)
+	end
+	pst[6] = kp
+	local pp = {}
+	for i = 1, 8 do pp[i] = math.floor((vec[453 + i] or 0) + 0.5) end
+	return {
+		id = id or "trained",
+		name = name or "Stockfish-Trained Eval",
+		values = values,
+		pst = pst,
+		kingEndgamePst = kep,
+		passedPawn = pp,
+		doubledPawn = math.floor((vec[462] or 20) + 0.5),
+		isolatedPawn = math.floor((vec[463] or 15) + 0.5),
+		bishopPair = math.floor((vec[464] or 30) + 0.5),
+		rookOpenFile = math.floor((vec[465] or 26) + 0.5),
+		rookSemiOpen = math.floor((vec[466] or 13) + 0.5),
+		rookSeventh = math.floor((vec[467] or 22) + 0.5),
+		knightOutpost = math.floor((vec[468] or 18) + 0.5),
+		kingShield = math.floor((vec[469] or 14) + 0.5),
+		mobilityKnight = math.floor((vec[470] or 4) + 0.5),
+		mobilityBishop = math.floor((vec[471] or 4) + 0.5),
+		mobilityRook = math.floor((vec[472] or 3) + 0.5),
+		mobilityQueen = math.floor((vec[473] or 2) + 0.5),
+		devPenalty = math.floor((vec[474] or 14) + 0.5),
+		tempo = math.floor((vec[475] or 0) + 0.5),
+	}
+end
+
+local function dotFeatures(sparse, vec)
+	local s = 0
+	for idx, val in pairs(sparse) do
+		s = s + val * (vec[idx] or 0)
+	end
+	return s
 end
 
 local M = {}
 M.DEFAULT = DEFAULT
+M.FEATURE_DIM = FEATURE_DIM
 M.evaluate = evaluate
+M.extractFeatures = extractFeatures
+M.packWeights = packWeights
+M.unpackWeights = unpackWeights
+M.dotFeatures = dotFeatures
 return M
 end
 
@@ -2004,9 +2308,9 @@ end
 __CHESS_MODULES["src.core.openings"] = function(require)
 --!optimize 2
 -- src/core/openings.lua
--- ECO Opening & Gambit detector (transposition-aware via 4-field FEN prefix).
--- Recognizes mainlines, sidelines, defenses, and named gambits as moves are played
--- or reviewed, matching Lichess / Chess.com style opening banners.
+-- ECO Opening & Gambit detector (transposition-aware via 3-field FEN prefix).
+-- Recognizes mainlines, sidelines, defenses, traps, and gambits as moves are
+-- played or reviewed, matching Lichess / Chess.com style opening banners.
 local B = require("src.core.board")
 local Mv = require("src.core.moves")
 
@@ -2020,135 +2324,305 @@ local function prefixOf(pos)
 end
 
 -- Build the FEN-keyed lookup table lazily once by replaying UCI sequences from startpos.
--- Using FEN prefix keys means transpositions (e.g. 1.d4 Nf6 2.c4 e6 3.Nc3 vs 1.c4 e6 2.Nc3 Nf6 3.d4)
--- resolve cleanly without maintaining fragile hand-typed FEN strings.
+-- 3-field FEN prefix keys let transpositions resolve automatically regardless of move order.
 local RAW_LINES = {
-	-- 1. e4 Openings & Gambits
+	-- =========================================================================
+	-- 1. e4 e5 Open Games, Traps & Sharp Gambits (C20-C99)
+	-- =========================================================================
 	{ "C20", "King's Pawn Opening", "e2e4" },
 	{ "C20", "King's Pawn: Open Game", "e2e4 e7e5" },
+	{ "C20", "Wayward Queen Attack", "e2e4 e7e5 d1h5" },
+	{ "C20", "Kiddie Countergambit (Scholars Trap)", "e2e4 e7e5 d1h5 g8f6" },
+	{ "C20", "Napoleon Opening", "e2e4 e7e5 d1f3" },
+	{ "C20", "Bongcloud Attack", "e2e4 e7e5 e1e2" },
+	{ "C20", "King's Pawn: Alapin's Opening", "e2e4 e7e5 g1e2" },
+	{ "C20", "Portuguese Opening", "e2e4 e7e5 f1b5" },
 	{ "C21", "Center Game", "e2e4 e7e5 d2d4 e5d4" },
 	{ "C21", "Danish Gambit", "e2e4 e7e5 d2d4 e5d4 c2c3" },
 	{ "C21", "Danish Gambit Accepted", "e2e4 e7e5 d2d4 e5d4 c2c3 d4c3 f1c4" },
+	{ "C21", "Danish Gambit: Double Gambit", "e2e4 e7e5 d2d4 e5d4 c2c3 d4c3 f1c4 c3b2 c1b2" },
+	{ "C21", "Danish Gambit: Sorensen Defense", "e2e4 e7e5 d2d4 e5d4 c2c3 d7d5" },
 	{ "C22", "Center Game: Paulsen Attack", "e2e4 e7e5 d2d4 e5d4 d1d4 b8c6" },
+	{ "C22", "Center Game: Hall Variation", "e2e4 e7e5 d2d4 e5d4 d1d4 b8c6 d4e3" },
 	{ "C23", "Bishop's Opening", "e2e4 e7e5 f1c4" },
+	{ "C23", "Bishop's Opening: Calabrese Countergambit", "e2e4 e7e5 f1c4 f7f5" },
+	{ "C23", "Bishop's Opening: Lewis Gambit", "e2e4 e7e5 f1c4 f8c5 d2d4" },
+	{ "C23", "Bishop's Opening: Four Pawns Gambit", "e2e4 e7e5 f1c4 f8c5 b2b4 c5b4 f2f4" },
 	{ "C24", "Bishop's Opening: Berlin Defense", "e2e4 e7e5 f1c4 g8f6" },
+	{ "C24", "Bishop's Opening: Ponziani-Urusov Gambit", "e2e4 e7e5 f1c4 g8f6 d2d4" },
+	{ "C24", "Bishop's Opening: Urusov Gambit", "e2e4 e7e5 f1c4 g8f6 d2d4 e5d4 g1f3" },
 	{ "C25", "Vienna Game", "e2e4 e7e5 b1c3" },
+	{ "C25", "Vienna Game: Max Lange Defense", "e2e4 e7e5 b1c3 b8c6" },
+	{ "C25", "Vienna: Hamppe-Allgaier Gambit", "e2e4 e7e5 b1c3 b8c6 f2f4 e5f4 g1f3 g7g5 h2h4 g5g4 f3g5" },
+	{ "C25", "Vienna: Pierce Gambit", "e2e4 e7e5 b1c3 b8c6 f2f4 e5f4 g1f3 g7g5 d2d4" },
+	{ "C25", "Vienna: Fyfe Gambit", "e2e4 e7e5 b1c3 b8c6 d2d4" },
+	{ "C26", "Vienna Game: Falkbeer Variation", "e2e4 e7e5 b1c3 g8f6" },
+	{ "C27", "Vienna: Frankenstein-Dracula Variation", "e2e4 e7e5 b1c3 g8f6 f1c4 f6e4" },
+	{ "C28", "Vienna: Copycat / Stanley Variation", "e2e4 e7e5 b1c3 g8f6 f1c4 b8c6" },
 	{ "C29", "Vienna Gambit", "e2e4 e7e5 b1c3 g8f6 f2f4" },
-	{ "C25", "Vienna: Frankenstein-Dracula Variation", "e2e4 e7e5 b1c3 g8f6 f1c4 f6e4" },
+	{ "C29", "Vienna Gambit: Breyer / Mainline", "e2e4 e7e5 b1c3 g8f6 f2f4 d7d5" },
+
+	-- King's Gambit
 	{ "C30", "King's Gambit", "e2e4 e7e5 f2f4" },
+	{ "C30", "King's Gambit Declined: Classical", "e2e4 e7e5 f2f4 f8c5" },
+	{ "C30", "King's Gambit: Keene's Defense", "e2e4 e7e5 f2f4 d8h4 g2g3 h4e7" },
 	{ "C31", "King's Gambit: Falkbeer Countergambit", "e2e4 e7e5 f2f4 d7d5" },
+	{ "C31", "Falkbeer: Nimzowitsch-Marshall Countergambit", "e2e4 e7e5 f2f4 d7d5 e4d5 c7c6" },
 	{ "C33", "King's Gambit Accepted", "e2e4 e7e5 f2f4 e5f4" },
+	{ "C33", "King's Gambit: Bishop's Gambit", "e2e4 e7e5 f2f4 e5f4 f1c4" },
+	{ "C33", "King's Gambit: Breyer Gambit", "e2e4 e7e5 f2f4 e5f4 d1f3" },
+	{ "C33", "King's Gambit: Orsini Gambit", "e2e4 e7e5 f2f4 e5f4 b2b3" },
 	{ "C34", "King's Gambit: King's Knight Gambit", "e2e4 e7e5 f2f4 e5f4 g1f3" },
+	{ "C35", "King's Gambit: Cunningham Defense", "e2e4 e7e5 f2f4 e5f4 g1f3 f8e7" },
+	{ "C36", "King's Gambit: Abbazia Defense", "e2e4 e7e5 f2f4 e5f4 g1f3 d7d5" },
+	{ "C37", "King's Gambit: Quaade Gambit", "e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 b1c3" },
 	{ "C37", "King's Gambit: Muzio Gambit", "e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 f1c4 g5g4 e1g1" },
+	{ "C38", "King's Gambit: Philidor Gambit", "e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 f1c4 f8g7" },
+	{ "C39", "King's Gambit: Allgaier Gambit", "e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 h2h4 g5g4 f3g5" },
+	{ "C39", "King's Gambit: Kieseritzky Gambit", "e2e4 e7e5 f2f4 e5f4 g1f3 g7g5 h2h4 g5g4 f3e5" },
+
+	-- King's Knight, Philidor, Petrov, Ponziani, Scotch
 	{ "C40", "King's Knight Opening", "e2e4 e7e5 g1f3" },
 	{ "C40", "Elephant Gambit", "e2e4 e7e5 g1f3 d7d5" },
+	{ "C40", "Elephant Gambit: Wasp / Paulsen", "e2e4 e7e5 g1f3 d7d5 e4d5 d8d5" },
 	{ "C40", "Latvian Gambit", "e2e4 e7e5 g1f3 f7f5" },
+	{ "C40", "Latvian Gambit: Greco / Corkscrew", "e2e4 e7e5 g1f3 f7f5 f3e5" },
+	{ "C40", "Damiano Defense", "e2e4 e7e5 g1f3 f7f6" },
+	{ "C40", "Gunderam / Brazilian Defense", "e2e4 e7e5 g1f3 d8e7" },
 	{ "C41", "Philidor Defense", "e2e4 e7e5 g1f3 d7d6" },
+	{ "C41", "Philidor Countergambit", "e2e4 e7e5 g1f3 d7d6 d2d4 f7f5" },
+	{ "C41", "Philidor: Legal Trap Line", "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 g7g6 f3e5" },
 	{ "C42", "Petrov's Defense", "e2e4 e7e5 g1f3 g8f6" },
+	{ "C42", "Petrov: Cochrane Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f7" },
 	{ "C42", "Petrov: Stafford Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 b8c6" },
+	{ "C42", "Petrov: Stafford Gambit Accepted", "e2e4 e7e5 g1f3 g8f6 f3e5 b8c6 e5c6 d7c6" },
+	{ "C43", "Petrov: Modern / Steinitz Attack", "e2e4 e7e5 g1f3 g8f6 d2d4" },
+	{ "C44", "Ponziani Opening", "e2e4 e7e5 g1f3 b8c6 c2c3" },
+	{ "C44", "Ponziani: Steinitz Countergambit", "e2e4 e7e5 g1f3 b8c6 c2c3 f7f5" },
+	{ "C44", "Irish Gambit (Chicago Gambit)", "e2e4 e7e5 g1f3 b8c6 f3e5" },
 	{ "C44", "Scotch Game", "e2e4 e7e5 g1f3 b8c6 d2d4" },
 	{ "C44", "Scotch Gambit", "e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f1c4" },
 	{ "C44", "Goring Gambit", "e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 c2c3" },
 	{ "C45", "Scotch Game: Classical", "e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 f8c5" },
+	{ "C45", "Scotch Game: Schmidt / Mieses", "e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6" },
 	{ "C46", "Three Knights Opening", "e2e4 e7e5 g1f3 b8c6 b1c3" },
 	{ "C47", "Four Knights Game", "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6" },
 	{ "C47", "Halloween Gambit", "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f3e5" },
+	{ "C47", "Scotch Four Knights", "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 d2d4" },
 	{ "C48", "Four Knights: Spanish Variation", "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f1b5" },
+	{ "C48", "Four Knights: Rubinstein Countergambit", "e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f1b5 c6d4" },
+
+	-- Italian Game & Gambits
 	{ "C50", "Italian Game", "e2e4 e7e5 g1f3 b8c6 f1c4" },
+	{ "C50", "Italian: Rousseau Gambit", "e2e4 e7e5 g1f3 b8c6 f1c4 f7f5" },
 	{ "C50", "Italian: Blackburne Shilling Gambit", "e2e4 e7e5 g1f3 b8c6 f1c4 c6d4" },
 	{ "C50", "Italian: Hungarian Defense", "e2e4 e7e5 g1f3 b8c6 f1c4 f8e7" },
+	{ "C50", "Italian: Jerome Gambit", "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c4f7" },
 	{ "C51", "Italian: Evans Gambit", "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4" },
 	{ "C52", "Italian: Evans Gambit Accepted", "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3" },
 	{ "C53", "Italian: Giuoco Piano", "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5" },
 	{ "C54", "Italian: Giuoco Pianissimo", "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d3" },
 	{ "C55", "Italian: Two Knights Defense", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6" },
-	{ "C57", "Two Knights: Fried Liver / Lolli Attack", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5" },
+	{ "C56", "Italian: Scotch Gambit (Two Knights)", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d4 e5d4" },
+	{ "C56", "Italian: Nakhmanson Gambit", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d4 e5d4 e1g1 f6e4 b1c3" },
+	{ "C57", "Two Knights: Knight Attack (Ng5)", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5" },
 	{ "C57", "Two Knights: Traxler Counterattack", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 f8c5" },
+	{ "C57", "Two Knights: Fried Liver Attack", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7" },
+	{ "C57", "Two Knights: Lolli Attack", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 d2d4" },
+	{ "C58", "Two Knights: Polerio Defense", "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 c6a5" },
+
+	-- Ruy Lopez
 	{ "C60", "Ruy Lopez (Spanish Opening)", "e2e4 e7e5 g1f3 b8c6 f1b5" },
-	{ "C63", "Ruy Lopez: Schliemann Gambit", "e2e4 e7e5 g1f3 b8c6 f1b5 f7f5" },
+	{ "C60", "Ruy Lopez: Cozio Defense", "e2e4 e7e5 g1f3 b8c6 f1b5 g8e7" },
+	{ "C61", "Ruy Lopez: Bird's Defense", "e2e4 e7e5 g1f3 b8c6 f1b5 c6d4" },
+	{ "C62", "Ruy Lopez: Steinitz Defense", "e2e4 e7e5 g1f3 b8c6 f1b5 d7d6" },
+	{ "C63", "Ruy Lopez: Schliemann / Jaenisch Gambit", "e2e4 e7e5 g1f3 b8c6 f1b5 f7f5" },
+	{ "C64", "Ruy Lopez: Classical (Cordel)", "e2e4 e7e5 g1f3 b8c6 f1b5 f8c5" },
 	{ "C65", "Ruy Lopez: Berlin Defense", "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6" },
+	{ "C65", "Ruy Lopez: Fishing Pole Trap", "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6g4" },
 	{ "C68", "Ruy Lopez: Exchange Variation", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6" },
 	{ "C70", "Ruy Lopez: Morphy Defense", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4" },
 	{ "C78", "Ruy Lopez: Archangel / Closed", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1" },
+	{ "C80", "Ruy Lopez: Open Variation", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f6e4" },
 	{ "C89", "Ruy Lopez: Marshall Attack", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d5" },
 
-	-- Sicilian Defense
+	-- =========================================================================
+	-- Caro-Kann Defense & Sharp Gambits (B10-B19) — incl. Alien & Martian!
+	-- =========================================================================
+	{ "B10", "Caro-Kann Defense", "e2e4 c7c6" },
+	{ "B10", "Caro-Kann: Hillbilly Attack", "e2e4 c7c6 f1c4" },
+	{ "B10", "Caro-Kann: Two Knights Attack", "e2e4 c7c6 g1f3 d7d5 b1c3" },
+	{ "B12", "Caro-Kann: Advance Variation", "e2e4 c7c6 d2d4 d7d5 e4e5" },
+	{ "B12", "Caro-Kann: Advance Tal Variation", "e2e4 c7c6 d2d4 d7d5 e4e5 c8f5 h2h4" },
+	{ "B12", "Caro-Kann: Fantasy Variation", "e2e4 c7c6 d2d4 d7d5 f2f3" },
+	{ "B12", "Caro-Kann: Rasa-Studier Gambit", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 f2f3" },
+	{ "B13", "Caro-Kann: Exchange Variation", "e2e4 c7c6 d2d4 d7d5 e4d5 c6d5" },
+	{ "B14", "Caro-Kann: Panov-Botvinnik Attack", "e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4" },
+	{ "B15", "Caro-Kann: Main / Tartakower Setup", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6" },
+	{ "B15", "Caro-Kann: Tartakower Variation", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4f6 e7f6" },
+	{ "B15", "Caro-Kann: Forgacs / Gurgenidze", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5" },
+	{ "B15", "Caro-Kann: Alien Gambit", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7" },
+	{ "B15", "Caro-Kann: Alien Gambit Accepted", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7 e8f7 g1f3" },
+	{ "B15", "Caro-Kann: Martian Gambit", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g5 f5g6 g1f3 h7h6 g5e6" },
+	{ "B17", "Caro-Kann: Karpov Variation", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 b8d7" },
+	{ "B18", "Caro-Kann: Classical Variation", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5" },
+
+	-- =========================================================================
+	-- Sicilian Defense & Gambits (B20-B99)
+	-- =========================================================================
 	{ "B20", "Sicilian Defense", "e2e4 c7c5" },
 	{ "B20", "Sicilian: Wing Gambit", "e2e4 c7c5 b2b4" },
+	{ "B20", "Sicilian: Bowdler Attack", "e2e4 c7c5 f1c4" },
+	{ "B20", "Sicilian: Mengarini / Portsmouth Gambit", "e2e4 c7c5 g1f3 b8c6 b2b4" },
 	{ "B21", "Sicilian: Smith-Morra Gambit", "e2e4 c7c5 d2d4 c5d4 c2c3" },
+	{ "B21", "Sicilian: Smith-Morra Gambit Accepted", "e2e4 c7c5 d2d4 c5d4 c2c3 d4c3 b1c3" },
+	{ "B21", "Sicilian: Smith-Morra Siberian Trap", "e2e4 c7c5 d2d4 c5d4 c2c3 d4c3 b1c3 b8c6 g1f3 e7e6 f1c4 g8f6 e1g1 d8c7 d1e2 f6g4" },
+	{ "B21", "Sicilian: Grand Prix Attack", "e2e4 c7c5 b1c3 b8c6 f2f4" },
 	{ "B22", "Sicilian: Alapin Variation", "e2e4 c7c5 c2c3" },
 	{ "B23", "Sicilian: Closed Variation", "e2e4 c7c5 b1c3" },
 	{ "B27", "Sicilian: Hyperaccelerated Dragon", "e2e4 c7c5 g1f3 g7g6" },
 	{ "B30", "Sicilian: Rossolimo Variation", "e2e4 c7c5 g1f3 b8c6 f1b5" },
 	{ "B32", "Sicilian: Open", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4" },
+	{ "B32", "Sicilian: Kalashnikov Variation", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 e7e5 d4b5 d7d6" },
 	{ "B33", "Sicilian: Sveshnikov Variation", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5" },
-	{ "B35", "Sicilian: Dragon Variation", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6 b1c3 f8g7" },
+	{ "B35", "Sicilian: Accelerated Dragon", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g7g6" },
 	{ "B40", "Sicilian: Pin / Paulsen", "e2e4 c7c5 g1f3 e7e6" },
+	{ "B41", "Sicilian: Kan Variation", "e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 a7a6" },
+	{ "B44", "Sicilian: Taimanov Variation", "e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6" },
 	{ "B50", "Sicilian: Modern", "e2e4 c7c5 g1f3 d7d6" },
 	{ "B51", "Sicilian: Moscow Variation", "e2e4 c7c5 g1f3 d7d6 f1b5" },
-	{ "B70", "Sicilian: Classical Dragon", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6" },
+	{ "B56", "Sicilian: Classical", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 b8c6" },
+	{ "B70", "Sicilian: Dragon Variation", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6" },
+	{ "B76", "Sicilian: Dragon Yugoslav Attack", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6 c1e3 f8g7 f2f3" },
+	{ "B80", "Sicilian: Scheveningen Variation", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e6" },
 	{ "B90", "Sicilian: Najdorf Variation", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6" },
+	{ "B96", "Sicilian: Najdorf Bg5", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5" },
+	{ "B97", "Sicilian: Najdorf Poisoned Pawn", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5 e7e6 f2f4 d8b6" },
 
-	-- French, Caro-Kann, Scandinavian, Alekhine, Pirc
+	-- =========================================================================
+	-- French, Scandinavian, Alekhine, Pirc & Uncommon 1. e4 (B00-C19)
+	-- =========================================================================
 	{ "C00", "French Defense", "e2e4 e7e6" },
 	{ "C00", "French Defense", "e2e4 e7e6 d2d4 d7d5" },
+	{ "C00", "French: Wing Gambit", "e2e4 e7e6 g1f3 d7d5 e4e5 c7c5 b2b4" },
 	{ "C01", "French: Exchange Variation", "e2e4 e7e6 d2d4 d7d5 e4d5" },
 	{ "C02", "French: Advance Variation", "e2e4 e7e6 d2d4 d7d5 e4e5" },
+	{ "C02", "French: Advance Milner-Barry Gambit", "e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3 b8c6 g1f3 d8b6 f1d3" },
+	{ "C02", "French: Nimzowitsch / Orthoschnapp Gambit", "e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 d1g4" },
 	{ "C03", "French: Tarrasch Variation", "e2e4 e7e6 d2d4 d7d5 b1d2" },
+	{ "C10", "French: Rubinstein Variation", "e2e4 e7e6 d2d4 d7d5 b1c3 d5e4" },
 	{ "C11", "French: Classical Variation", "e2e4 e7e6 d2d4 d7d5 b1c3 g8f6" },
+	{ "C11", "French: Burn Variation", "e2e4 e7e6 d2d4 d7d5 b1c3 g8f6 c1g5 d5e4" },
+	{ "C12", "French: MacCutcheon Variation", "e2e4 e7e6 d2d4 d7d5 b1c3 g8f6 c1g5 f8b4" },
+	{ "C13", "French: Chatard-Alekhine Attack", "e2e4 e7e6 d2d4 d7d5 b1c3 g8f6 c1g5 f8e7 e4e5 f6d7 h2h4" },
 	{ "C15", "French: Winawer Variation", "e2e4 e7e6 d2d4 d7d5 b1c3 f8b4" },
-	{ "B10", "Caro-Kann Defense", "e2e4 c7c6" },
-	{ "B12", "Caro-Kann: Advance Variation", "e2e4 c7c6 d2d4 d7d5 e4e5" },
-	{ "B13", "Caro-Kann: Exchange Variation", "e2e4 c7c6 d2d4 d7d5 e4d5 c6d5" },
-	{ "B14", "Caro-Kann: Panov-Botvinnik Attack", "e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4" },
-	{ "B18", "Caro-Kann: Classical Variation", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5" },
+	{ "C18", "French: Winawer Poisoned Pawn", "e2e4 e7e6 d2d4 d7d5 b1c3 f8b4 e4e5 c7c5 a2a3 b4c3 b2c3 g8e7 d1g4" },
 	{ "B01", "Scandinavian Defense", "e2e4 d7d5" },
-	{ "B01", "Scandinavian: Modern / Icelandic Gambit", "e2e4 d7d5 e4d5 g8f6" },
+	{ "B01", "Scandinavian: Modern / Marshall", "e2e4 d7d5 e4d5 g8f6" },
+	{ "B01", "Scandinavian: Icelandic-Palme Gambit", "e2e4 d7d5 e4d5 g8f6 c2c4 e7e6" },
+	{ "B01", "Scandinavian: Portuguese Gambit", "e2e4 d7d5 e4d5 g8f6 d2d4 c8g4" },
+	{ "B01", "Scandinavian: Mieses-Kotroc", "e2e4 d7d5 e4d5 d8d5 b1c3 d5a5" },
 	{ "B02", "Alekhine's Defense", "e2e4 g8f6" },
+	{ "B03", "Alekhine: Four Pawns Attack", "e2e4 g8f6 e4e5 f6d5 d2d4 d7d6 c2c4 d5b6 f2f4" },
 	{ "B06", "Modern Defense", "e2e4 g7g6" },
 	{ "B07", "Pirc Defense", "e2e4 d7d6 d2d4 g8f6 b1c3" },
 	{ "B09", "Pirc: Austrian Attack", "e2e4 d7d6 d2d4 g8f6 b1c3 g7g6 f2f4" },
 	{ "B00", "Nimzowitsch Defense", "e2e4 b8c6" },
+	{ "B00", "Colorado Gambit", "e2e4 b8c6 g1f3 f7f5" },
 	{ "B00", "Owen's Defense", "e2e4 b7b6" },
+	{ "B00", "St. George Defense", "e2e4 a7a6" },
 
-	-- 1. d4 Openings & Gambits
+	-- =========================================================================
+	-- 1. d4 Closed, Semi-Closed & Gambits (A40-A99, D00-E99)
+	-- =========================================================================
 	{ "A40", "Queen's Pawn Opening", "d2d4" },
 	{ "A40", "Englund Gambit", "d2d4 e7e5" },
+	{ "A40", "Englund Gambit: Hartlaub / Felbecker", "d2d4 e7e5 d4e5 b8c6 g1f3 d8e7" },
+	{ "A40", "Englund Gambit: Soller Gambit", "d2d4 e7e5 d4e5 f7f6" },
+	{ "A40", "Englund Gambit: Charlick", "d2d4 e7e5 d4e5 d7d6" },
 	{ "D00", "Queen's Pawn: Symmetrical", "d2d4 d7d5" },
 	{ "D00", "Blackmar-Diemer Gambit", "d2d4 d7d5 e2e4" },
+	{ "D00", "Blackmar-Diemer: Ryder Gambit", "d2d4 d7d5 e2e4 d5e4 b1c3 g8f6 f2f3 e4f3 d1f3" },
+	{ "D01", "Richter-Veresov Attack", "d2d4 d7d5 b1c3 g8f6 c1g5" },
+	{ "D01", "Jobava London System", "d2d4 d7d5 b1c3 g8f6 c1f4" },
 	{ "D02", "London System", "d2d4 d7d5 g1f3 g8f6 c1f4" },
 	{ "D02", "London System (Bf4)", "d2d4 d7d5 c1f4" },
+	{ "D04", "Colle System", "d2d4 d7d5 g1f3 g8f6 e2e3" },
+	{ "D00", "Stonewall Attack", "d2d4 d7d5 e2e3 g8f6 f1d3 c7c5 c2c3 b8c6 f2f4" },
 	{ "D06", "Queen's Gambit", "d2d4 d7d5 c2c4" },
 	{ "D07", "Queen's Gambit: Chigorin Defense", "d2d4 d7d5 c2c4 b8c6" },
 	{ "D08", "Albin Countergambit", "d2d4 d7d5 c2c4 e7e5" },
+	{ "D08", "Albin Countergambit: Lasker Trap Line", "d2d4 d7d5 c2c4 e7e5 d4e5 d5d4 e2e3" },
 	{ "D10", "Slav Defense", "d2d4 d7d5 c2c4 c7c6" },
+	{ "D10", "Slav: Diemer / Winawer Countergambit", "d2d4 d7d5 c2c4 c7c6 b1c3 e7e5" },
+	{ "D15", "Slav: Geller Gambit", "d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 d5c4 e2e4" },
 	{ "D20", "Queen's Gambit Accepted", "d2d4 d7d5 c2c4 d5c4" },
 	{ "D30", "Queen's Gambit Declined", "d2d4 d7d5 c2c4 e7e6" },
+	{ "D31", "Semi-Slav: Marshall Gambit", "d2d4 d7d5 c2c4 c7c6 b1c3 e7e6 e2e4" },
+	{ "D32", "Tarrasch Defense", "d2d4 d7d5 c2c4 e7e6 b1c3 c7c5" },
+	{ "D32", "Tarrasch: Von Hennig-Schara Gambit", "d2d4 d7d5 c2c4 e7e6 b1c3 c7c5 c4d5 c5d4" },
+	{ "D38", "QGD: Ragozin Defense", "d2d4 d7d5 c2c4 e7e6 g1f3 g8f6 b1c3 f8b4" },
 	{ "D43", "Semi-Slav Defense", "d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6" },
+	{ "D44", "Semi-Slav: Anti-Moscow / Botvinnik", "d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6 c1g5 d5c4" },
+	{ "D52", "QGD: Cambridge Springs Defense", "d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 b8d7 e2e3 c7c6 g1f3 d8a5" },
 	{ "A45", "Trompowsky Attack", "d2d4 g8f6 c1g5" },
 	{ "A46", "Torre Attack", "d2d4 g8f6 g1f3 e7e6 c1g5" },
+	{ "A50", "Maddigan / Black Knights Tango", "d2d4 g8f6 c2c4 b8c6" },
 	{ "A51", "Budapest Gambit", "d2d4 g8f6 c2c4 e7e5" },
+	{ "A51", "Budapest: Fajarowicz Variation", "d2d4 g8f6 c2c4 e7e5 d4e5 f6e4" },
+	{ "A52", "Budapest: Adler / Rubinstein", "d2d4 g8f6 c2c4 e7e5 d4e5 f6g4" },
 	{ "A53", "Old Indian Defense", "d2d4 g8f6 c2c4 d7d6" },
+	{ "A56", "Benoni: Czech / Modern", "d2d4 g8f6 c2c4 c7c5" },
 	{ "A57", "Benko Gambit", "d2d4 g8f6 c2c4 c7c5 d4d5 b7b5" },
+	{ "A58", "Benko Gambit Accepted", "d2d4 g8f6 c2c4 c7c5 d4d5 b7b5 c4b5 a7a6 b5a6" },
 	{ "A60", "Benoni Defense", "d2d4 g8f6 c2c4 c7c5 d4d5" },
 	{ "A80", "Dutch Defense", "d2d4 f7f5" },
 	{ "A82", "Dutch: Staunton Gambit", "d2d4 f7f5 e2e4" },
+	{ "A83", "Dutch: Staunton Accepted", "d2d4 f7f5 e2e4 f5e4 b1c3 g8f6 c1g5" },
+	{ "A84", "Dutch: Classical / Stonewall", "d2d4 f7f5 c2c4 e7e6" },
+	{ "A87", "Dutch: Leningrad Variation", "d2d4 f7f5 c2c4 g8f6 g2g3 g7g6" },
 	{ "E00", "Catalan Opening", "d2d4 g8f6 c2c4 e7e6 g2g3" },
+	{ "E06", "Catalan: Closed Variation", "d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 f8e7 g1f3" },
 	{ "E12", "Queen's Indian Defense", "d2d4 g8f6 c2c4 e7e6 g1f3 b7b6" },
+	{ "E15", "Queen's Indian: Fianchetto", "d2d4 g8f6 c2c4 e7e6 g1f3 b7b6 g2g3" },
 	{ "E20", "Nimzo-Indian Defense", "d2d4 g8f6 c2c4 e7e6 b1c3 f8b4" },
+	{ "E24", "Nimzo-Indian: Samisch Variation", "d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 a2a3 b4c3 b2c3" },
+	{ "E32", "Nimzo-Indian: Classical (Noa)", "d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 d1c2" },
+	{ "E41", "Nimzo-Indian: Hubner / Rubinstein", "d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3" },
 	{ "E60", "King's Indian Defense", "d2d4 g8f6 c2c4 g7g6" },
+	{ "E80", "King's Indian: Samisch Variation", "d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 f2f3" },
+	{ "E90", "King's Indian: Classical", "d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3" },
 	{ "D70", "Grunfeld Defense", "d2d4 g8f6 c2c4 g7g6 b1c3 d7d5" },
+	{ "D85", "Grunfeld: Exchange Variation", "d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4" },
 
-	-- Flank & Irregular Openings
+	-- =========================================================================
+	-- Flank & Irregular Openings / Gambits (A00-A39)
+	-- =========================================================================
+	{ "A00", "Anderssen's Opening", "a2a3" },
+	{ "A00", "Ware Opening", "a2a4" },
 	{ "A00", "Polish Opening (Orangutan)", "b2b4" },
+	{ "A00", "Polish: Outflank / Sokolsky Gambit", "b2b4 e7e5 c1b2 f8b4 b2e5" },
+	{ "A00", "Saragossa Opening", "c2c3" },
+	{ "A00", "Van't Kruijs Opening", "e2e3" },
+	{ "A00", "Barnes Opening", "f2f3" },
 	{ "A00", "Grob's Attack", "g2g4" },
+	{ "A00", "Grob: Spike / Fritz Gambit", "g2g4 d7d5 f1g2 c8g4 c2c4" },
+	{ "A00", "Benko's Opening", "g2g3" },
+	{ "A00", "Sodium Attack (Durkin)", "b1a3" },
+	{ "A00", "Dunst / Van Geet Opening", "b1c3" },
 	{ "A01", "Nimzowitsch-Larsen Attack", "b2b3" },
 	{ "A02", "Bird's Opening", "f2f4" },
 	{ "A03", "Bird's Opening: From's Gambit", "f2f4 e7e5" },
+	{ "A03", "Bird's Opening: From's Gambit Accepted", "f2f4 e7e5 f4e5 d7d6 e5d6 f8d6" },
 	{ "A04", "Reti Opening", "g1f3" },
 	{ "A06", "Tennison Gambit", "g1f3 d7d5 e2e4" },
+	{ "A06", "Tennison Gambit: ICBM Trap Line", "g1f3 d7d5 e2e4 d5e4 f3g5 g8f6 d2d3" },
+	{ "A09", "Reti Gambit", "g1f3 d7d5 c2c4" },
 	{ "A10", "English Opening", "c2c4" },
+	{ "A10", "English: Anglo-Dutch", "c2c4 f7f5" },
+	{ "A13", "English: Agincourt Defense", "c2c4 e7e6" },
 	{ "A20", "English: Reversed Sicilian", "c2c4 e7e5" },
+	{ "A22", "English: Bremen / Carls-Bremen", "c2c4 e7e5 b1c3 g8f6" },
 	{ "A30", "English: Symmetrical Variation", "c2c4 c7c5" },
 }
 
@@ -2196,6 +2670,28 @@ local function ensureIndex()
 		end
 	end
 	return INDEX
+end
+
+function M.count()
+	return #RAW_LINES
+end
+
+function M.validateAll()
+	local idx = ensureIndex()
+	local invalid = {}
+	for i = 1, #RAW_LINES do
+		local row = RAW_LINES[i]
+		local p = B.initialPosition()
+		for uci in row[3]:gmatch("%S+") do
+			local m = matchUCIQuick(p, uci)
+			if not m then
+				invalid[#invalid + 1] = string.format("%s (%s): illegal %s", row[1], row[2], uci)
+				break
+			end
+			B.applyMove(p, m)
+		end
+	end
+	return #invalid == 0, invalid, idx
 end
 
 function M.lookupPosition(pos)
@@ -3854,6 +4350,7 @@ function M.mount(context)
 	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", (humanSide == Engine.BLACK))
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
 	local useBook = (context.useBook ~= nil) and context.useBook or vault.getSetting("useBook", true)
+	local gambitBook = (context.gambitBook ~= nil) and context.gambitBook or vault.getSetting("gambitBook", false)
 	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
 	local analysisMode = context.analysisMode == true
@@ -4451,6 +4948,7 @@ function M.mount(context)
 				weights = currentWeights,
 				repCounts = repCounts,
 				useBook = (useBook and not forcePlay),
+				gambitBook = gambitBook or (currentWeights.id == "aggressive"),
 			})
 			if not app.alive or myToken ~= searchToken then return end
 			botThinking = false
@@ -4959,6 +5457,16 @@ function M.mount(context)
 					useBook = not useBook
 					vault.setSetting("useBook", useBook)
 					notify(useBook and "Opening book enabled" or "Opening book disabled")
+				end,
+			},
+			{
+				category = "Book",
+				label = gambitBook and "Book Style: Switch to Mainline Theory" or "Book Style: Enable Sharp Gambits (Alien/Evans/Morra)",
+				keywords = "gambit aggressive alien martian evans king morra stafford",
+				run = function()
+					gambitBook = not gambitBook
+					vault.setSetting("gambitBook", gambitBook)
+					notify(gambitBook and "Bot Book: Sharp Gambits ON" or "Bot Book: Mainline Theory")
 				end,
 			},
 			{

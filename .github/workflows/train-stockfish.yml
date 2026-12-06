@@ -1,0 +1,107 @@
+name: Train Eval with Stockfish (Texel Distillation)
+
+on:
+  workflow_dispatch:
+    inputs:
+      positions:
+        description: "Number of Stockfish-labeled quiet positions"
+        required: false
+        default: "10000"
+      sf_depth:
+        description: "Stockfish depth per position"
+        required: false
+        default: "8"
+      epochs:
+        description: "Adam optimization epochs"
+        required: false
+        default: "200"
+      sf_elo:
+        description: "Stockfish UCI_Elo calibration level"
+        required: false
+        default: "1500"
+      games:
+        description: "Self-play and Stockfish validation games"
+        required: false
+        default: "20"
+      apply_weights:
+        description: "Patch src/core/evaluate.lua if Elo improves"
+        type: boolean
+        default: true
+      open_pr:
+        description: "Open a Pull Request when trained weights improve Elo"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  train-stockfish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cache Stockfish Position Dataset
+        uses: actions/cache@v4
+        with:
+          path: .cache/sf_dataset.jsonl
+          key: sf-dataset-d${{ inputs.sf_depth }}-${{ inputs.positions }}
+          restore-keys: |
+            sf-dataset-d${{ inputs.sf_depth }}-
+            sf-dataset-
+
+      - name: Install LuaJIT, Stockfish, and NumPy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit stockfish python3-numpy
+
+      - name: Generate Quiet Positions, Label with Stockfish, and Distill Weights
+        run: |
+          APPLY_FLAG=""
+          if [ "${{ inputs.apply_weights }}" = "true" ]; then
+            APPLY_FLAG="--apply"
+          fi
+          python3 tools/train_stockfish.py \
+            --positions "${{ inputs.positions }}" \
+            --sf-depth "${{ inputs.sf_depth }}" \
+            --epochs "${{ inputs.epochs }}" \
+            --games "${{ inputs.games }}" \
+            --sf-elo "${{ inputs.sf_elo }}" \
+            --movetime-ms 150 \
+            $APPLY_FLAG \
+            --summary-out /tmp/train_summary.md
+          cat /tmp/train_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rebuild Bundle & Run Full Test Suite
+        run: |
+          luajit test/run.lua
+          luajit tools/bundle.lua
+          luajit test/run.lua
+          luajit tools/bundle.lua --check
+
+      - name: Open Pull Request if Weights Improved
+        if: inputs.apply_weights && inputs.open_pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet src/core/evaluate.lua; then
+            echo "Trained weights did not meet Elo improvement threshold; skipping PR."
+            exit 0
+          fi
+          BRANCH="bot/stockfish-eval-${{ github.run_number }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add src/core/evaluate.lua dist/chess.lua dist/chess.manifest.json
+          git commit -m "perf(eval): apply Stockfish-distilled Texel weights (run #${{ github.run_number }})"
+          git push origin "$BRANCH"
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "Stockfish-distilled evaluation weights (run #${{ github.run_number }})" \
+            --body-file /tmp/train_summary.md

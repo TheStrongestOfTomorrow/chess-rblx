@@ -1,84 +1,147 @@
 --!optimize 2
 -- src/core/book.lua
--- Compact built-in opening book keyed by 4-field position prefix
--- (piece placement + side + castling + en-passant) for instant principled theory.
+-- Built-in opening book with two layers keyed by 3-field FEN prefix:
+--   1. Sound Mainline & Anti-Trap theory (default for Balanced / Strong / Expert)
+--   2. Sharp Gambit lines (Alien, Martian, Evans, King's, Smith-Morra, Nakhmanson,
+--      Stafford, Halloween, Englund, etc.) enabled via opts.gambitBook or Aggressive style.
 local B = require("src.core.board")
 local FEN = require("src.core.fen")
 
 local M = {}
 
-local ENTRIES = {
-	-- Startpos
-	["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"] = { "e2e4", "d2d4", "c2c4", "g1f3" },
-	-- 1. e4
-	["rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3"] = { "e7e5", "c7c5", "e7e6", "c7c6" },
-	-- 1. e4 e5
-	["rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6"] = { "g1f3", "f1c4", "b1c3" },
-	-- 1. e4 e5 2. Nf3
-	["rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"] = { "b8c6", "g8f6" },
-	-- 1. e4 e5 2. Nf3 Nc6
-	["r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "f1b5", "f1c4", "d2d4" },
-	-- Ruy Lopez 3. Bb5
-	["r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "a7a6", "g8f6" },
-	-- 3. Bb5 a6
-	["r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "b5a4", "b5c6" },
-	-- 3... a6 4. Ba4 Nf6 5. O-O
-	["r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "g8f6" },
-	["r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "e1g1" },
-	["r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 b kq -"] = { "f8e7", "b7b5" },
-	-- Italian 3. Bc4
-	["r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -"] = { "f8c5", "g8f6" },
-	-- Italian: Giuoco Piano 3... Bc5
-	["r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "c2c3", "d2d3", "b2b4" },
-	-- Italian: Two Knights 3... Nf6
-	["r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -"] = { "d2d3", "b1c3", "d2d4" },
-	-- Scotch 3. d4
-	["r1bqkbnr/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq d3"] = { "e5d4" },
-	["r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq -"] = { "f3d4", "f1c4" },
-	-- Petrov 2... Nf6
-	["rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "f3e5", "d2d4" },
-	["rnbqkb1r/pppp1ppp/5n2/4N3/4P3/8/PPPP1PPP/RNBQKB1R b KQkq -"] = { "d7d6" },
-	-- Sicilian 1. e4 c5
-	["rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6"] = { "g1f3", "b1c3", "c2c3" },
-	["rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"] = { "d7d6", "b8c6", "e7e6" },
-	["rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"] = { "d2d4", "f1b5" },
-	["rnbqkbnr/pp2pppp/3p4/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq -"] = { "f3d4" },
-	["rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq -"] = { "g8f6" },
-	["rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq -"] = { "b1c3" },
-	["rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq -"] = { "a7a6", "g7g6", "e7e6" },
-	-- French 1. e4 e6
-	["rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"] = { "d2d4" },
-	["rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3"] = { "d7d5" },
-	["rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq d6"] = { "b1c3", "b1d2", "e4e5" },
-	-- Caro-Kann 1. e4 c6
-	["rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"] = { "d2d4" },
-	["rnbqkbnr/pp1ppppp/2p5/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3"] = { "d7d5" },
-	["rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq d6"] = { "b1c3", "e4e5", "e4d5" },
-	-- 1. d4
-	["rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3"] = { "d7d5", "g8f6", "e7e6" },
-	["rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6"] = { "c2c4", "g1f3", "c1f4" },
-	["rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3"] = { "e7e6", "c7c6", "d5c4" },
-	["rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq -"] = { "c2c4", "g1f3", "c1f4" },
-	["rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3"] = { "e7e6", "g7g6", "c7c5" },
-	["rnbqkb1r/pppp1ppp/4pn2/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -"] = { "b1c3", "g1f3", "g2g3" },
-	["rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq -"] = { "b1c3", "g1f3" },
+local MAINLINE_SEQUENCES = {
+	-- Start & classical 1. e4 / 1. d4 / 1. c4 / 1. Nf3 mainlines
+	"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7",
+	"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5c6 d7c6",
+	"e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d3",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3",
+	"e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6",
+	"e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3", -- anti-Petrov / sound line
+	"e2e4 e7e5 g1f3 g8f6 d2d4 e5d4 e4e5",
+	-- Sicilian mainlines & anti-Morra
+	"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6",
+	"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6",
+	"e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 e7e6",
+	"e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6",
+	"e2e4 c7c5 c2c3 d7d5",
+	-- French & Caro-Kann sound + Stockfish refutation vs Alien Gambit!
+	"e2e4 e7e6 d2d4 d7d5 b1c3 g8f6",
+	"e2e4 e7e6 d2d4 d7d5 b1d2 c7c5",
+	"e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3",
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g3 f5g6",
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7 e8f7 g1f3 c6c5", -- Stockfish refutation of Alien Gambit!
+	"e2e4 c7c6 d2d4 d7d5 e4e5 c8f5",
+	"e2e4 d7d5 e4d5 d8d5 b1c3 d5a5",
+	-- 1. d4 mainlines + refutation vs Englund Gambit
+	"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6",
+	"d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 e7e6",
+	"d2d4 d7d5 c2c4 d5c4 g1f3 g8f6",
+	"d2d4 d7d5 g1f3 g8f6 c1f4",
+	"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4",
+	"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7",
+	"d2d4 g8f6 c2c4 g7g6 b1c3 d7d5",
+	"d2d4 e7e5 d4e5 b8c6 g1f3 d8e7 c1f4 e7b4 f4d2 b4b2 b1c3", -- Stockfish anti-Englund!
 	-- 1. c4 & 1. Nf3
-	["rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq c3"] = { "e7e5", "g8f6", "c7c5", "e7e6" },
-	["rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq -"] = { "d7d5", "g8f6", "c7c5" },
+	"c2c4 e7e5 b1c3 g8f6 g2g3",
+	"c2c4 c7c5 b1c3 b8c6",
+	"g1f3 d7d5 d2d4 g8f6",
 }
-M.ENTRIES = ENTRIES
+
+local GAMBIT_SEQUENCES = {
+	-- Caro-Kann Alien & Martian Gambits
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7",
+	"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5 e4g5 f5g6 g1f3 h7h6 g5e6",
+	-- Evans, Nakhmanson, Fried Liver, Rousseau, Traxler
+	"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d4 e5d4 e1g1 f6e4 b1c3",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 f8c5",
+	"e2e4 e7e5 g1f3 b8c6 f1c4 f7f5",
+	-- King's Gambit, Danish, Halloween, Stafford, Vienna Gambit
+	"e2e4 e7e5 f2f4 e5f4 g1f3",
+	"e2e4 e7e5 d2d4 e5d4 c2c3 d4c3 f1c4",
+	"e2e4 e7e5 g1f3 b8c6 b1c3 g8f6 f3e5",
+	"e2e4 e7e5 g1f3 g8f6 f3e5 b8c6",
+	"e2e4 e7e5 b1c3 g8f6 f2f4 d7d5",
+	-- Sicilian Smith-Morra & Wing Gambit
+	"e2e4 c7c5 d2d4 c5d4 c2c3 d4c3 b1c3",
+	"e2e4 c7c5 b2b4",
+	-- Queen's Pawn Gambits: Blackmar-Diemer, Englund, Albin, Budapest, Benko, Marshall
+	"d2d4 d7d5 e2e4 d5e4 b1c3 g8f6 f2f3",
+	"d2d4 e7e5 d4e5 b8c6 g1f3 d8e7",
+	"d2d4 d7d5 c2c4 e7e5",
+	"d2d4 g8f6 c2c4 e7e5",
+	"d2d4 g8f6 c2c4 c7c5 d4d5 b7b5",
+	"d2d4 d7d5 c2c4 c7c6 b1c3 e7e6 e2e4",
+}
 
 local function fenKey(pos)
 	local full = B.toFEN(pos)
-	local b, s, c, e = full:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+	local b, s, c = full:match("^(%S+)%s+(%S+)%s+(%S+)")
 	if not b then return full end
-	return b .. " " .. s .. " " .. c .. " " .. e
+	return b .. " " .. s .. " " .. c
 end
 M.fenKey = fenKey
 
+local MAIN_BOOK = nil
+local GAMBIT_BOOK = nil
+
+local function compileBook(sequences)
+	local map = {}
+	local bad = {}
+	for i = 1, #sequences do
+		local p = B.initialPosition()
+		for uci in sequences[i]:gmatch("%S+") do
+			local m = FEN.matchUCI(p, uci)
+			if not m then
+				bad[#bad + 1] = string.format("seq #%d illegal %s", i, uci)
+				break
+			end
+			local k = fenKey(p)
+			local list = map[k]
+			if not list then
+				list = {}
+				map[k] = list
+			end
+			local dup = false
+			for j = 1, #list do
+				if list[j] == uci then dup = true break end
+			end
+			if not dup then
+				list[#list + 1] = uci
+			end
+			B.applyMove(p, m)
+		end
+	end
+	return map, bad
+end
+
+local BOOK_ERRORS = {}
+
+local function ensureBooks()
+	if not MAIN_BOOK then
+		local b1, e1 = compileBook(MAINLINE_SEQUENCES)
+		local b2, e2 = compileBook(GAMBIT_SEQUENCES)
+		MAIN_BOOK = b1
+		GAMBIT_BOOK = b2
+		BOOK_ERRORS = {}
+		for _, e in ipairs(e1) do BOOK_ERRORS[#BOOK_ERRORS + 1] = e end
+		for _, e in ipairs(e2) do BOOK_ERRORS[#BOOK_ERRORS + 1] = e end
+	end
+	return MAIN_BOOK, GAMBIT_BOOK
+end
+
 function M.pick(pos, opts)
 	opts = opts or {}
-	local list = ENTRIES[fenKey(pos)]
+	local mainBook, gambitBook = ensureBooks()
+	local k = fenKey(pos)
+	local list = nil
+	if opts.gambitBook then
+		list = gambitBook[k] or mainBook[k]
+	else
+		list = mainBook[k]
+	end
 	if not list or #list == 0 then return nil end
 
 	local legalCandidates = {}
@@ -93,8 +156,17 @@ function M.pick(pos, opts)
 	if opts.deterministic then
 		return legalCandidates[1]
 	end
-	local idx = math.random(1, #legalCandidates)
-	return legalCandidates[idx]
+	return legalCandidates[math.random(1, #legalCandidates)]
 end
 
+function M.validateAll()
+	local mainBook, gambitBook = ensureBooks()
+	local countMain, countGambit = 0, 0
+	for _ in pairs(mainBook) do countMain = countMain + 1 end
+	for _ in pairs(gambitBook) do countGambit = countGambit + 1 end
+	return #BOOK_ERRORS == 0, BOOK_ERRORS, countMain, countGambit
+end
+
+M.MAINLINE_SEQUENCES = MAINLINE_SEQUENCES
+M.GAMBIT_SEQUENCES = GAMBIT_SEQUENCES
 return M

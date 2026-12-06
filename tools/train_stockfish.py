@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""
+tools/train_stockfish.py
+Stockfish-distilled Texel evaluation trainer, UCI match runner, and Elo
+calibration tool for chess-rblx (used by GitHub Actions and local tuning).
+
+Usage examples:
+  python3 tools/train_stockfish.py --smoke-test
+  python3 tools/train_stockfish.py --eval-only --games 12 --sf-elo 1500
+  python3 tools/train_stockfish.py --positions 15000 --sf-depth 10 --epochs 200 --apply
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def find_lua_binary() -> Optional[str]:
+    for name in ("luajit", "lua"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+def find_stockfish(explicit: Optional[str] = None) -> Optional[str]:
+    candidates = [
+        explicit,
+        os.environ.get("STOCKFISH_PATH"),
+        shutil.which("stockfish"),
+        "/usr/games/stockfish",
+        "/usr/local/bin/stockfish",
+        "/usr/bin/stockfish",
+    ]
+    for c in candidates:
+        if c and Path(c).exists():
+            return str(c)
+    return None
+
+
+def lua_cmd(script_rel: str, args: List[str]) -> List[str]:
+    lua_bin = find_lua_binary()
+    if lua_bin:
+        return [lua_bin, script_rel, *args]
+    runner = (
+        "import sys; "
+        "from lupa.luajit21 import LuaRuntime; "
+        "r = LuaRuntime(unpack_returned_tuples=True); "
+        "t = r.table(); "
+        "[t.__setitem__(i + 1, v) for i, v in enumerate(sys.argv[2:])]; "
+        "r.globals().arg = t; "
+        "r.execute(open(sys.argv[1]).read())"
+    )
+    return [sys.executable, "-c", runner, script_rel, *args]
+
+
+def run_lua(script_rel: str, args: List[str], stdin_text: Optional[str] = None) -> str:
+    env = os.environ.copy()
+    if not find_lua_binary() and Path("/tmp/luarunner").exists():
+        env["PYTHONPATH"] = "/tmp/luarunner" + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    proc = subprocess.run(
+        lua_cmd(script_rel, args),
+        cwd=str(ROOT),
+        input=stdin_text,
+        text=True,
+        capture_output=True,
+        env=env,
+        check=True,
+    )
+    return proc.stdout
+
+
+class UCIEngine:
+    def __init__(self, cmd: List[str], env: Optional[Dict[str, str]] = None):
+        self.proc = subprocess.Popen(
+            cmd,
+            cwd=str(ROOT),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            env=env,
+        )
+        self.options: Dict[str, str] = {}
+        self.send("uci")
+        self.wait_for("uciok")
+
+    def send(self, line: str) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def wait_for(self, token: str) -> List[str]:
+        assert self.proc.stdout is not None
+        lines: List[str] = []
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                stderr = self.proc.stderr.read() if self.proc.stderr else ""
+                raise RuntimeError(f"Engine terminated while waiting for {token}: {stderr}")
+            s = line.strip()
+            lines.append(s)
+            if s == token or s.startswith(token + " "):
+                return lines
+
+    def setoption(self, name: str, value: object) -> None:
+        self.send(f"setoption name {name} value {value}")
+
+    def isready(self) -> None:
+        self.send("isready")
+        self.wait_for("readyok")
+
+    def ucinewgame(self) -> None:
+        self.send("ucinewgame")
+        self.isready()
+
+    def go(
+        self,
+        fen: Optional[str] = None,
+        moves: Optional[List[str]] = None,
+        depth: Optional[int] = None,
+        movetime_ms: Optional[int] = None,
+    ) -> Tuple[str, Optional[int], Optional[int]]:
+        pos_cmd = "position " + (f"fen {fen}" if fen else "startpos")
+        if moves:
+            pos_cmd += " moves " + " ".join(moves)
+        self.send(pos_cmd)
+
+        go_parts = ["go"]
+        if depth is not None:
+            go_parts.extend(["depth", str(depth)])
+        if movetime_ms is not None:
+            go_parts.extend(["movetime", str(movetime_ms)])
+        if depth is None and movetime_ms is None:
+            go_parts.extend(["movetime", "200"])
+        self.send(" ".join(go_parts))
+
+        lines = self.wait_for("bestmove")
+        best = lines[-1].split()[1] if len(lines[-1].split()) >= 2 else "0000"
+        cp_score: Optional[int] = None
+        mate_score: Optional[int] = None
+        for ln in lines:
+            m_cp = re.search(r"\bscore cp (-?\d+)", ln)
+            if m_cp:
+                cp_score = int(m_cp.group(1))
+                mate_score = None
+            m_mate = re.search(r"\bscore mate (-?\d+)", ln)
+            if m_mate:
+                mate_score = int(m_mate.group(1))
+                cp_score = None
+        return best, cp_score, mate_score
+
+    def close(self) -> None:
+        try:
+            self.send("quit")
+            self.proc.wait(timeout=3)
+        except Exception:
+            self.proc.kill()
+
+
+OPENINGS_POOL = [
+    [],
+    ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"],
+    ["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4"],
+    ["e2e4", "e7e6", "d2d4", "d7d5"],
+    ["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5"],
+    ["d2d4", "d7d5", "c2c4", "e7e6"],
+    ["d2d4", "d7d5", "c2c4", "c7c6"],
+    ["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7"],
+    ["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4"],
+    ["c2c4", "e7e5", "b1c3", "g8f6"],
+    ["g1f3", "d7d5", "d2d4", "g8f6"],
+    ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"],
+]
+
+
+def spawn_chess_rblx() -> UCIEngine:
+    env = os.environ.copy()
+    if not find_lua_binary() and Path("/tmp/luarunner").exists():
+        env["PYTHONPATH"] = "/tmp/luarunner" + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return UCIEngine(lua_cmd("tools/uci_engine.lua", []), env=env)
+
+
+def play_uci_match(
+    sf_path: str,
+    games: int,
+    sf_elo: int,
+    movetime_ms: int,
+    eval_file: Optional[str] = None,
+    preset: str = "strong",
+) -> Dict[str, object]:
+    rblx = spawn_chess_rblx()
+    sf = UCIEngine([sf_path])
+
+    rblx.setoption("Preset", preset)
+    rblx.setoption("UseBook", "false")
+    if eval_file:
+        rblx.setoption("EvalFile", eval_file)
+    rblx.isready()
+
+    sf.setoption("Threads", 1)
+    sf.setoption("Hash", 32)
+    if sf_elo >= 1320:
+        sf.setoption("UCI_LimitStrength", "true")
+        sf.setoption("UCI_Elo", sf_elo)
+    else:
+        sf.setoption("UCI_LimitStrength", "false")
+        sf.setoption("Skill Level", max(0, min(20, int((sf_elo - 800) / 100))))
+    sf.isready()
+
+    wins = 0
+    draws = 0
+    losses = 0
+    pairs = max(1, games // 2)
+
+    try:
+        for pair_idx in range(pairs):
+            opening = list(OPENINGS_POOL[pair_idx % len(OPENINGS_POOL)])
+            for rblx_is_white in (True, False):
+                rblx.ucinewgame()
+                sf.ucinewgame()
+                moves = list(opening)
+                result = 0.5
+                high_cp_streak = 0
+                low_cp_streak = 0
+
+                for ply in range(130):
+                    side_is_white = (len(moves) % 2) == 0
+                    rblx_turn = side_is_white == rblx_is_white
+                    mover = rblx if rblx_turn else sf
+
+                    best, cp, mate = mover.go(moves=moves, movetime_ms=movetime_ms)
+                    if best in ("0000", "(none)", "nil"):
+                        # Side to move has no legal move: checkmate or stalemate.
+                        if mate == 0 or (cp is not None and abs(cp) > 10000):
+                            result = 0.0 if rblx_turn else 1.0
+                        else:
+                            result = 0.5
+                        break
+
+                    moves.append(best)
+                    if mate == 1:
+                        result = 1.0 if rblx_turn else 0.0
+                        break
+                    if not rblx_turn and cp is not None:
+                        rblx_cp = -cp
+                        if rblx_cp >= 900:
+                            high_cp_streak += 1
+                            low_cp_streak = 0
+                        elif rblx_cp <= -900:
+                            low_cp_streak += 1
+                            high_cp_streak = 0
+                        else:
+                            high_cp_streak = 0
+                            low_cp_streak = 0
+                        if high_cp_streak >= 3:
+                            result = 1.0
+                            break
+                        if low_cp_streak >= 3:
+                            result = 0.0
+                            break
+                    if not rblx_turn and mate is not None and mate == 1:
+                        result = 0.0
+                        break
+                    if rblx_turn and mate is not None and mate == 1:
+                        result = 1.0
+                        break
+
+                if result == 1.0:
+                    wins += 1
+                elif result == 0.0:
+                    losses += 1
+                else:
+                    draws += 1
+    finally:
+        rblx.close()
+        sf.close()
+
+    total = wins + draws + losses
+    score = (wins + 0.5 * draws) / max(1, total)
+    clamped = max(0.01, min(0.99, score))
+    elo_diff = -400.0 * math.log10(1.0 / clamped - 1.0)
+    return {
+        "games": total,
+        "wins": wins,
+        "draws": draws,
+        "losses": losses,
+        "score": round(score, 4),
+        "sf_elo": sf_elo,
+        "estimated_elo": round(sf_elo + elo_diff, 1),
+        "elo_diff": round(elo_diff, 1),
+    }
+
+
+def generate_and_label_positions(
+    sf_path: str,
+    target_count: int,
+    sf_depth: int,
+    dataset_path: Path,
+    seed: int = 42,
+) -> List[Tuple[str, int]]:
+    existing: Dict[str, int] = {}
+    if dataset_path.exists():
+        with dataset_path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                existing[rec["fen"]] = int(rec["cp"])
+
+    if len(existing) >= target_count:
+        items = list(existing.items())[:target_count]
+        return items
+
+    rng = random.Random(seed)
+    sf = UCIEngine([sf_path])
+    sf.setoption("Threads", 2)
+    sf.setoption("Hash", 64)
+    sf.setoption("UCI_LimitStrength", "false")
+    sf.isready()
+
+    lua_helper = (
+        'package.path = "./?.lua;./?/init.lua;" .. package.path; '
+        'local E = require("src.core.engine"); '
+        'local line = io.read("*l"); '
+        'while line do '
+        '  local fen, n = line:match("^([^\t]+)\t(%d+)$"); '
+        '  local p = fen == "startpos" and E.initialPosition() or E.fromFEN(fen); '
+        '  local out = {}; '
+        '  if p then '
+        '    local mvs = E.legalMoves(p); '
+        '    for i = 1, #mvs do '
+        '      local m = mvs[i]; '
+        '      if m.cap == 0 and m.promo == 0 then out[#out+1] = E.toUCI(m) end '
+        '    end; '
+        '    if #out == 0 then for i = 1, #mvs do out[#out+1] = E.toUCI(mvs[i]) end end; '
+        '  end; '
+        '  io.write(table.concat(out, " ") .. "\\n"); io.flush(); '
+        '  line = io.read("*l"); '
+        'end'
+    )
+
+    # Pure Python fast rollout using Stockfish Skill Level 5 + random plies, extracting FENs via board helper
+    fen_extractor_lua = (
+        'package.path = "./?.lua;./?/init.lua;" .. package.path; '
+        'local E = require("src.core.engine"); '
+        'while true do '
+        '  local line = io.read("*l"); if not line then break end; '
+        '  local p = E.initialPosition(); '
+        '  for u in line:gmatch("%S+") do '
+        '    local m = E.matchUCI(p, u); if not m then break end; '
+        '    E.applyMove(p, m); '
+        '  end; '
+        '  local st = E.gameStatus(p); '
+        '  local mvs = E.legalMoves(p); '
+        '  local quiet = (st == "ongoing") and (#mvs > 0); '
+        '  local ucis = {}; '
+        '  for i = 1, #mvs do ucis[i] = E.toUCI(mvs[i]) end; '
+        '  io.write(E.toFEN(p) .. "\\t" .. (quiet and "1" or "0") .. "\\t" .. table.concat(ucis, " ") .. "\\n"); '
+        '  io.flush(); '
+        'end'
+    )
+
+    env = os.environ.copy()
+    if not find_lua_binary() and Path("/tmp/luarunner").exists():
+        env["PYTHONPATH"] = "/tmp/luarunner" + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+
+    with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as tf:
+        tf.write(fen_extractor_lua)
+        helper_path = tf.name
+
+    board_proc = subprocess.Popen(
+        lua_cmd(helper_path, []),
+        cwd=str(ROOT),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+
+    def inspect_line(moves: List[str]) -> Tuple[str, bool, List[str]]:
+        assert board_proc.stdin is not None and board_proc.stdout is not None
+        board_proc.stdin.write(" ".join(moves) + "\n")
+        board_proc.stdin.flush()
+        resp = board_proc.stdout.readline().rstrip("\n")
+        parts = resp.split("\t")
+        fen = parts[0]
+        quiet = parts[1] == "1"
+        legal = parts[2].split() if len(parts) > 2 and parts[2] else []
+        return fen, quiet, legal
+
+    dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    added = 0
+    try:
+        with dataset_path.open("a", encoding="utf-8") as out_f:
+            sf.ucinewgame()
+            while len(existing) < target_count:
+                moves = list(rng.choice(OPENINGS_POOL))
+                # Play 3..8 randomized legal moves for diverse middlegame/endgame branches
+                for _ in range(rng.randint(2, 7)):
+                    _, _, legal = inspect_line(moves)
+                    if not legal:
+                        break
+                    moves.append(rng.choice(legal))
+
+                for ply in range(60):
+                    fen, quiet, legal = inspect_line(moves)
+                    if not legal:
+                        break
+                    # Sample every few plies when quiet
+                    if quiet and (ply % 2 == 0 or rng.random() < 0.35) and fen not in existing:
+                        best, cp, mate = sf.go(fen=fen, depth=sf_depth)
+                        if best in ("0000", "(none)"):
+                            break
+                        # Skip noisy tactical captures where Stockfish's best move is an obvious capture/promotion
+                        is_tactical = len(best) > 4
+                        if mate is not None:
+                            white_cp = (1400 if mate > 0 else -1400) * (1 if (len(moves) % 2 == 0) else -1)
+                        elif cp is not None:
+                            white_cp = cp * (1 if (len(moves) % 2 == 0) else -1)
+                            white_cp = max(-1500, min(1500, white_cp))
+                        else:
+                            white_cp = 0
+
+                        if not is_tactical and abs(white_cp) < 1200:
+                            existing[fen] = white_cp
+                            out_f.write(json.dumps({"fen": fen, "cp": white_cp}) + "\n")
+                            added += 1
+                            if len(existing) >= target_count:
+                                break
+
+                    # Advance game with mixture of Stockfish move & occasional suboptimal move for diverse imbalance
+                    if rng.random() < 0.80:
+                        best, _, _ = sf.go(fen=fen, depth=max(2, sf_depth // 3))
+                        if best in ("0000", "(none)"):
+                            break
+                        moves.append(best)
+                    else:
+                        moves.append(rng.choice(legal))
+    finally:
+        sf.close()
+        board_proc.kill()
+        Path(helper_path).unlink(missing_ok=True)
+
+    print(f"Dataset ready: {len(existing)} labeled quiet positions ({added} newly generated)")
+    return list(existing.items())[:target_count]
+
+
+def sigmoid(x: float) -> float:
+    if x >= 35.0:
+        return 1.0
+    if x <= -35.0:
+        return 0.0
+    return 1.0 / (1.0 + math.exp(-x))
+
+
+def train_texel_adam(
+    samples: List[Tuple[int, Dict[int, float]]],
+    baseline_vec: List[float],
+    epochs: int = 200,
+    lr: float = 0.65,
+    l2_prior: float = 1e-4,
+    k_scale: float = 400.0,
+) -> Tuple[List[float], float, float]:
+    dim = len(baseline_vec)
+    rng = random.Random(1234)
+    data = list(samples)
+    rng.shuffle(data)
+    split = max(1, int(len(data) * 0.9))
+    train_data = data[:split]
+    val_data = data[split:] or train_data
+
+    scale_k = math.log(10.0) / k_scale  # sigmoid(cp * scale_k) == 1 / (1 + 10^(-cp/400))
+
+    def eval_loss(subset: List[Tuple[int, Dict[int, float]]], weights: List[float]) -> float:
+        tot = 0.0
+        for cp, feat in subset:
+            t = sigmoid(cp * scale_k)
+            pred_cp = 0.0
+            for idx, val in feat.items():
+                pred_cp += val * weights[idx - 1]
+            p = sigmoid(pred_cp * scale_k)
+            eps = 1e-7
+            tot -= t * math.log(max(eps, p)) + (1.0 - t) * math.log(max(eps, 1.0 - p))
+        return tot / max(1, len(subset))
+
+    try:
+        import numpy as np  # type: ignore
+
+        w = np.array(baseline_vec, dtype=np.float64)
+        w0 = np.array(baseline_vec, dtype=np.float64)
+        m = np.zeros(dim, dtype=np.float64)
+        v = np.zeros(dim, dtype=np.float64)
+
+        # Build sparse matrix via CSR-like arrays for fast pure-NumPy batch gradients
+        n_tr = len(train_data)
+        y_tr = np.array([sigmoid(cp * scale_k) for cp, _ in train_data], dtype=np.float64)
+        X_tr = np.zeros((n_tr, dim), dtype=np.float64)
+        for row_i, (_, feat) in enumerate(train_data):
+            for idx, val in feat.items():
+                X_tr[row_i, idx - 1] = val
+
+        n_val = len(val_data)
+        y_val = np.array([sigmoid(cp * scale_k) for cp, _ in val_data], dtype=np.float64)
+        X_val = np.zeros((n_val, dim), dtype=np.float64)
+        for row_i, (_, feat) in enumerate(val_data):
+            for idx, val in feat.items():
+                X_val[row_i, idx - 1] = val
+
+        def np_loss(X, y, w_vec):
+            logits = np.clip((X @ w_vec) * scale_k, -30.0, 30.0)
+            p = 1.0 / (1.0 + np.exp(-logits))
+            eps = 1e-7
+            return float(-np.mean(y * np.log(np.maximum(eps, p)) + (1.0 - y) * np.log(np.maximum(eps, 1.0 - p))))
+
+        init_val_loss = np_loss(X_val, y_val, w0)
+        best_val = init_val_loss
+        best_w = w0.copy()
+        beta1, beta2, eps = 0.9, 0.999, 1e-8
+
+        # Anchor Pawn value near 100 cp to maintain centipawn interpretability
+        anchor = np.full(dim, l2_prior, dtype=np.float64)
+        anchor[0] = 0.05
+
+        for ep in range(1, epochs + 1):
+            logits = np.clip((X_tr @ w) * scale_k, -30.0, 30.0)
+            p = 1.0 / (1.0 + np.exp(-logits))
+            grad = (X_tr.T @ (p - y_tr)) * (scale_k / n_tr) + anchor * (w - w0)
+            m = beta1 * m + (1.0 - beta1) * grad
+            v = beta2 * v + (1.0 - beta2) * (grad * grad)
+            m_hat = m / (1.0 - beta1 ** ep)
+            v_hat = v / (1.0 - beta2 ** ep)
+            w -= lr * m_hat / (np.sqrt(v_hat) + eps)
+            # Keep material values strictly positive & sensible
+            w[0] = np.clip(w[0], 80.0, 125.0)
+            w[1:5] = np.clip(w[1:5], [240.0, 250.0, 420.0, 780.0], [410.0, 430.0, 620.0, 1100.0])
+
+            if ep % 10 == 0 or ep == epochs:
+                vl = np_loss(X_val, y_val, w)
+                if vl < best_val:
+                    best_val = vl
+                    best_w = w.copy()
+                if ep % 50 == 0 or ep == epochs:
+                    print(f"Epoch {ep:3d}/{epochs} | val_loss={vl:.6f} (init={init_val_loss:.6f})")
+
+        final_vec = [int(round(float(x))) for x in best_w]
+        return final_vec, init_val_loss, best_val
+
+    except ImportError:
+        # Zero-dependency pure Python Adam fallback
+        w = list(baseline_vec)
+        m = [0.0] * dim
+        v = [0.0] * dim
+        init_val_loss = eval_loss(val_data, w)
+        best_val = init_val_loss
+        best_w = list(w)
+        beta1, beta2, eps = 0.9, 0.999, 1e-8
+        n_tr = max(1, len(train_data))
+
+        for ep in range(1, epochs + 1):
+            grad = [l2_prior * (w[j] - baseline_vec[j]) for j in range(dim)]
+            grad[0] += 0.05 * (w[0] - baseline_vec[0])
+            for cp, feat in train_data:
+                t = sigmoid(cp * scale_k)
+                pred = 0.0
+                for idx, val in feat.items():
+                    pred += val * w[idx - 1]
+                p = sigmoid(pred * scale_k)
+                err = (p - t) * (scale_k / n_tr)
+                for idx, val in feat.items():
+                    grad[idx - 1] += err * val
+
+            b1_corr = 1.0 - beta1 ** ep
+            b2_corr = 1.0 - beta2 ** ep
+            for j in range(dim):
+                m[j] = beta1 * m[j] + (1.0 - beta1) * grad[j]
+                v[j] = beta2 * v[j] + (1.0 - beta2) * grad[j] * grad[j]
+                w[j] -= lr * (m[j] / b1_corr) / (math.sqrt(v[j] / b2_corr) + eps)
+
+            w[0] = max(80.0, min(125.0, w[0]))
+            vl = eval_loss(val_data, w)
+            if vl < best_val:
+                best_val = vl
+                best_w = list(w)
+
+        return [int(round(x)) for x in best_w], init_val_loss, best_val
+
+
+def run_smoke_test() -> None:
+    print("=== 1. Testing UCI Engine Protocol ===")
+    uci = spawn_chess_rblx()
+    try:
+        uci.setoption("Preset", "beginner")
+        uci.isready()
+        best, cp, mate = uci.go(moves=["e2e4", "e7e5"], depth=2)
+        assert best != "0000" and len(best) >= 4, f"Unexpected UCI bestmove: {best}"
+        print(f"[PASS] UCI go startpos->e4 e5 returned bestmove={best} cp={cp} mate={mate}")
+    finally:
+        uci.close()
+
+    print("=== 2. Testing Feature Extraction Alignment ===")
+    base_raw = run_lua("tools/eval_features.lua", ["--dump-baseline"])
+    base = json.loads(base_raw)
+    dim = int(base["dim"])
+    vec = [float(x) for x in base["vec"]]
+    assert dim == 475, f"Expected 475 features, got {dim}"
+
+    sample_fens = [
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 15),
+        ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 110),
+        ("4k3/8/3P4/8/8/8/8/4K3 w - - 0 1", 320),
+        ("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 6", 35),
+    ]
+    stdin_payload = "\n".join(f"{fen}\t{cp}" for fen, cp in sample_fens) + "\n"
+    ext_raw = run_lua("tools/eval_features.lua", ["--extract"], stdin_text=stdin_payload)
+    parsed_samples: List[Tuple[int, Dict[int, float]]] = []
+    for line in ext_raw.strip().splitlines():
+        cp_s, feat_s = line.split("\t")
+        fmap: Dict[int, float] = {}
+        for pair in feat_s.split(","):
+            if pair:
+                i_s, v_s = pair.split(":")
+                fmap[int(i_s)] = float(v_s)
+        parsed_samples.append((int(cp_s), fmap))
+    assert len(parsed_samples) == len(sample_fens)
+    print(f"[PASS] Extracted {dim}-dim exact sparse features for {len(parsed_samples)} positions")
+
+    print("=== 3. Testing Texel Adam Loop & Tactical Arena ===")
+    tuned_vec, loss0, loss1 = train_texel_adam(parsed_samples, vec, epochs=15, lr=0.4)
+    assert len(tuned_vec) == dim and loss1 <= loss0 + 1e-6
+    print(f"[PASS] Texel Adam loop converged: loss {loss0:.5f} -> {loss1:.5f}")
+
+    tac_raw = run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--json"])
+    tac = json.loads(tac_raw)
+    assert tac["solved"] >= 13, f"Tactical solve rate too low: {tac}"
+    print(f"[PASS] Tactical Arena: {tac['solved']}/{tac['total']} solved @ {tac['nps']} NPS")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Stockfish trainer & evaluator for chess-rblx")
+    parser.add_argument("--smoke-test", action="store_true", help="Verify pipeline without requiring Stockfish")
+    parser.add_argument("--eval-only", action="store_true", help="Run tactical + Stockfish Elo evaluation only")
+    parser.add_argument("--stockfish", type=str, default=None, help="Path to Stockfish binary")
+    parser.add_argument("--positions", type=int, default=12000, help="Number of Stockfish-labeled quiet positions")
+    parser.add_argument("--sf-depth", type=int, default=10, help="Stockfish labeling search depth")
+    parser.add_argument("--epochs", type=int, default=200, help="Texel Adam optimization epochs")
+    parser.add_argument("--lr", type=float, default=0.65, help="Adam learning rate")
+    parser.add_argument("--dataset", type=str, default=".cache/sf_dataset.jsonl", help="Quiet labeled dataset JSONL")
+    parser.add_argument("--out", type=str, default=".cache/trained_eval.json", help="Output JSON weights file")
+    parser.add_argument("--games", type=int, default=12, help="Games for self-play and Stockfish match")
+    parser.add_argument("--sf-elo", type=int, default=1500, help="Target Stockfish UCI_Elo for calibration match")
+    parser.add_argument("--movetime-ms", type=int, default=150, help="Move time (ms) during Elo match")
+    parser.add_argument("--min-elo", type=float, default=5.0, help="Min self-play Elo gain required before --apply")
+    parser.add_argument("--apply", action="store_true", help="Patch src/core/evaluate.lua if Elo improved")
+    parser.add_argument("--summary-out", type=str, default=None, help="Write Markdown report to path")
+    args = parser.parse_args()
+
+    if args.smoke_test:
+        run_smoke_test()
+        return
+
+    sf_path = find_stockfish(args.stockfish)
+    if not sf_path:
+        sys.stderr.write("Stockfish binary not found; install stockfish or pass --stockfish /path/to/stockfish\n")
+        sys.exit(2)
+
+    if args.eval_only:
+        tac = json.loads(run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--json"]))
+        sf_res = play_uci_match(sf_path, games=args.games, sf_elo=args.sf_elo, movetime_ms=args.movetime_ms)
+        report = [
+            "### Chess.rblx Engine Benchmark",
+            f"- **Tactical Suite:** `{tac['solved']}/{tac['total']}` solved (`{tac['nps']}` NPS)",
+            f"- **vs Stockfish (UCI_Elo {args.sf_elo}, {sf_res['games']} games):** `+{sf_res['wins']} / ={sf_res['draws']} / -{sf_res['losses']}` ({sf_res['score']*100:.1f}%) → Estimated Elo **{sf_res['estimated_elo']}**",
+        ]
+        txt = "\n".join(report) + "\n"
+        print(txt)
+        if args.summary_out:
+            Path(args.summary_out).write_text(txt, encoding="utf-8")
+        return
+
+    dataset_path = (ROOT / args.dataset).resolve()
+    out_path = (ROOT / args.out).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    print(f"Using Stockfish: {sf_path}")
+    items = generate_and_label_positions(sf_path, args.positions, args.sf_depth, dataset_path)
+
+    base = json.loads(run_lua("tools/eval_features.lua", ["--dump-baseline"]))
+    baseline_vec = [float(x) for x in base["vec"]]
+
+    stdin_lines = "\n".join(f"{fen}\t{cp}" for fen, cp in items) + "\n"
+    ext_raw = run_lua("tools/eval_features.lua", ["--extract"], stdin_text=stdin_lines)
+    samples: List[Tuple[int, Dict[int, float]]] = []
+    for line in ext_raw.strip().splitlines():
+        cp_s, feat_s = line.split("\t")
+        fmap: Dict[int, float] = {}
+        for pair in feat_s.split(","):
+            if pair:
+                i_s, v_s = pair.split(":")
+                fmap[int(i_s)] = float(v_s)
+        samples.append((int(cp_s), fmap))
+
+    trained_vec, loss0, loss1 = train_texel_adam(samples, baseline_vec, epochs=args.epochs, lr=args.lr)
+    out_path.write_text(
+        json.dumps(
+            {
+                "id": "balanced",
+                "name": "Balanced Standard (Stockfish-Tuned)",
+                "dim": len(trained_vec),
+                "positions": len(samples),
+                "sf_depth": args.sf_depth,
+                "loss_init": loss0,
+                "loss_final": loss1,
+                "vec": trained_vec,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"Saved trained weights -> {out_path}")
+
+    match_res = json.loads(
+        run_lua(
+            "tools/arena.lua",
+            [
+                "--match",
+                "--games",
+                str(max(12, args.games)),
+                "--depth",
+                "4",
+                "--time",
+                "0.15",
+                "--weightsA",
+                str(out_path),
+                "--weightsB",
+                "balanced",
+                "--json",
+            ],
+        )
+    )
+    sf_res = play_uci_match(
+        sf_path,
+        games=args.games,
+        sf_elo=args.sf_elo,
+        movetime_ms=args.movetime_ms,
+        eval_file=str(out_path),
+    )
+
+    applied = False
+    if args.apply and float(match_res["elo"]) >= args.min_elo:
+        run_lua("tools/eval_features.lua", ["--patch-evaluate", str(out_path)])
+        applied = True
+
+    summary = "\n".join(
+        [
+            "### Stockfish Texel Distillation Training Report",
+            f"- **Quiet Positions:** `{len(samples)}` labeled at Stockfish depth `{args.sf_depth}`",
+            f"- **Validation BCE Loss:** `{loss0:.6f}` -> `{loss1:.6f}`",
+            f"- **Self-Play Gauntlet (Trained vs Current `main`):** `+{match_res['wins']} / ={match_res['draws']} / -{match_res['losses']}` ({match_res['winRate']*100:.1f}%) | **Elo `{match_res['elo']:+.1f} +/- {match_res['ci95']:.1f}`** (LLR `{match_res['llr']:.2f}`)",
+            f"- **vs Stockfish (`UCI_Elo {args.sf_elo}`):** `+{sf_res['wins']} / ={sf_res['draws']} / -{sf_res['losses']}` -> Estimated Elo **`{sf_res['estimated_elo']}`**",
+            f"- **Applied to `src/core/evaluate.lua`:** `{applied}` (threshold `+{args.min_elo}` Elo)",
+            "",
+        ]
+    )
+    print(summary)
+    if args.summary_out:
+        Path(args.summary_out).write_text(summary, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

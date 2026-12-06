@@ -49,9 +49,16 @@ M.exportPGN = FEN.exportPGN
 M.importPGN = FEN.importPGN
 M.evaluate = EV.evaluate
 M.DEFAULT_WEIGHTS = EV.DEFAULT
+M.extractFeatures = EV.extractFeatures
+M.packWeights = EV.packWeights
+M.unpackWeights = EV.unpackWeights
+M.dotFeatures = EV.dotFeatures
 M.bookMove = Book.pick
+M.validateBook = Book.validateAll
 M.detectOpening = Openings.detect
 M.lookupOpening = Openings.lookupPosition
+M.validateOpenings = Openings.validateAll
+M.openingCount = Openings.count
 M.see = SR.seeCapture
 
 M.PRESETS = {
@@ -135,7 +142,11 @@ end
 function M.search(pos, opts)
 	opts = opts or {}
 	if opts.useBook == true then
-		local bm = Book.pick(pos, { deterministic = opts.deterministicBook })
+		local useGambits = opts.gambitBook
+		if useGambits == nil and opts.weights and opts.weights.id == "aggressive" then
+			useGambits = true
+		end
+		local bm = Book.pick(pos, { deterministic = opts.deterministicBook, gambitBook = useGambits })
 		if bm then
 			return bm, 0, 1, 1, { bm }
 		end

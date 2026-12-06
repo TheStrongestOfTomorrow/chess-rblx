@@ -142,6 +142,7 @@ function M.mount(context)
 	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", (humanSide == Engine.BLACK))
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
 	local useBook = (context.useBook ~= nil) and context.useBook or vault.getSetting("useBook", true)
+	local gambitBook = (context.gambitBook ~= nil) and context.gambitBook or vault.getSetting("gambitBook", false)
 	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
 	local analysisMode = context.analysisMode == true
@@ -739,6 +740,7 @@ function M.mount(context)
 				weights = currentWeights,
 				repCounts = repCounts,
 				useBook = (useBook and not forcePlay),
+				gambitBook = gambitBook or (currentWeights.id == "aggressive"),
 			})
 			if not app.alive or myToken ~= searchToken then return end
 			botThinking = false
@@ -1247,6 +1249,16 @@ function M.mount(context)
 					useBook = not useBook
 					vault.setSetting("useBook", useBook)
 					notify(useBook and "Opening book enabled" or "Opening book disabled")
+				end,
+			},
+			{
+				category = "Book",
+				label = gambitBook and "Book Style: Switch to Mainline Theory" or "Book Style: Enable Sharp Gambits (Alien/Evans/Morra)",
+				keywords = "gambit aggressive alien martian evans king morra stafford",
+				run = function()
+					gambitBook = not gambitBook
+					vault.setSetting("gambitBook", gambitBook)
+					notify(gambitBook and "Bot Book: Sharp Gambits ON" or "Bot Book: Mainline Theory")
 				end,
 			},
 			{
