@@ -1,0 +1,153 @@
+# AGENT.md — Chess.rblx Handoff & Engineering Guide
+
+This document preserves all architectural context, invariants, build/test procedures, and integration contracts for **`chess-rblx`** so any incoming engineer or AI agent—or another host project embedding this codebase—can take over immediately with zero guesswork.
+
+> **CI Note:** `AGENT.md` is excluded from `.github/workflows/build.yml` (`paths-ignore`), so documentation/handoff edits never trigger bundle rebuild loops.
+
+---
+
+## 1. Project Overview
+
+**`chess-rblx`** is a pure-Luau chess engine and interactive Roblox `ScreenGui` workbench structured in the modular **ProjectUAI** repository pattern:
+
+- **Engine (`src/core/`):** Zero Roblox dependencies. Full legal move generation, FEN/PGN/SAN/UCI I/O, 64-bit Zobrist hashing via `bit32` `{lo, hi}` pairs, iterative-deepening negamax alpha-beta + quiescence search, mirrored Piece-Square Table (PST) evaluation, and cooperative `os.clock()` / `task.wait()` frame yielding every 2,500 nodes.
+- **Workbench UI (`ui-lib/`, `src/ui/`):** Draggable and resizable `ScreenGui` window manager, interactive 8×8 board with legal-move indicators and promotion picker, and a `Ctrl+K` Command Palette (`Find a command`).
+- **Extensibility & State (`mods/`, `src/storage/`, `src/net/`):** Runtime registry for board themes and custom PST evaluation weights, optional XOR-stream encrypted persistence vault (`vault.dat`), and an optional REST HTTP relay (`sendMove` / `pollMove`) for 2-player matches.
+- **SDK & Single-File Distribution (`init.lua`, `tools/bundle.lua`, `dist/chess.lua`):** Host embedding API (`getgenv().CHESS_RBLX_CONTEXT` or loader args) plus a deterministic bundler that compiles all modules into a single paste/loadstring-ready Luau script (`dist/chess.lua`) with a source-line manifest (`dist/chess.manifest.json`).
+
+---
+
+## 2. Repository Map
+
+| Path | Role |
+| :--- | :--- |
+| `init.lua` | Entrypoint & embedding SDK (`boot`, singleton slot `__ChessRBLXClient`, headless vs Roblox auto-detection). Must declare `local VERSION = "..."`. |
+| `src/core/bit32.lua` | 32-bit unsigned bitwise helpers (`band`, `bor`, `bxor`, `bnot`, `lshift`, `rshift`). Uses native Luau `bit32` on Roblox, pure-Lua fallback elsewhere. |
+| `src/core/zobrist.lua` | Deterministic PRNG Zobrist keys as `{lo, hi}` 32-bit pairs (`compute`, `xor*`, `index`, `equal`). |
+| `src/core/board.lua` | Position model, 0..63 square helpers, FEN import/export, incremental `make`/`unmake`/`applyMove`, `isSquareAttacked`, `findKing`. |
+| `src/core/moves.lua` | `pseudo` and `legal` move generation (double pawn push, en-passant, castling under/through check checks, all 4 promotions). |
+| `src/core/evaluate.lua` | Material + FEN-ordered PST evaluation + bishop pair + doubled/isolated pawn penalties (`DEFAULT` weights). |
+| `src/core/search.lua` | Iterative-deepening negamax, quiescence (with king-safety filtering), Zobrist TT, MVV-LVA + killers + history ordering, 2,500-node yielding. |
+| `src/core/fen.lua` | `toSAN`, `matchSAN`, `toUCI`, `matchUCI`, `exportPGN`, `importPGN` (handles PGN headers, `{comments}`, nested `(variations)`, NAGs). |
+| `src/core/engine.lua` | Public engine facade (`PRESETS`, `search`, `gameStatus`, `perft`, `divide`, board/FEN/PGN exports). |
+| `ui-lib/window.lua` | Draggable & resizable `ScreenGui` window manager (`createWindow`, `applyTheme`, `track`, `destroy`). |
+| `src/ui/board.lua` | Interactive 8×8 board grid, coordinate labels, click moves, legal dots/capture rings, promotion picker modal. |
+| `src/ui/palette.lua` | `Ctrl+K` fuzzy-searchable Command Palette with keyboard navigation and inline text-prompt mode (for FEN/PGN/Relay URL). |
+| `src/ui/app.lua` | Workbench orchestrator wiring board, sidebar move log, async bot search cancellation tokens, vault, relay, and palette. |
+| `mods/themes.lua` | Built-in color themes (`slate_dark`, `classic_wood`, `emerald`, `midnight`). |
+| `mods/weights.lua` | Built-in PST evaluation profiles (`balanced`, `aggressive`, `positional`, `endgame`). |
+| `mods/registry.lua` | Runtime mod registry (`registerTheme`, `registerWeights`, `applyMods`, `getTheme`, `getWeights`). |
+| `src/storage/storage.lua` | Encrypted/local vault (`executor_fs` / `lua_io` / `memory` fallback) + deterministic JSON codec + V1 XOR-stream cipher. |
+| `src/net/relay.lua` | Optional 2-player HTTP relay client (`create`, `configure`, `sendMove`, `pollMove`) supporting executor `request()` and `HttpService`. |
+| `tools/bundle.lua` | Deterministic bundler (`mods/` + `src/` + `ui-lib/` + `init.lua` → `dist/chess.lua` + `dist/chess.manifest.json`). Supports `--check`. |
+| `test/run.lua` | Headless Perft + Zobrist + FEN/PGN + tactics + 2,500-node yield + mods/vault/relay + SDK + `dist/chess.lua` test suite. |
+| `examples/embedding/` | `host_script.lua` (Roblox `getgenv()` embedding) and `headless_bot.lua` (CLI/ServerScript usage). |
+| `.github/workflows/build.yml` | CI workflow: runs `luajit test/run.lua`, builds `dist/chess.lua`, updates `README.md` loadstring block, pushes to `main`. |
+
+---
+
+## 3. Critical Engineering Invariants (Do Not Break)
+
+1. **Strict Luau Syntax Compatibility:**
+   - All modules begin with `--!optimize 2`.
+   - **Never use Lua 5.3+ bitwise operators (`&`, `|`, `~`, `<<`, `>>`)** — Luau treats them as syntax errors. Always go through `require("src.core.bit32")`.
+   - **Never use deprecated Lua 5.1 globals** (`getfenv`, `setfenv`, `unpack`, `table.getn`, `math.mod`, `string.gfind`, `newproxy`).
+   - Use local `tableCreate = table.create or ...` for hot array allocations so code gets Luau pre-allocation while remaining runnable under LuaJIT/Lua 5.1.
+
+2. **Bundler Module Contract (`tools/bundle.lua`):**
+   - `tools/bundle.lua` collects **all** `.lua` files under `mods/`, `src/`, and `ui-lib/`. Do not drop scratch `.lua` files inside those three directories—they will be bundled into `dist/chess.lua`.
+   - Every module must use dot-separated `require("src.core.board")` IDs and end with `return <export>`. Inside `dist/chess.lua`, each module is wrapped in `function(require) ... end` and receives `__CHESS_REQUIRE`, allowing string `require` to work inside Roblox LocalScripts.
+   - The bundle build must remain **100% deterministic** (lexicographically sorted module IDs, zero timestamps, dual-32 FNV-1a content hashes).
+
+3. **Chess Engine Representation (`src/core/`):**
+   - **Squares:** `0..63` (`sq = rank * 8 + file`, `a1 = 0`, `h8 = 63`).
+   - **Pieces:** Signed integers (`0` empty; White `+1..+6`; Black `-1..-6` for `P, N, B, R, Q, K`). Always check piece types via `B.typeOf(p)`, **never** raw `p == P_KING` or `p == P_PAWN` (which silently breaks for Black pieces).
+   - **PST Orientation (`src/core/evaluate.lua`):** PST arrays are written in visual FEN layout (rank 8 at indices `1..8`, rank 1 at `57..64`). White looks up `bit.bxor(s, 56) + 1`; Black looks up `s + 1`. Do not replace this with `63 - s`.
+   - **Zobrist Keys (`src/core/zobrist.lua`):** Stored as `{lo, hi}` pairs (two 32-bit unsigned integers) so 64-bit keys never truncate in Luau's 53-bit float mantissa. Any change to `board.make`/`board.unmake` must keep `pos.key` identical to `Zob.compute(pos.board, pos.side, pos.castling, pos.ep)`.
+   - **Search Cancellation & Yielding (`src/core/search.lua` & `src/ui/app.lua`):** `search()` checks `os.clock()` every `yieldEvery` (default `2500`) nodes and calls `task.wait()` when `frameBudget` (`0.008s`) elapses. `src/ui/app.lua` guards async bot replies with an incrementing `searchToken` so `newGame`, `undo`, `importFEN`, `importPGN`, or `unload` immediately invalidates any in-flight search.
+
+4. **Clean Unload & Dynamic Host Detection:**
+   - Core modules (`src/core/*`, `mods/*`) must never reference Roblox globals unconditionally.
+   - `ui-lib/window.lua` and `src/ui/*` must track all `RBXScriptConnection` handles via `win.track(conn)` so `sdk.Unload()` cleanly tears down the `ScreenGui`, listeners, and `getgenv().__ChessRBLXClient` / `getgenv().ChessRBLX` globals.
+
+---
+
+## 4. Build & Test Verification
+
+Always run the test suite and re-bundle whenever `init.lua`, `src/`, `ui-lib/`, or `mods/` changes:
+
+```bash
+# 1. Run full Perft, Zobrist, FEN/PGN, search, vault, relay, and SDK tests
+luajit test/run.lua
+
+# 2. Rebuild deterministic single-file Roblox bundle + manifest
+luajit tools/bundle.lua
+
+# 3. Verify dist/chess.lua is in sync and passes bundle execution tests
+luajit tools/bundle.lua --check
+luajit test/run.lua
+```
+
+### Perft Ground Truth Checked by `test/run.lua`
+- **Startpos:** d1=`20`, d2=`400`, d3=`8,902`, d4=`197,281`
+- **Kiwipete:** d1=`48`, d2=`2,039`, d3=`97,862`
+- **Position 3 (en-passant pin & promos):** d1=`14`, d2=`191`, d3=`2,812`, d4=`43,238`
+- **Position 4 (castles & check promos):** d1=`6`, d2=`264`, d3=`9,467`
+- **Position 5:** d1=`44`, d2=`1,486`, d3=`62,379`
+
+*(If working in a sandbox without a system `luajit` binary, Python's `lupa` package with `lupa.luajit21` runs both `tools/bundle.lua` and `test/run.lua` directly against real LuaJIT 2.1.)*
+
+---
+
+## 5. Handoff / Embedding Guide (Integrating Into Another Project)
+
+### Embedding in Roblox (e.g., ProjectUAI or a Host Script)
+Configure `getgenv().CHESS_RBLX_CONTEXT` (or pass a table directly to the loaded `dist/chess.lua` chunk):
+
+```lua
+local sdk = loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrongestOfTomorrow/chess-rblx/main/dist/chess.lua"))({
+    preset = "strong",          -- beginner | casual | intermediate | strong | expert
+    theme = "slate_dark",       -- built-in or custom mod id
+    weights = "balanced",       -- built-in or custom PST id
+    headless = false,           -- set true to run engine-only without ScreenGui
+    vaultSecret = "passphrase", -- optional encryption key for vault.dat
+    relayConfig = {             -- optional 2P HTTP relay
+        baseUrl = "https://relay.example.com",
+        roomId = "room-1",
+        playerId = "white",
+    },
+    mods = {
+        themes = { ... },
+        weights = { ... },
+    },
+    hooks = {
+        onMove = function(ev) end,       -- { san, uci, fen, status }
+        onGameOver = function(result) end,
+        onUnload = function() end,
+    },
+})
+```
+
+### Runtime SDK Methods
+- `sdk.Search(fenOrPos, opts)` → `bestMove, score, nodes, depthReached`
+- `sdk.ImportFEN(fen)` / `sdk.ImportPGN(pgn)` / `sdk.ExportPGN(game)`
+- `sdk.SetPreset(id)` / `sdk.SetTheme(id)` / `sdk.SetWeights(id)`
+- `sdk.Toggle()` — toggles `ScreenGui` visibility
+- `sdk.Unload()` — cancels search, saves vault, destroys UI, clears globals
+- `sdk.Engine`, `sdk.Mods`, `sdk.Storage`, `sdk.Relay`, `sdk.Vault`, `sdk.App`
+
+### Common Extension Points
+- **Add a Command Palette entry:** Append an item to `buildCommands()` in `src/ui/app.lua` (`{ category, label, keywords, run }` or `prompt = { title, placeholder, submit }`).
+- **Add a board theme or PST profile:** Add to `mods/themes.lua` or `mods/weights.lua`, or call `Mods.registerTheme(...)` / `Mods.registerWeights(...)` at runtime.
+- **Swap 2P Relay transport:** Pass `relayConfig.transport = function(req) ... return ok, status, body end` to `Relay.create` / `CHESS_RBLX_CONTEXT`.
+
+---
+
+## 6. CI / Automation Notes
+
+`.github/workflows/build.yml` runs on pushes to `main` (ignoring `dist/**`, `README.md`, `AGENT.md`, `AGENTS.md`, `agent.md`):
+1. Installs `luajit` and runs `luajit test/run.lua`.
+2. Runs `luajit tools/bundle.lua` to regenerate `dist/chess.lua` and `dist/chess.manifest.json`.
+3. Re-runs `luajit test/run.lua` (which loads and tests `dist/chess.lua`).
+4. Updates the `<!-- LOADSTRING_START -->` ... `<!-- LOADSTRING_END -->` section of `README.md` with the repo's raw GitHub URL.
+5. Commits and pushes updated `dist/` + `README.md` back to `main` as `github-actions[bot]`.

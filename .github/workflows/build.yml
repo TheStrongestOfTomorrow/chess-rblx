@@ -7,6 +7,9 @@ on:
     paths-ignore:
       - "dist/**"
       - "README.md"
+      - "AGENT.md"
+      - "AGENTS.md"
+      - "agent.md"
   workflow_dispatch:
 
 permissions:
