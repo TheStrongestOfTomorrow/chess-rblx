@@ -1,20 +1,27 @@
 name: Train Eval with Stockfish (Texel Distillation)
 
 on:
+  schedule:
+    # Twice weekly while sleeping: Monday & Saturday at 00:00 UTC (05:30 AM IST)
+    - cron: "0 0 * * 1,6"
   workflow_dispatch:
     inputs:
       positions:
-        description: "Number of Stockfish-labeled quiet positions"
+        description: "Minimum Stockfish-labeled quiet positions (on cold cache)"
         required: false
         default: "10000"
+      grow_positions:
+        description: "Fresh positions appended per run on top of cached dataset"
+        required: false
+        default: "3000"
       sf_depth:
         description: "Stockfish depth per position"
         required: false
-        default: "8"
+        default: "9"
       epochs:
         description: "Adam optimization epochs"
         required: false
-        default: "200"
+        default: "250"
       sf_elo:
         description: "Stockfish UCI_Elo calibration level"
         required: false
@@ -22,13 +29,13 @@ on:
       games:
         description: "Self-play and Stockfish validation games"
         required: false
-        default: "20"
+        default: "24"
       apply_weights:
-        description: "Patch src/core/evaluate.lua if Elo improves"
+        description: "Patch src/core/evaluate.lua if Elo & tactics gates pass"
         type: boolean
         default: true
-      open_pr:
-        description: "Open a Pull Request when trained weights improve Elo"
+      direct_push:
+        description: "Push passing weights & dist/chess.lua straight to main (uncheck to open a PR instead)"
         type: boolean
         default: true
 
@@ -36,23 +43,39 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: stockfish-training-main
+  cancel-in-progress: false
+
 jobs:
   train-stockfish:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      POSITIONS: ${{ inputs.positions || '10000' }}
+      GROW_POSITIONS: ${{ inputs.grow_positions || '3000' }}
+      SF_DEPTH: ${{ inputs.sf_depth || '9' }}
+      EPOCHS: ${{ inputs.epochs || '250' }}
+      SF_ELO: ${{ inputs.sf_elo || '1500' }}
+      GAMES: ${{ inputs.games || '24' }}
+      APPLY_WEIGHTS: ${{ github.event_name == 'schedule' && 'true' || format('{0}', inputs.apply_weights) }}
+      DIRECT_PUSH: ${{ github.event_name == 'schedule' && 'true' || format('{0}', inputs.direct_push) }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout main branch
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
-      - name: Cache Stockfish Position Dataset
+      - name: Cache Growing Stockfish Position Dataset
         uses: actions/cache@v4
         with:
           path: .cache/sf_dataset.jsonl
-          key: sf-dataset-d${{ inputs.sf_depth }}-${{ inputs.positions }}
+          key: sf-dataset-d${{ env.SF_DEPTH }}-run-${{ github.run_number }}
           restore-keys: |
-            sf-dataset-d${{ inputs.sf_depth }}-
+            sf-dataset-d${{ env.SF_DEPTH }}-run-
+            sf-dataset-d${{ env.SF_DEPTH }}-
             sf-dataset-
 
       - name: Install LuaJIT, Stockfish, and NumPy
@@ -63,42 +86,86 @@ jobs:
       - name: Generate Quiet Positions, Label with Stockfish, and Distill Weights
         run: |
           APPLY_FLAG=""
-          if [ "${{ inputs.apply_weights }}" = "true" ]; then
+          if [ "$APPLY_WEIGHTS" = "true" ]; then
             APPLY_FLAG="--apply"
           fi
           python3 tools/train_stockfish.py \
-            --positions "${{ inputs.positions }}" \
-            --sf-depth "${{ inputs.sf_depth }}" \
-            --epochs "${{ inputs.epochs }}" \
-            --games "${{ inputs.games }}" \
-            --sf-elo "${{ inputs.sf_elo }}" \
+            --positions "$POSITIONS" \
+            --grow-positions "$GROW_POSITIONS" \
+            --max-positions 60000 \
+            --seed "${{ github.run_number }}" \
+            --sf-depth "$SF_DEPTH" \
+            --epochs "$EPOCHS" \
+            --games "$GAMES" \
+            --sf-elo "$SF_ELO" \
             --movetime-ms 150 \
             $APPLY_FLAG \
             --summary-out /tmp/train_summary.md
           cat /tmp/train_summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Rebuild Bundle & Run Full Test Suite
+      - name: Rebuild Bundle & Run Full Test + Tactical Gates
         run: |
-          luajit test/run.lua
           luajit tools/bundle.lua
           luajit test/run.lua
           luajit tools/bundle.lua --check
+          luajit tools/arena.lua --tactical --depth 4 --time 0.6 --strict
 
-      - name: Open Pull Request if Weights Improved
-        if: inputs.apply_weights && inputs.open_pr
+      - name: Upload Training Report & Weights Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stockfish-training-run-${{ github.run_number }}
+          path: |
+            /tmp/train_summary.md
+            .cache/trained_eval.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish Passing Weights to main (or PR)
+        if: env.APPLY_WEIGHTS == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet src/core/evaluate.lua; then
-            echo "Trained weights did not meet Elo improvement threshold; skipping PR."
+            echo "Trained weights did not beat current main gates; leaving main unchanged."
             exit 0
           fi
-          BRANCH="bot/stockfish-eval-${{ github.run_number }}"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$DIRECT_PUSH" = "true" ]; then
+            git fetch origin main
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+              echo "main moved during training; rebasing trained weights onto latest main..."
+              git stash push -- src/core/evaluate.lua
+              git checkout -- dist/chess.lua dist/chess.manifest.json
+              git checkout -B main origin/main
+              if ! git stash pop; then
+                echo "src/core/evaluate.lua changed concurrently on main; skipping direct push."
+                exit 0
+              fi
+              luajit tools/bundle.lua
+              luajit test/run.lua
+              luajit tools/bundle.lua --check
+              luajit tools/arena.lua --tactical --depth 4 --time 0.6 --strict
+            fi
+
+            git add src/core/evaluate.lua dist/chess.lua dist/chess.manifest.json
+            git commit -m "perf(eval): apply Stockfish-distilled weights (run #${{ github.run_number }}) [skip ci]"
+            if git push origin HEAD:main; then
+              echo "Successfully pushed trained weights and rebuilt dist/chess.lua to main."
+              exit 0
+            fi
+            echo "Direct push to main rejected (branch protection?); opening fallback PR instead."
+          fi
+
+          BRANCH="bot/stockfish-eval-${{ github.run_number }}"
           git checkout -b "$BRANCH"
           git add src/core/evaluate.lua dist/chess.lua dist/chess.manifest.json
-          git commit -m "perf(eval): apply Stockfish-distilled Texel weights (run #${{ github.run_number }})"
+          if ! git diff --cached --quiet; then
+            git commit -m "perf(eval): apply Stockfish-distilled weights (run #${{ github.run_number }})"
+          fi
           git push origin "$BRANCH"
           gh pr create \
             --base main \

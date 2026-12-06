@@ -118,8 +118,8 @@ luajit tools/bundle.lua --check
 luajit tools/arena.lua --tactical --depth 4 --time 0.6
 luajit tools/arena.lua --match --games 20 --weightsA aggressive --weightsB balanced
 
-# Train evaluation weights with Stockfish locally (or run GitHub Action "Train Eval with Stockfish")
-python3 tools/train_stockfish.py --positions 10000 --sf-depth 8 --epochs 200 --apply
+# Train evaluation weights with Stockfish locally (or let GitHub Actions auto-train Mon & Sat 00:00 UTC / 05:30 AM IST, or trigger manually)
+python3 tools/train_stockfish.py --positions 10000 --grow-positions 3000 --sf-depth 9 --epochs 250 --apply
 ```
 
 ## Embedding SDK
