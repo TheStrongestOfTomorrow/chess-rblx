@@ -51,8 +51,8 @@ function M.create(window, opts)
 
 	local modal = Instance.new("Frame")
 	modal.Name = "PaletteModal"
-	modal.Size = UDim2.new(0.76, 0, 0, 320)
-	modal.Position = UDim2.new(0.12, 0, 0.14, 0)
+	modal.Size = UDim2.new(0.76, 0, 0, 340)
+	modal.Position = UDim2.new(0.12, 0, 0.12, 0)
 	modal.BackgroundColor3 = Win.color3(theme.panelBg)
 	modal.BorderSizePixel = 0
 	modal.ZIndex = 41
@@ -76,7 +76,7 @@ function M.create(window, opts)
 	searchBox.TextSize = 13
 	searchBox.TextColor3 = Win.color3(theme.text)
 	searchBox.PlaceholderColor3 = Win.color3(theme.mutedText)
-	searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
+	searchBox.PlaceholderText = "Find a command (AI Level, Analyze, Flip, Relay, Files, Theme)..."
 	searchBox.Text = ""
 	searchBox.ClearTextOnFocus = false
 	searchBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -99,7 +99,7 @@ function M.create(window, opts)
 	hintLabel.TextSize = 11
 	hintLabel.TextColor3 = Win.color3(theme.mutedText)
 	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintLabel.Text = "Up/Down to navigate · Enter to run · Esc to close"
+	hintLabel.Text = "Up/Down · Enter to run · Scroll for all commands · Esc to close"
 	hintLabel.ZIndex = 42
 	hintLabel.Parent = modal
 
@@ -140,7 +140,7 @@ function M.create(window, opts)
 		promptHandler = nil
 		submenuGetter = nil
 		backdrop.Visible = false
-		searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
+		searchBox.PlaceholderText = "Find a command (AI Level, Analyze, Flip, Relay, Files, Theme)..."
 		searchBox.Text = ""
 	end
 
@@ -158,7 +158,6 @@ function M.create(window, opts)
 			return
 		end
 		if type(cmd.prompt) == "table" then
-			-- Switch into inline text prompt mode for FEN/PGN/URL/File input.
 			promptHandler = cmd.prompt
 			clearRows()
 			searchBox.Text = cmd.prompt.initial or ""
@@ -192,7 +191,8 @@ function M.create(window, opts)
 			return a.order < b.order
 		end)
 		filtered = {}
-		for i = 1, math.min(28, #scored) do
+		local maxItems = (q == "") and #scored or math.min(40, #scored)
+		for i = 1, maxItems do
 			filtered[i] = scored[i].cmd
 		end
 		if selectedIdx > #filtered then selectedIdx = math.max(1, #filtered) end
@@ -251,8 +251,21 @@ function M.create(window, opts)
 		selectedIdx = 1
 		backdrop.Visible = true
 		searchBox.Text = ""
-		searchBox.PlaceholderText = "Find a command (ELO preset, Relay, Vault, PGN/FEN, Theme)..."
-		hintLabel.Text = "Up/Down to navigate · Enter to run · Esc to close"
+		searchBox.PlaceholderText = "Find a command (AI Level, Analyze, Flip, Relay, Files, Theme)..."
+		hintLabel.Text = "Up/Down · Enter to run · Scroll for all commands · Esc to close"
+		renderList()
+		pcall(function() searchBox:CaptureFocus() end)
+	end
+
+	function palette.openSubmenu(title, getter, placeholder)
+		palette.isOpen = true
+		promptHandler = nil
+		submenuGetter = getter
+		selectedIdx = 1
+		backdrop.Visible = true
+		searchBox.Text = ""
+		searchBox.PlaceholderText = placeholder or ("Filter " .. (title or "options") .. "...")
+		hintLabel.Text = (title or "Submenu") .. " — Enter to select · Esc to close"
 		renderList()
 		pcall(function() searchBox:CaptureFocus() end)
 	end
@@ -263,6 +276,10 @@ function M.create(window, opts)
 
 	function palette.close()
 		close()
+	end
+
+	function palette.getFiltered()
+		return filtered
 	end
 
 	function palette.applyTheme(newTheme)

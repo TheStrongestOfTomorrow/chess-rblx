@@ -21,6 +21,7 @@ local REQUIRED_MODULES = {
 	"src.core.evaluate",
 	"src.core.fen",
 	"src.core.moves",
+	"src.core.openings",
 	"src.core.search",
 	"src.core.zobrist",
 	"src.net.relay",

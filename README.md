@@ -2,8 +2,8 @@
 
 A pure-Luau chess engine and interactive Roblox `ScreenGui` workbench built in the modular **ProjectUAI** repository style (`init.lua`, `src/`, `ui-lib/`, `mods/`, `tools/`, `test/`, `dist/`).
 
-- **Pure-Luau Engine (`src/core/`):** `--!optimize 2`, native `bit32` operations (with pure-Lua fallback off-Roblox), `table.create` pre-allocations, full legal move generation (castling, en passant, underpromotions), full FIDE draw rules (50-move, threefold repetition, insufficient material), FEN & PGN I/O, 64-bit Zobrist hashing, tapered MG/EG evaluation + passed pawns, iterative-deepening alpha-beta + quiescence + TT + null-move pruning + LMR + opening book, and cooperative `os.clock()` / `task.wait()` frame yielding every **2,500 nodes**.
-- **Interactive Workbench (`ui-lib/`, `src/ui/`):** Draggable & resizable `ScreenGui` board with transparent piece PNG auto-caching (`getcustomasset` + circular badge fallback), pointer drag-and-drop & click-to-move, hint/best-move arrows, vertical eval bar, captured pieces & material balance, optional Blitz/Rapid clocks, move-review navigation (`|< < > >|`), `SoundService` SFX, and a **Ctrl+K Command Palette**.
+- **Pure-Luau Engine (`src/core/`):** `--!optimize 2`, native `bit32` operations (with pure-Lua fallback off-Roblox), `table.create` pre-allocations, full legal move generation (castling, en passant, underpromotions), full FIDE draw rules (50-move, threefold repetition, insufficient material), FEN & PGN I/O, 64-bit Zobrist hashing, transposition-aware ECO Opening & Gambit detector (`openings.lua`), expanded opening book (`book.lua`), tapered MG/EG + mobility + king-shield + rook/outpost evaluation, PVS + aspiration windows + lazy legality + SEE pruning + NMP + LMR + check extensions + TT mate normalization, and cooperative `os.clock()` / `task.wait()` frame yielding every **2,500 nodes**.
+- **Interactive Workbench (`ui-lib/`, `src/ui/`):** Draggable & resizable `ScreenGui` window manager with transparent piece PNG auto-caching (`getcustomasset` + circular badge fallback), pointer drag-and-drop & click-to-move, live ECO opening/gambit banner, **Live Analysis Mode** (free two-sided exploration with best-move arrows, PV lines, & full-game accuracy/blunder review), **Flip Side** (swaps White/Black vs bot and rotates board), accessible **Level** picker, vertical eval bar, captured pieces & material balance, optional Blitz/Rapid clocks, move-review navigation (`|< < > >|`), `SoundService` SFX, and a full-list scrollable **Ctrl+K Command Palette**.
 - **Mods, `writefile`/`readfile` Vault & Relay (`mods/`, `src/storage/`, `src/net/`):** Custom themes and PST weight profiles, encrypted persistence (`ChessRBLX/vault.dat`), `.pgn`/`.fen` disk export/import under `chess-rblx/saves/`, saved-game browser, and an auto-polling 2-player relay supporting HTTP (`cloudflared` / Termux / VPS) or local `file://` (`writefile`/`readfile`).
 - **SDK & Bundler (`init.lua`, `tools/bundle.lua`, `dist/chess.lua`):** Clean `getgenv()` / module embedding SDK and deterministic single-file Luau bundler verified by Perft unit tests (`test/run.lua`).
 
@@ -33,10 +33,11 @@ chess-rblx/
 │   │   ├── board.lua            # Position model, FEN I/O, make/unmake, attack detection
 │   │   ├── book.lua             # Built-in FEN-keyed opening book
 │   │   ├── moves.lua            # Pseudo-legal & full legal move generation
-│   │   ├── evaluate.lua         # Tapered MG/EG Material + PST + passed pawns
-│   │   ├── search.lua           # ID alpha-beta + NMP + LMR + PV + 2500-node yielding
+│   │   ├── openings.lua         # Transposition-aware ECO opening & gambit detector
+│   │   ├── evaluate.lua         # Tapered MG/EG + mobility + king-shield + outposts
+│   │   ├── search.lua           # PVS + aspiration + SEE + NMP + LMR + 2500-node yield
 │   │   ├── fen.lua              # SAN/UCI notation & PGN import/export
-│   │   └── engine.lua           # Public engine API, draw rules, ELO presets, Perft
+│   │   └── engine.lua           # Public engine API, analysis, draw rules, presets, Perft
 │   ├── net/
 │   │   └── relay.lua            # 2P relay adapter (HTTP + local file:// writefile/readfile)
 │   ├── storage/
@@ -123,7 +124,7 @@ local sdk = loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrong
 })
 ```
 
-Available SDK methods: `sdk.Search(fenOrPos, opts)`, `sdk.SetPreset(id)`, `sdk.SetTheme(id)`, `sdk.SetWeights(id)`, `sdk.ImportFEN(fen)`, `sdk.ImportPGN(pgn)`, `sdk.ExportPGN(game)`, `sdk.Toggle()`, `sdk.Unload()`.
+Available SDK methods: `sdk.Search(fenOrPos, opts)`, `sdk.Analyze(fenOrPos, opts)`, `sdk.DetectOpening(moves, startFEN, uptoPly)`, `sdk.SetPreset(id)`, `sdk.SetTheme(id)`, `sdk.SetWeights(id)`, `sdk.FlipSide()`, `sdk.ToggleAnalysis()`, `sdk.ImportFEN(fen)`, `sdk.ImportPGN(pgn)`, `sdk.ExportPGN(game)`, `sdk.Toggle()`, `sdk.Unload()`.
 
 ## License
 
