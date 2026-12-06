@@ -122,6 +122,23 @@ local function boot(explicitOpts)
 		return Engine.search(pos, opts)
 	end
 
+	function sdk.Analyze(fenOrPos, opts)
+		local pos = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
+		return Engine.analyze(pos, opts)
+	end
+
+	function sdk.DetectOpening(moves, startFEN, uptoPly)
+		return Engine.detectOpening(moves, startFEN, uptoPly)
+	end
+
+	function sdk.FlipSide()
+		if app then app.flipBoard() end
+	end
+
+	function sdk.ToggleAnalysis()
+		if app then app.toggleAnalysis() end
+	end
+
 	function sdk.SetPreset(presetId)
 		if app then
 			app.setPreset(presetId)

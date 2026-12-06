@@ -27,15 +27,16 @@ This document preserves all architectural context, invariants, build/test proced
 | `src/core/board.lua` | Position model, 0..63 square helpers, FEN import/export, incremental `make`/`unmake`/`applyMove`, `isSquareAttacked`, `findKing`. |
 | `src/core/book.lua` | Compact opening book keyed by 4-field FEN prefix (`Book.pick`). |
 | `src/core/moves.lua` | `pseudo` and `legal` move generation (double pawn push, en-passant, castling under/through check checks, all 4 promotions). |
-| `src/core/evaluate.lua` | Tapered MG/EG Material + PST evaluation + passed pawns + bishop pair + doubled/isolated pawn penalties (`DEFAULT` weights). |
-| `src/core/search.lua` | Iterative-deepening negamax, quiescence, Zobrist TT, repetition detection, NMP, LMR, MVV-LVA + killers + history, PV extraction, 2,500-node yielding. |
+| `src/core/openings.lua` | Transposition-aware ECO Opening & Gambit detector (`Openings.detect`, `Openings.lookupPosition`) keyed by 3-field FEN prefix. |
+| `src/core/evaluate.lua` | Tapered MG/EG Material + PST + piece mobility + MG king pawn-shield + rook open/7th + knight outposts + defended passed pawns + bishop pair + pawn structure. |
+| `src/core/search.lua` | Iterative-deepening PVS negamax, aspiration windows, lazy legality, SEE ordering/pruning, delta-pruned quiescence, TT mate normalization, check extensions, NMP, LMR, countermoves, PV extraction, 2,500-node yielding. |
 | `src/core/fen.lua` | `toSAN`, `matchSAN`, `toUCI`, `matchUCI`, `exportPGN`, `importPGN` (handles PGN headers, `{comments}`, nested `(variations)`, NAGs). |
-| `src/core/engine.lua` | Public engine facade (`PRESETS`, `search`, `gameStatus` with threefold & insufficient material, `perft`, `divide`, board/FEN/PGN/book exports). |
+| `src/core/engine.lua` | Public engine facade (`PRESETS`, `search`, `analyze`, `see`, `detectOpening`, `gameStatus` with threefold & insufficient material, `perft`, `divide`, board/FEN/PGN/book exports). |
 | `ui-lib/window.lua` | Draggable & resizable `ScreenGui` window manager (`createWindow`, `applyTheme`, `track`, `destroy`). |
 | `src/ui/assets.lua` | Auto-caching PNG piece loader (`getcustomasset`/`getsynasset` + `writefile`/`isfile`/`makefolder` -> `chess-rblx/assets/`), safe Studio fallback. |
 | `src/ui/board.lua` | Interactive 8×8 board grid, `ImageLabel` piece PNGs / `theme.pieceImages` overrides / circular badge fallback, drag-and-drop, hint arrows, promotion picker modal. |
-| `src/ui/palette.lua` | `Ctrl+K` fuzzy-searchable Command Palette with keyboard navigation, dynamic submenus, and inline text-prompt mode. |
-| `src/ui/app.lua` | Workbench orchestrator wiring board, eval bar, clocks, captured strip, review stepping (`\|< < > >\|`), SFX, async bot search, `writefile`/`readfile` saves, relay auto-polling, and palette. |
+| `src/ui/palette.lua` | `Ctrl+K` full-list scrollable fuzzy Command Palette with keyboard navigation, dynamic submenus (`openSubmenu`), and inline text-prompt mode. |
+| `src/ui/app.lua` | Workbench orchestrator wiring board, eval bar, live ECO opening/gambit banner, live Analysis Mode & full-game review, `Flip Side` (player swap + rotation), `Level` picker, clocks, captured strip, review stepping (`\|< < > >\|`), SFX, async bot search, `writefile`/`readfile` saves, relay auto-polling, and palette. |
 | `mods/themes.lua` | Built-in color themes (`slate_dark`, `classic_wood`, `emerald`, `midnight`). |
 | `mods/weights.lua` | Built-in PST evaluation profiles (`balanced`, `aggressive`, `positional`, `endgame`). |
 | `mods/registry.lua` | Runtime mod registry (`registerTheme`, `registerWeights`, `applyMods`, `getTheme`, `getWeights`). |
@@ -133,9 +134,11 @@ local sdk = loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrong
 ```
 
 ### Runtime SDK Methods
-- `sdk.Search(fenOrPos, opts)` → `bestMove, score, nodes, depthReached`
+- `sdk.Search(fenOrPos, opts)` → `bestMove, score, nodes, depthReached, pv`
+- `sdk.Analyze(fenOrPos, opts)` → `{ bestMove, bestUCI, bestSAN, score, whiteScore, nodes, depth, pv, pvSAN }`
+- `sdk.DetectOpening(moves, startFEN, uptoPly)` → `{ eco, name, ply, matchedPly }`
 - `sdk.ImportFEN(fen)` / `sdk.ImportPGN(pgn)` / `sdk.ExportPGN(game)`
-- `sdk.SetPreset(id)` / `sdk.SetTheme(id)` / `sdk.SetWeights(id)`
+- `sdk.SetPreset(id)` / `sdk.SetTheme(id)` / `sdk.SetWeights(id)` / `sdk.FlipSide()` / `sdk.ToggleAnalysis()`
 - `sdk.Toggle()` — toggles `ScreenGui` visibility
 - `sdk.Unload()` — cancels search, saves vault, destroys UI, clears globals
 - `sdk.Engine`, `sdk.Mods`, `sdk.Storage`, `sdk.Relay`, `sdk.Vault`, `sdk.App`

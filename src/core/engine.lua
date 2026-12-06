@@ -1,8 +1,7 @@
 --!optimize 2
 -- src/core/engine.lua
 -- Public engine facade: ties together board, moves, search, FEN/PGN, evaluation,
--- opening book, draw rules (50-move, threefold repetition, insufficient material),
--- difficulty/ELO presets, and Perft verification. Pure Luau/Lua.
+-- opening book, ECO opening detection, draw rules, ELO presets, and Perft.
 local B = require("src.core.board")
 local Mv = require("src.core.moves")
 local SR = require("src.core.search")
@@ -10,6 +9,7 @@ local FEN = require("src.core.fen")
 local EV = require("src.core.evaluate")
 local Zob = require("src.core.zobrist")
 local Book = require("src.core.book")
+local Openings = require("src.core.openings")
 
 local M = {}
 
@@ -50,13 +50,16 @@ M.importPGN = FEN.importPGN
 M.evaluate = EV.evaluate
 M.DEFAULT_WEIGHTS = EV.DEFAULT
 M.bookMove = Book.pick
+M.detectOpening = Openings.detect
+M.lookupOpening = Openings.lookupPosition
+M.see = SR.seeCapture
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.40 },
-	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.70 },
-	{ id = "intermediate", label = "Intermediate (~1500)", depth = 4, time = 1.00 },
-	{ id = "strong",       label = "Strong (~1800)",       depth = 5, time = 1.25 },
-	{ id = "expert",       label = "Expert (~2100)",       depth = 6, time = 1.60 },
+	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.35 },
+	{ id = "casual",       label = "Casual (~1200)",       depth = 4, time = 0.80 },
+	{ id = "intermediate", label = "Intermediate (~1600)", depth = 5, time = 1.40 },
+	{ id = "strong",       label = "Strong (~1950)",       depth = 6, time = 2.20 },
+	{ id = "expert",       label = "Expert (~2250)",       depth = 8, time = 3.50 },
 }
 M.DEFAULT_PRESET = "intermediate"
 
@@ -155,6 +158,41 @@ end
 
 function M.bestMove(pos, opts)
 	return M.search(pos, opts)
+end
+
+function M.analyze(pos, opts)
+	opts = opts or {}
+	local best, score, nodes, depth, pv = M.search(pos, {
+		timeLimit = opts.timeLimit or 1.2,
+		maxDepth = opts.maxDepth or 6,
+		weights = opts.weights,
+		repCounts = opts.repCounts,
+		yield = opts.yield,
+		clock = opts.clock,
+		yieldEvery = opts.yieldEvery,
+		frameBudget = opts.frameBudget,
+		useBook = false,
+	})
+	local whiteScore = (pos.side == B.WHITE) and (score or 0) or -(score or 0)
+	local pvSan = {}
+	if pv and #pv > 0 then
+		local cloneP = B.clone(pos)
+		for i = 1, #pv do
+			pvSan[i] = FEN.toSAN(cloneP, pv[i])
+			B.applyMove(cloneP, pv[i])
+		end
+	end
+	return {
+		bestMove = best,
+		bestUCI = best and FEN.toUCI(best) or nil,
+		bestSAN = (best and pvSan[1]) or (best and FEN.toSAN(pos, best)) or nil,
+		score = score or 0,
+		whiteScore = whiteScore,
+		nodes = nodes or 0,
+		depth = depth or 0,
+		pv = pv or {},
+		pvSAN = pvSan,
+	}
 end
 
 function M.perft(pos, depth)

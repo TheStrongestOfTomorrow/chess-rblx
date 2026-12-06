@@ -1,11 +1,13 @@
 --!optimize 2
 -- src/ui/app.lua
 -- Main ScreenGui chess workbench orchestrating:
---   - Eval bar, interactive board (PNG/badge + drag-drop + hint arrows), captured strip
---   - Move list + review controls (|< < > >|) + optional chess clocks
---   - Ctrl+K Command Palette (ELO, Relay URL/Room/Player/File mode, Vault browser,
---     writefile/readfile .pgn/.fen I/O, Opening Book, Clocks, Sound mute, Themes/PST)
---   - Async search cancellation, cooperative yielding, encrypted vault, and 2P auto-polling
+--   - Eval bar, interactive board (PNG/badge + drag-drop + hint/analysis arrows)
+--   - Live ECO Opening & Gambit detector banner (Lichess / Chess.com style)
+--   - Captured pieces + material balance, optional clocks, review bar (|< < > >|)
+--   - Live Analysis Mode & Full Game Blunder/Accuracy Review using the upgraded engine
+--   - Working Flip Side (swaps player White <-> Black & rotates board + triggers bot),
+--     accessible Bot Level submenu + full scrollable Ctrl+K palette, writefile/readfile I/O,
+--     and auto-polling 2P relay
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
 local BoardUI = require("src.ui.board")
@@ -25,10 +27,10 @@ local TIME_CONTROLS = {
 }
 
 local SOUND_IDS = {
-	move    = "rbxassetid://9118823101",
-	capture = "rbxassetid://9118826040",
-	castle  = "rbxassetid://9118823101",
-	check   = "rbxassetid://9118828562",
+	move     = "rbxassetid://9118823101",
+	capture  = "rbxassetid://9118826040",
+	castle   = "rbxassetid://9118823101",
+	check    = "rbxassetid://9118828562",
 	gameover = "rbxassetid://9118830902",
 }
 
@@ -136,12 +138,13 @@ function M.mount(context)
 	local currentTheme = Mods.getTheme(context.theme or vault.getSetting("theme", "slate_dark"))
 	local currentWeights = Mods.getWeights(context.weights or vault.getSetting("weights", "balanced"))
 	local currentPreset = context.preset or vault.getSetting("preset", Engine.DEFAULT_PRESET)
-	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", false)
+	local humanSide = context.humanSide or Engine.WHITE
+	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", (humanSide == Engine.BLACK))
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
 	local useBook = (context.useBook ~= nil) and context.useBook or vault.getSetting("useBook", true)
 	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
-	local humanSide = context.humanSide or Engine.WHITE
+	local analysisMode = context.analysisMode == true
 
 	local function getTC(id)
 		for _, tc in ipairs(TIME_CONTROLS) do
@@ -152,8 +155,8 @@ function M.mount(context)
 
 	local win, err = Win.createWindow({
 		title = "Chess.rblx — Luau Workbench",
-		width = context.width or 790,
-		height = context.height or 550,
+		width = context.width or 800,
+		height = context.height or 560,
 		theme = currentTheme,
 	})
 	if not win then
@@ -270,10 +273,23 @@ function M.mount(context)
 	metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
 	metaLabel.Parent = rightPane
 
+	local openingLabel = Instance.new("TextLabel")
+	openingLabel.Name = "OpeningBanner"
+	openingLabel.Size = UDim2.new(1, 0, 0, 18)
+	openingLabel.Position = UDim2.fromOffset(0, 49)
+	openingLabel.BackgroundTransparency = 1
+	openingLabel.Font = Enum.Font.GothamBold
+	openingLabel.TextSize = 11
+	openingLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+	openingLabel.TextXAlignment = Enum.TextXAlignment.Left
+	openingLabel.TextColor3 = Win.color3(currentTheme.accent)
+	openingLabel.Text = "Opening: Starting Position"
+	openingLabel.Parent = rightPane
+
 	local clockCapLabel = Instance.new("TextLabel")
 	clockCapLabel.Name = "ClockAndMaterial"
-	clockCapLabel.Size = UDim2.new(1, 0, 0, 32)
-	clockCapLabel.Position = UDim2.fromOffset(0, 51)
+	clockCapLabel.Size = UDim2.new(1, 0, 0, 28)
+	clockCapLabel.Position = UDim2.fromOffset(0, 68)
 	clockCapLabel.BackgroundTransparency = 1
 	clockCapLabel.Font = Enum.Font.Code
 	clockCapLabel.TextSize = 11
@@ -286,7 +302,7 @@ function M.mount(context)
 
 	local toastLabel = Instance.new("TextLabel")
 	toastLabel.Size = UDim2.new(1, 0, 0, 22)
-	toastLabel.Position = UDim2.fromOffset(0, 86)
+	toastLabel.Position = UDim2.fromOffset(0, 98)
 	toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 	toastLabel.BorderSizePixel = 0
 	toastLabel.Font = Enum.Font.GothamMedium
@@ -300,8 +316,8 @@ function M.mount(context)
 
 	local moveScroll = Instance.new("ScrollingFrame")
 	moveScroll.Name = "MoveList"
-	moveScroll.Size = UDim2.new(1, 0, 1, -228)
-	moveScroll.Position = UDim2.fromOffset(0, 114)
+	moveScroll.Size = UDim2.new(1, 0, 1, -234)
+	moveScroll.Position = UDim2.fromOffset(0, 124)
 	moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 	moveScroll.BorderSizePixel = 0
 	moveScroll.ScrollBarThickness = 5
@@ -330,7 +346,7 @@ function M.mount(context)
 	local reviewBar = Instance.new("Frame")
 	reviewBar.Name = "ReviewBar"
 	reviewBar.Size = UDim2.new(1, 0, 0, 26)
-	reviewBar.Position = UDim2.new(0, 0, 1, -108)
+	reviewBar.Position = UDim2.new(0, 0, 1, -104)
 	reviewBar.BackgroundTransparency = 1
 	reviewBar.Parent = rightPane
 
@@ -339,15 +355,16 @@ function M.mount(context)
 	reviewLayout.CellPadding = UDim2.new(0.02, 0, 0, 0)
 	reviewLayout.Parent = reviewBar
 
+	-- 3x2 Action Buttons Grid (New, Undo, Flip Side / Analyze, Hint, Level)
 	local btnGrid = Instance.new("Frame")
-	btnGrid.Size = UDim2.new(1, 0, 0, 74)
-	btnGrid.Position = UDim2.new(0, 0, 1, -74)
+	btnGrid.Size = UDim2.new(1, 0, 0, 70)
+	btnGrid.Position = UDim2.new(0, 0, 1, -72)
 	btnGrid.BackgroundTransparency = 1
 	btnGrid.Parent = rightPane
 
 	local btnLayout = Instance.new("UIGridLayout")
-	btnLayout.CellSize = UDim2.new(0.48, 0, 0, 32)
-	btnLayout.CellPadding = UDim2.new(0.04, 0, 0, 8)
+	btnLayout.CellSize = UDim2.new(0.32, 0, 0, 32)
+	btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
 	btnLayout.Parent = btnGrid
 
 	local actionButtons = {}
@@ -356,7 +373,7 @@ function M.mount(context)
 		b.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		b.BorderSizePixel = 0
 		b.Font = Enum.Font.GothamMedium
-		b.TextSize = 12
+		b.TextSize = 11
 		b.TextColor3 = Win.color3(currentTheme.text)
 		b.Text = label
 		b.Parent = parentFrame
@@ -378,9 +395,12 @@ function M.mount(context)
 	local historyMoves = {}
 	local historyStates = {}
 	local sanLog = {}
+	local sanAnnotations = {}
 	local repCounts = { [Engine.positionKey(pos)] = 1 }
 	local lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+	local analysisLineText = ""
 	local searchToken = 0
+	local analysisToken = 0
 	local relayToken = 0
 	local clockToken = 0
 	local botThinking = false
@@ -390,6 +410,7 @@ function M.mount(context)
 	local whiteClock = tcObj.base
 	local blackClock = tcObj.base
 	local boardView
+	local analyzeBtn
 
 	local app = {
 		window = win,
@@ -423,16 +444,31 @@ function M.mount(context)
 		evalWhiteFill.Position = UDim2.fromScale(0, 1 - ratio)
 	end
 
+	local function refreshAnalyzeButtonStyle()
+		if not analyzeBtn then return end
+		if analysisMode then
+			analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
+			analyzeBtn.Text = "Analyze: ON"
+		else
+			analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+			analyzeBtn.Text = "Analyze"
+		end
+	end
+
 	local function updateSidebar(displayPos)
 		local cur = displayPos or pos
-		local status, result = Engine.gameStatus(pos, repCounts)
-		if clockExpiredResult then
+		local status, result = Engine.gameStatus(cur, (reviewIdx == nil) and repCounts or nil)
+		if reviewIdx == nil and clockExpiredResult then
 			status = "timeout"
 			result = clockExpiredResult
 		end
 
-		local sideName = (pos.side == Engine.WHITE) and "White" or "Black"
-		if reviewIdx ~= nil then
+		local sideName = (cur.side == Engine.WHITE) and "White" or "Black"
+		if analysisMode then
+			statusTitle.Text = (reviewIdx ~= nil)
+				and string.format("Analysis (%d/%d) · %s", reviewIdx, #historyMoves, sideName)
+				or ("Analysis · " .. sideName .. " to move")
+		elseif reviewIdx ~= nil then
 			statusTitle.Text = string.format("Review (%d / %d)", reviewIdx, #historyMoves)
 		elseif status == "timeout" then
 			statusTitle.Text = "Time out (" .. tostring(result) .. ")"
@@ -455,20 +491,51 @@ function M.mount(context)
 		end
 
 		local presetObj = Engine.preset(currentPreset)
-		local modeLabel = twoPlayerMode
-			and ("2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")")
-			or ("Bot: " .. presetObj.label)
-		local whiteEval = (pos.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
+		local modeLabel
+		if analysisMode then
+			modeLabel = "Analysis Engine (" .. presetObj.id .. ")"
+		elseif twoPlayerMode then
+			modeLabel = "2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")"
+		else
+			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
+			modeLabel = string.format("You: %s | Bot: %s", youColor, presetObj.label)
+		end
+
+		local whiteEval = (cur.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
 		updateEvalBar(whiteEval)
 
-		metaLabel.Text = string.format(
-			"%s | %s\nEval %+d cp | d%d (%d nodes)",
-			modeLabel,
-			currentWeights.name or currentWeights.id,
-			whiteEval,
-			lastTelemetry.depth or 0,
-			lastTelemetry.nodes or 0
-		)
+		local evalStr
+		if math.abs(whiteEval) >= 900000 then
+			local plies = math.max(1, 1000000 - math.abs(whiteEval))
+			evalStr = (whiteEval > 0 and "+M" or "-M") .. tostring(math.ceil(plies / 2))
+		else
+			evalStr = string.format("%+.2f", whiteEval / 100)
+		end
+
+		if analysisMode and analysisLineText ~= "" then
+			metaLabel.Text = string.format(
+				"Eval %s (d%d) · %s",
+				evalStr,
+				lastTelemetry.depth or 0,
+				analysisLineText
+			)
+		else
+			metaLabel.Text = string.format(
+				"%s | %s\nEval %s | d%d (%d nodes)",
+				modeLabel,
+				currentWeights.name or currentWeights.id,
+				evalStr,
+				lastTelemetry.depth or 0,
+				lastTelemetry.nodes or 0
+			)
+		end
+
+		local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
+		if op.eco and op.eco ~= "-" then
+			openingLabel.Text = string.format("%s · %s", op.eco, op.name)
+		else
+			openingLabel.Text = "Opening: " .. tostring(op.name or "Starting Position")
+		end
 
 		local wCap, bCap, matDiff = computeCaptured(cur)
 		local matStr = (matDiff == 0) and "Even" or string.format("%+d", matDiff)
@@ -484,8 +551,8 @@ function M.mount(context)
 			local lines = {}
 			for i = 1, #sanLog, 2 do
 				local n = math.floor((i - 1) / 2) + 1
-				local w = sanLog[i] or ""
-				local bl = sanLog[i + 1]
+				local w = (sanLog[i] or "") .. (sanAnnotations[i] or "")
+				local bl = sanLog[i + 1] and ((sanLog[i + 1] or "") .. (sanAnnotations[i + 1] or "")) or nil
 				if reviewIdx == i then w = "[" .. w .. "]" end
 				if bl and reviewIdx == (i + 1) then bl = "[" .. bl .. "]" end
 				lines[#lines + 1] = bl and string.format("%d. %s %s", n, w, bl) or string.format("%d. %s", n, w)
@@ -494,22 +561,63 @@ function M.mount(context)
 		end
 	end
 
+	local function runLiveAnalysis(targetPos)
+		if not analysisMode or not app.alive then return end
+		analysisToken = analysisToken + 1
+		local myAna = analysisToken
+		local snap = Engine.clone(targetPos)
+		spawnTask(function()
+			local res = Engine.analyze(snap, {
+				timeLimit = 0.75,
+				maxDepth = 6,
+				weights = currentWeights,
+				repCounts = (reviewIdx == nil) and repCounts or nil,
+			})
+			if not app.alive or not analysisMode or myAna ~= analysisToken then return end
+			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
+			if res.pvSAN and #res.pvSAN > 0 then
+				local pvList = {}
+				for i = 1, math.min(4, #res.pvSAN) do
+					pvList[i] = res.pvSAN[i]
+				end
+				analysisLineText = table.concat(pvList, " ")
+			else
+				analysisLineText = ""
+			end
+			if res.bestMove then
+				boardView.setArrow(res.bestMove.from, res.bestMove.to, currentTheme.accent)
+			else
+				boardView.clearArrow()
+			end
+			updateSidebar(snap)
+			if res.bestSAN then
+				notify(string.format("Best: %s · %s", res.bestSAN, analysisLineText))
+			end
+		end)
+	end
+
 	local function syncBoard()
 		if reviewIdx ~= nil then
 			local rPos, rLast = buildPositionAt(reviewIdx)
 			boardView.setInteractive(false, 0)
 			boardView.setPosition(rPos, rLast, flipped)
 			updateSidebar(rPos)
+			if analysisMode then
+				runLiveAnalysis(rPos)
+			end
 			return
 		end
 		local _, ended = Engine.gameStatus(pos, repCounts)
 		local isOver = (ended ~= nil) or (clockExpiredResult ~= nil)
 		local last = historyMoves[#historyMoves]
-		local allowInput = (not isOver) and (not botThinking) and (twoPlayerMode or pos.side == humanSide)
-		local activeSide = twoPlayerMode and 0 or humanSide
+		local allowInput = (not isOver) and (not botThinking) and (analysisMode or twoPlayerMode or pos.side == humanSide)
+		local activeSide = (analysisMode or twoPlayerMode) and 0 or humanSide
 		boardView.setInteractive(allowInput, activeSide)
 		boardView.setPosition(pos, last, flipped)
 		updateSidebar(pos)
+		if analysisMode then
+			runLiveAnalysis(pos)
+		end
 	end
 
 	local function startClockLoop()
@@ -528,7 +636,7 @@ function M.mount(context)
 				local dt = now - lastT
 				lastT = now
 				local _, ended = Engine.gameStatus(pos, repCounts)
-				if not ended and not clockExpiredResult and #historyMoves > 0 then
+				if not analysisMode and not ended and not clockExpiredResult and #historyMoves > 0 then
 					if pos.side == Engine.WHITE then
 						whiteClock = math.max(0, whiteClock - dt)
 						if whiteClock <= 0 then
@@ -566,10 +674,11 @@ function M.mount(context)
 		local mover = pos.side
 		local san = Engine.toSAN(pos, move)
 		sanLog[#sanLog + 1] = san
+		sanAnnotations[#sanLog] = nil
 		historyStates[#historyStates + 1] = Engine.applyMove(pos, move)
 		historyMoves[#historyMoves + 1] = move
 
-		if tcObj.inc > 0 then
+		if tcObj.inc > 0 and not analysisMode then
 			if mover == Engine.WHITE then whiteClock = whiteClock + tcObj.inc
 			else blackClock = blackClock + tcObj.inc end
 		end
@@ -614,6 +723,7 @@ function M.mount(context)
 	local startRelayPoller
 	local function triggerBotMove(forcePlay)
 		if not app.alive or botThinking or clockExpiredResult then return end
+		if analysisMode and not forcePlay then return end
 		if not forcePlay and (twoPlayerMode or pos.side == humanSide) then return end
 		local _, ended = Engine.gameStatus(pos, repCounts)
 		if ended then return end
@@ -644,36 +754,28 @@ function M.mount(context)
 
 	local function showHintArrow()
 		if botThinking or clockExpiredResult then return end
-		local _, ended = Engine.gameStatus(pos, repCounts)
+		local targetPos = (reviewIdx ~= nil) and select(1, buildPositionAt(reviewIdx)) or pos
+		local _, ended = Engine.gameStatus(targetPos, (reviewIdx == nil) and repCounts or nil)
 		if ended then return end
 		searchToken = searchToken + 1
 		local myToken = searchToken
 		botThinking = true
 		syncBoard()
 		spawnTask(function()
-			local best, score, nodes, depth, pv = Engine.search(pos, {
-				preset = currentPreset,
+			local res = Engine.analyze(targetPos, {
+				timeLimit = 1.0,
+				maxDepth = 6,
 				weights = currentWeights,
-				repCounts = repCounts,
-				useBook = false,
+				repCounts = (reviewIdx == nil) and repCounts or nil,
 			})
 			if not app.alive or myToken ~= searchToken then return end
 			botThinking = false
-			lastTelemetry = { score = score or 0, depth = depth or 0, nodes = nodes or 0 }
-			syncBoard()
-			if best then
-				boardView.setArrow(best.from, best.to, currentTheme.accent)
-				local lineStr = Engine.toSAN(pos, best)
-				if pv and #pv > 1 then
-					local cloneP = Engine.clone(pos)
-					local parts = {}
-					for i = 1, math.min(4, #pv) do
-						parts[#parts + 1] = Engine.toSAN(cloneP, pv[i])
-						Engine.applyMove(cloneP, pv[i])
-					end
-					lineStr = table.concat(parts, " ")
-				end
-				notify(string.format("Hint: %s (%+d cp, d%d)", lineStr, score or 0, depth or 0))
+			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
+			updateSidebar(targetPos)
+			if res.bestMove then
+				boardView.setArrow(res.bestMove.from, res.bestMove.to, currentTheme.accent)
+				local pvText = (res.pvSAN and #res.pvSAN > 0) and table.concat(res.pvSAN, " ") or tostring(res.bestSAN)
+				notify(string.format("Hint: %s (%+d cp, d%d)", pvText, res.score or 0, res.depth or 0))
 			end
 		end)
 	end
@@ -708,6 +810,7 @@ function M.mount(context)
 	local function onUserMove(move)
 		if botThinking or clockExpiredResult then return end
 		local san, result = commitMove(move)
+		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
 			spawnTask(function()
 				local ok, errMsg = relay.sendMove({
@@ -727,7 +830,7 @@ function M.mount(context)
 	boardView = BoardUI.create(boardHolder, {
 		theme = currentTheme,
 		flipped = flipped,
-		humanSide = humanSide,
+		humanSide = (analysisMode or twoPlayerMode) and 0 or humanSide,
 		assetBaseUrl = context.assetBaseUrl,
 		assetCacheDir = context.assetCacheDir,
 		disableCustomAssets = context.disableCustomAssets,
@@ -738,14 +841,16 @@ function M.mount(context)
 
 	function app.newGame()
 		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
 		botThinking = false
 		reviewIdx = nil
 		clockExpiredResult = nil
 		pos = Engine.initialPosition()
 		startFEN = nil
-		historyMoves, historyStates, sanLog = {}, {}, {}
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+		analysisLineText = ""
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		if twoPlayerMode and relay.enabled and relay.mode == "file" then
@@ -758,7 +863,7 @@ function M.mount(context)
 		notify("Started new game")
 		if twoPlayerMode then
 			startRelayPoller()
-		elseif pos.side ~= humanSide then
+		elseif not analysisMode and pos.side ~= humanSide then
 			triggerBotMove()
 		end
 	end
@@ -771,7 +876,7 @@ function M.mount(context)
 		reviewIdx = nil
 		clockExpiredResult = nil
 		boardView.clearArrow()
-		local steps = (not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
+		local steps = (not analysisMode and not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
 			return
@@ -783,6 +888,7 @@ function M.mount(context)
 			end
 			local m = table.remove(historyMoves)
 			local prev = table.remove(historyStates)
+			table.remove(sanAnnotations, #sanLog)
 			table.remove(sanLog)
 			Engine.unmake(pos, m, prev)
 		end
@@ -790,11 +896,126 @@ function M.mount(context)
 		notify("Undid move")
 	end
 
-	function app.flipBoard()
+	function app.swapSide()
+		if botThinking then
+			searchToken = searchToken + 1
+			botThinking = false
+		end
+		humanSide = -humanSide
+		flipped = (humanSide == Engine.BLACK)
+		vault.setSetting("flipped", flipped)
+		syncBoard()
+		notify(humanSide == Engine.WHITE and "Playing as White (White bottom)" or "Playing as Black (Black bottom)")
+		if twoPlayerMode then
+			startRelayPoller()
+		elseif not analysisMode and pos.side ~= humanSide then
+			triggerBotMove()
+		end
+	end
+
+	function app.rotateBoard()
 		flipped = not flipped
 		vault.setSetting("flipped", flipped)
 		boardView.setFlipped(flipped)
-		notify(flipped and "Board flipped (Black bottom)" or "Board flipped (White bottom)")
+		notify(flipped and "Board view: Black bottom" or "Board view: White bottom")
+	end
+
+	-- Flip Side button / SDK Flip: in Bot mode swaps player White <-> Black AND flips board!
+	-- In 2P Relay or Analysis mode, rotates visual board orientation.
+	function app.flipBoard()
+		if not twoPlayerMode and not analysisMode then
+			app.swapSide()
+		else
+			app.rotateBoard()
+		end
+	end
+
+	function app.toggleAnalysis()
+		analysisMode = not analysisMode
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		analysisLineText = ""
+		if not analysisMode then
+			boardView.clearArrow()
+		end
+		refreshAnalyzeButtonStyle()
+		syncBoard()
+		notify(analysisMode and "Analysis Mode ON (Free move + live engine)" or "Analysis Mode OFF")
+		if not analysisMode and not twoPlayerMode and reviewIdx == nil and pos.side ~= humanSide then
+			triggerBotMove()
+		end
+	end
+
+	function app.reviewGame()
+		if #historyMoves == 0 then
+			notify("Play or import a game first to review")
+			return
+		end
+		if botThinking then
+			searchToken = searchToken + 1
+			botThinking = false
+		end
+		analysisToken = analysisToken + 1
+		local myAna = analysisToken
+		notify("Analyzing game (" .. tostring(#historyMoves) .. " plies)...")
+
+		spawnTask(function()
+			local p = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
+			local wLoss, wCnt, bLoss, bCnt = 0, 0, 0, 0
+			local blunders, mistakes = 0, 0
+
+			for i = 1, #historyMoves do
+				if not app.alive or myAna ~= analysisToken then return end
+				local m = historyMoves[i]
+				local mover = p.side
+				local beforeBest, beforeScore = Engine.search(p, {
+					maxDepth = 4,
+					timeLimit = 0.25,
+					weights = currentWeights,
+					useBook = false,
+				})
+				Engine.applyMove(p, m)
+				local _, afterOppScore = Engine.search(p, {
+					maxDepth = 3,
+					timeLimit = 0.20,
+					weights = currentWeights,
+					useBook = false,
+				})
+				local playedScore = -(afterOppScore or 0)
+				local isBestMove = beforeBest and (beforeBest.from == m.from and beforeBest.to == m.to and beforeBest.promo == m.promo)
+				local loss = isBestMove and 0 or math.max(0, (beforeScore or 0) - playedScore)
+				if loss > 1000 then loss = 600 end
+
+				local tag = ""
+				if loss >= 250 then
+					tag = "??"
+					blunders = blunders + 1
+				elseif loss >= 100 then
+					tag = "?"
+					mistakes = mistakes + 1
+				elseif loss >= 45 then
+					tag = "?!"
+				end
+				sanAnnotations[i] = tag
+
+				if mover == Engine.WHITE then
+					wLoss = wLoss + loss
+					wCnt = wCnt + 1
+				else
+					bLoss = bLoss + loss
+					bCnt = bCnt + 1
+				end
+			end
+
+			if not app.alive or myAna ~= analysisToken then return end
+			local wAvg = (wCnt > 0) and (wLoss / wCnt) or 0
+			local bAvg = (bCnt > 0) and (bLoss / bCnt) or 0
+			local wAcc = math.max(0, math.min(100, math.floor(103 * math.exp(-0.004 * wAvg) + 0.5)))
+			local bAcc = math.max(0, math.min(100, math.floor(103 * math.exp(-0.004 * bAvg) + 0.5)))
+			updateSidebar()
+			notify(string.format("Review: W %d%% | B %d%% (%d??, %d?)", wAcc, bAcc, blunders, mistakes))
+		end)
 	end
 
 	function app.setPreset(presetId)
@@ -826,6 +1047,7 @@ function M.mount(context)
 		sideStroke.Color = Win.color3(currentTheme.border)
 		statusTitle.TextColor3 = Win.color3(currentTheme.text)
 		metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
+		openingLabel.TextColor3 = Win.color3(currentTheme.accent)
 		clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
 		toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
@@ -836,6 +1058,7 @@ function M.mount(context)
 			item.btn.TextColor3 = Win.color3(currentTheme.text)
 			item.stroke.Color = Win.color3(currentTheme.border)
 		end
+		refreshAnalyzeButtonStyle()
 		if app.palette then app.palette.applyTheme(currentTheme) end
 		notify("Theme: " .. currentTheme.name)
 	end
@@ -854,12 +1077,13 @@ function M.mount(context)
 			return false
 		end
 		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
 		botThinking = false
 		reviewIdx = nil
 		clockExpiredResult = nil
 		pos = parsed
 		startFEN = fen
-		historyMoves, historyStates, sanLog = {}, {}, {}
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		boardView.clearArrow()
 		syncBoard()
@@ -874,12 +1098,13 @@ function M.mount(context)
 			return false
 		end
 		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
 		botThinking = false
 		reviewIdx = nil
 		clockExpiredResult = nil
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
-		historyMoves, historyStates, sanLog = {}, {}, {}
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		boardView.clearArrow()
 		for i = 1, #parsed.moves do
@@ -893,6 +1118,17 @@ function M.mount(context)
 		syncBoard()
 		notify("Imported PGN (" .. tostring(#historyMoves) .. " plies)")
 		return true
+	end
+
+	function app.getState()
+		return {
+			humanSide = humanSide,
+			flipped = flipped,
+			preset = currentPreset,
+			analysisMode = analysisMode,
+			twoPlayerMode = twoPlayerMode,
+			opening = Engine.detectOpening(historyMoves, startFEN, reviewIdx),
+		}
 	end
 
 	function app.stepReview(delta)
@@ -918,6 +1154,7 @@ function M.mount(context)
 		if not app.alive then return end
 		app.alive = false
 		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
 		relayToken = relayToken + 1
 		clockToken = clockToken + 1
 		botThinking = false
@@ -927,46 +1164,69 @@ function M.mount(context)
 		end
 	end
 
+	local function buildLevelSubmenu()
+		local sub = {}
+		for _, preset in ipairs(Engine.PRESETS) do
+			local activeTag = (preset.id == currentPreset) and " [ACTIVE]" or ""
+			sub[#sub + 1] = {
+				category = "AI ELO",
+				label = preset.label .. activeTag,
+				keywords = "elo bot level difficulty " .. preset.id,
+				run = function() app.setPreset(preset.id) end,
+			}
+		end
+		return sub
+	end
+
 	-- Review controls bar
 	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
 	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
 	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
 	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
 
-	-- Action buttons (2x2)
+	-- 3x2 Action buttons
 	makeStyledButton(btnGrid, "New Game", app.newGame)
 	makeStyledButton(btnGrid, "Undo", app.undo)
-	makeStyledButton(btnGrid, "Flip Board", app.flipBoard)
+	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
+	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
 	makeStyledButton(btnGrid, "Hint", showHintArrow)
+	makeStyledButton(btnGrid, "Level", function()
+		app.palette.openSubmenu("Change Bot AI Difficulty", buildLevelSubmenu, "Filter bot level...")
+	end)
+	refreshAnalyzeButtonStyle()
 
 	local function buildCommands()
 		local cmds = {
+			{
+				category = "AI ELO",
+				label = "Change Bot Difficulty / Level...",
+				keywords = "bot ai elo level strength depth difficulty",
+				placeholder = "Choose bot ELO preset...",
+				submenu = buildLevelSubmenu,
+			},
+			{
+				category = "Analysis",
+				label = analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode",
+				keywords = "analyze engine eval pv arrow stockfish",
+				run = app.toggleAnalysis,
+			},
+			{
+				category = "Analysis",
+				label = "Review Full Game (Accuracy & Blunders)",
+				keywords = "analyze game review accuracy blunder mistake",
+				run = app.reviewGame,
+			},
+			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
+			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
-			{ category = "Game", label = "Flip Board", keywords = "rotate orientation", run = app.flipBoard },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
-			{ category = "Game", label = "Show Hint Arrow (Best Move)", keywords = "hint best move arrow analyze", run = showHintArrow },
+			{ category = "Game", label = "Show Hint Arrow (Best Move)", keywords = "hint best move arrow", run = showHintArrow },
 			{
 				category = "Game",
 				label = "Force Bot Move Now",
-				keywords = "ai play move force",
+				keywords = "ai play move force bot",
 				run = function()
 					if not botThinking then triggerBotMove(true) end
-				end,
-			},
-			{
-				category = "Game",
-				label = "Swap Player Side (White / Black)",
-				keywords = "color play black white",
-				run = function()
-					humanSide = -humanSide
-					flipped = (humanSide == Engine.BLACK)
-					syncBoard()
-					notify(humanSide == Engine.WHITE and "Playing as White" or "Playing as Black")
-					if twoPlayerMode then
-						startRelayPoller()
-					elseif pos.side ~= humanSide then
-						triggerBotMove()
-					end
 				end,
 			},
 			{
@@ -1251,21 +1511,22 @@ function M.mount(context)
 			},
 		}
 
+		for _, preset in ipairs(Engine.PRESETS) do
+			local activeTag = (preset.id == currentPreset) and " [ACTIVE]" or ""
+			cmds[#cmds + 1] = {
+				category = "AI ELO",
+				label = "Difficulty: " .. preset.label .. activeTag,
+				keywords = "elo bot ai depth level strength " .. preset.id,
+				run = function() app.setPreset(preset.id) end,
+			}
+		end
+
 		for _, tcItem in ipairs(TIME_CONTROLS) do
 			cmds[#cmds + 1] = {
 				category = "Clock",
 				label = "Time Control: " .. tcItem.label,
 				keywords = "clock timer blitz rapid bullet " .. tcItem.id,
 				run = function() app.setTimeControl(tcItem.id) end,
-			}
-		end
-
-		for _, preset in ipairs(Engine.PRESETS) do
-			cmds[#cmds + 1] = {
-				category = "AI ELO",
-				label = "Difficulty: " .. preset.label,
-				keywords = "elo bot ai depth " .. preset.id,
-				run = function() app.setPreset(preset.id) end,
 			}
 		end
 
@@ -1308,6 +1569,8 @@ function M.mount(context)
 	startClockLoop()
 	if twoPlayerMode and relay.enabled then
 		startRelayPoller()
+	elseif not analysisMode and not twoPlayerMode and pos.side ~= humanSide then
+		triggerBotMove()
 	end
 	return app
 end

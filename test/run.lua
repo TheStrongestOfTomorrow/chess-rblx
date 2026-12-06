@@ -196,6 +196,57 @@ do
 	-- Opening book
 	local bm = Engine.bookMove(Engine.initialPosition(), { deterministic = true })
 	check("Opening book returns legal move on startpos", bm ~= nil and Engine.toUCI(bm) == "e2e4")
+
+	-- Static Exchange Evaluation (SEE)
+	local seePos1 = Engine.fromFEN("4k3/8/8/3p4/4R3/8/8/3QK3 w - - 0 1")
+	-- White Queen on d1 takes d5 pawn? Let's test QxP defended by pawn vs RxP defended by pawn
+	local seeLosePos = Engine.fromFEN("4k3/8/2p5/3p4/8/3Q4/8/4K3 w - - 0 1")
+	local qxP = Engine.matchUCI(seeLosePos, "d3d5")
+	check("SEE detects QxP defended by pawn is losing (< 0)", qxP ~= nil and Engine.see(seeLosePos.board, qxP, Engine.DEFAULT_WEIGHTS.values) < -500)
+
+	local seeWinPos = Engine.fromFEN("4k3/8/2p5/3r4/8/4N3/8/4K3 w - - 0 1")
+	local nxR = Engine.matchUCI(seeWinPos, "e3d5")
+	check("SEE detects NxR defended by pawn is winning (> 0)", nxR ~= nil and Engine.see(seeWinPos.board, nxR, Engine.DEFAULT_WEIGHTS.values) > 100)
+
+	-- Mate-in-2 & tactical analysis
+	-- White: Qa4, Bd5? No, simple mate-in-2: 1. Qg6+ Kh8 2. Qh7# or 1. Qa8+ Kh7 2. Qg8#? Let's use clean forced mate in 2:
+	-- White Kg1, Qc6, Rb1; Black Kg8, pawns f7, g7, h7 -> 1. Qe8+?? No rook on f8.
+	-- Classic back-rank mate-in-2: White Kg1, Qc2, Rd1; Black Kg8, Re8, pawns f7, g7, h7 -> 1. Rd8 Rxd8 -> wait Qc8!
+	-- White: Kg1, Re1, Qa4; Black: Kg8, pawns g7, h7, Rf8 -> 1. Rxe8!! Qxe8? No, simple:
+	-- White: Kf6, Qg5, Black: Kh8, pawn h7 -> 1. Qg7# (mate in 1). What about 2 moves:
+	-- White: Kf6, Qe4; Black: Kh8, pawns g8? Let's use a 100% forced Mate-in-2:
+	-- White: Kf6, Qb3; Black: Kh8 -> 1. Qf7 (or Qh3) -> 2. Qg7#
+	local m2Pos = Engine.fromFEN("7k/8/5K2/8/8/1Q6/8/8 w - - 0 1")
+	local anaM2 = Engine.analyze(m2Pos, { maxDepth = 5, timeLimit = 1.5 })
+	check("Engine.analyze finds Mate-in-2", anaM2.bestMove ~= nil and anaM2.score > 900000 and #anaM2.pvSAN >= 2)
+
+	-- Philidor's Legacy smothered Mate-in-3: 1. Nh6+ Kh8 2. Qg8+ Rxg8 3. Nf7#
+	local m3Pos = Engine.fromFEN("5rk1/5Npp/8/8/8/1Q6/8/6K1 w - - 0 1")
+	local anaM3 = Engine.analyze(m3Pos, { maxDepth = 5, timeLimit = 2.0 })
+	check("Engine.analyze finds Philidor's Legacy Smothered M3", anaM3.bestUCI == "f7h6" and anaM3.score > 900000)
+
+	-- ECO Opening & Gambit Detection (Lichess / Chess.com style + transpositions)
+	local pEvans = Engine.importPGN("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4 *")
+	local opEvans = Engine.detectOpening(pEvans.moves)
+	checkEq("Evans Gambit detected", opEvans.eco .. " " .. opEvans.name, "C51 Italian: Evans Gambit")
+
+	local pKG = Engine.importPGN("1. e4 e5 2. f4 *")
+	local opKG = Engine.detectOpening(pKG.moves)
+	checkEq("King's Gambit detected", opKG.eco .. " " .. opKG.name, "C30 King's Gambit")
+
+	local pQG = Engine.importPGN("1. d4 d5 2. c4 *")
+	local opQG = Engine.detectOpening(pQG.moves)
+	checkEq("Queen's Gambit detected", opQG.eco .. " " .. opQG.name, "D06 Queen's Gambit")
+
+	-- Transposition test: 1. e4 e6 2. d4 d5 == 1. d4 d5 2. e4 e6 (French Defense C00)
+	local pFrT = Engine.importPGN("1. d4 e6 2. e4 d5 *")
+	local opFrT = Engine.detectOpening(pFrT.moves)
+	checkEq("Transposition to French Defense detected", opFrT.eco .. " " .. opFrT.name, "C00 French Defense")
+
+	-- King safety / positional test: castled king with intact f2/g2/h2 pawn shield beats exposed king
+	local safePos = Engine.evaluate(Engine.fromFEN("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 6"))
+	local exposedPos = Engine.evaluate(Engine.fromFEN("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2P2/R1BQ1RK1 w - - 0 6"))
+	check("King pawn-shield evaluation rewards intact castled shelter", safePos > exposedPos + 90)
 end
 
 print("\n=== 5. Mods, Encrypted Vault, writefile/readfile FS & Relay ===")
@@ -455,9 +506,38 @@ do
 	local app = App.mount({ theme = "slate_dark", timeControl = "5+0" })
 	check("App.mount mounts ScreenGui workbench", app ~= nil and app.alive == true)
 	check("Executor auto-cache downloaded 12 piece PNGs", uiHttpHits == 12)
-	check("App PGN import + review step works", app.importPGN("1. e4 e5 2. Nf3 Nc6 *"))
-	app.stepReview(-1)
+	check("App PGN import + review step works", app.importPGN("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4 *"))
+	checkEq("App detects opening & gambit live", app.getState().opening.name, "Italian: Evans Gambit")
+	app.stepReview(-5)
+	checkEq("Review stepping updates opening dynamically", app.getState().opening.name, "King's Pawn: Open Game")
 	app.stepReview("end")
+
+	-- Ctrl+K palette visibility check (must include all commands > 28 and AI ELO options)
+	app.palette.open()
+	local palItems = app.palette.getFiltered()
+	local hasBotDifficulty = false
+	for _, item in ipairs(palItems) do
+		if item.category == "AI ELO" then hasBotDifficulty = true break end
+	end
+	check("Ctrl+K unfiltered list shows all commands (>28) including AI ELO", #palItems > 28 and hasBotDifficulty)
+	app.palette.close()
+
+	-- Flip Side must swap human side WHITE -> BLACK, flip board, and trigger bot White move
+	app.newGame()
+	checkEq("Default humanSide is White", app.getState().humanSide, Engine.WHITE)
+	app.flipBoard()
+	local stFlipped = app.getState()
+	check("flipBoard swaps humanSide to Black, flips board, and lets Bot play White",
+		stFlipped.humanSide == Engine.BLACK and stFlipped.flipped == true and stFlipped.opening.ply >= 1)
+
+	-- Live Analysis Mode & Full Game Review checks
+	app.toggleAnalysis()
+	checkEq("toggleAnalysis activates Analysis Mode", app.getState().analysisMode, true)
+	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0")
+	app.reviewGame()
+	app.toggleAnalysis()
+	checkEq("toggleAnalysis exits Analysis Mode", app.getState().analysisMode, false)
+
 	app.unload()
 	check("App.unload destroys ScreenGui cleanly", app.alive == false)
 
@@ -473,6 +553,8 @@ do
 	check("SDK headless boot", sdk ~= nil and sdk.alive == true and sdk.headless == true)
 	local m, _, _, d = sdk.Search("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", { maxDepth = 2, timeLimit = 1.0 })
 	check("SDK Search returns opening move", m ~= nil and d >= 1)
+	local ana = sdk.Analyze("6k1/5ppp/8/8/8/8/5PPP/4Q1K1 w - - 0 1", { maxDepth = 3, timeLimit = 1.0 })
+	check("SDK Analyze returns bestSAN + pvSAN", ana ~= nil and ana.bestSAN == "Qe8#")
 	sdk.Unload()
 	check("SDK Unload clears slot", sdk.alive == false and rawget(_G, "ChessRBLX") == nil)
 
@@ -486,7 +568,12 @@ do
 		if chunk then
 			local bSdk = chunk({ headless = true })
 			check("dist/chess.lua executes headlessly", bSdk ~= nil and bSdk.Engine ~= nil and bSdk.alive == true)
-			if bSdk then bSdk.Unload() end
+			if bSdk then
+				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
+				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
+				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
+				bSdk.Unload()
+			end
 		end
 	else
 		print("[SKIP] dist/chess.lua not yet built; run tools/bundle.lua first")
