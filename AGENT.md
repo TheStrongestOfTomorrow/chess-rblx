@@ -158,9 +158,6 @@ local sdk = loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrong
 
 ## 6. CI / Automation Notes
 
-`.github/workflows/build.yml` runs on pushes to `main` (ignoring `dist/**`, `README.md`, `AGENT.md`, `AGENTS.md`, `agent.md`):
-1. Installs `luajit` and runs `luajit test/run.lua`.
-2. Runs `luajit tools/bundle.lua` to regenerate `dist/chess.lua` and `dist/chess.manifest.json`.
-3. Re-runs `luajit test/run.lua` (which loads and tests `dist/chess.lua`).
-4. Updates the `<!-- LOADSTRING_START -->` ... `<!-- LOADSTRING_END -->` section of `README.md` with the repo's raw GitHub URL.
-5. Commits and pushes updated `dist/` + `README.md` back to `main` as `github-actions[bot]`.
+- **`.github/workflows/build.yml`** runs on pushes/PRs to `main` (ignoring `dist/**`, `README.md`, `LICENSE`, `AGENT.md`): installs `luajit`, verifies `test/run.lua` and `tools/bundle.lua`, updates `dist/` + `README.md` on `main`, and pushes as `github-actions[bot]`.
+- **`.github/workflows/elo-benchmark.yml`** runs on PRs touching `src/core/**`, `mods/**`, or `tools/**`: runs the tactical/NPS suite, verifies UCI + 475-dim sparse features, plays timed Stockfish `UCI_Elo` calibration games, and plays a self-play gauntlet vs `origin/main`.
+- **`.github/workflows/train-stockfish.yml`** runs automatically every **Monday & Saturday at `00:00 UTC` (`05:30 AM IST`)** and on manual `workflow_dispatch`: caches and incrementally grows `.cache/sf_dataset.jsonl` (`+3,000` fresh positions/run up to `60,000`), distills Stockfish evaluations via Adam Texel tuning (`tools/train_stockfish.py`), verifies both tactical & self-play Elo gates plus `test/run.lua` + `tools/bundle.lua`, and pushes updated `src/core/evaluate.lua` + `dist/chess.lua` directly to `main` (Option B, with PR fallback if protected).

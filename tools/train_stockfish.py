@@ -314,6 +314,8 @@ def generate_and_label_positions(
     sf_depth: int,
     dataset_path: Path,
     seed: int = 42,
+    grow_positions: int = 0,
+    max_positions: int = 60000,
 ) -> List[Tuple[str, int]]:
     existing: Dict[str, int] = {}
     if dataset_path.exists():
@@ -325,9 +327,14 @@ def generate_and_label_positions(
                 rec = json.loads(line)
                 existing[rec["fen"]] = int(rec["cp"])
 
-    if len(existing) >= target_count:
-        items = list(existing.items())[:target_count]
-        return items
+    if grow_positions > 0 and len(existing) > 0:
+        goal = min(max_positions, max(target_count, len(existing) + grow_positions))
+    else:
+        goal = min(max_positions, target_count)
+
+    if len(existing) >= goal:
+        print(f"Dataset ready from cache: {len(existing)} labeled quiet positions (using {goal})")
+        return list(existing.items())[:goal]
 
     rng = random.Random(seed)
     sf = UCIEngine([sf_path])
@@ -336,28 +343,6 @@ def generate_and_label_positions(
     sf.setoption("UCI_LimitStrength", "false")
     sf.isready()
 
-    lua_helper = (
-        'package.path = "./?.lua;./?/init.lua;" .. package.path; '
-        'local E = require("src.core.engine"); '
-        'local line = io.read("*l"); '
-        'while line do '
-        '  local fen, n = line:match("^([^\t]+)\t(%d+)$"); '
-        '  local p = fen == "startpos" and E.initialPosition() or E.fromFEN(fen); '
-        '  local out = {}; '
-        '  if p then '
-        '    local mvs = E.legalMoves(p); '
-        '    for i = 1, #mvs do '
-        '      local m = mvs[i]; '
-        '      if m.cap == 0 and m.promo == 0 then out[#out+1] = E.toUCI(m) end '
-        '    end; '
-        '    if #out == 0 then for i = 1, #mvs do out[#out+1] = E.toUCI(mvs[i]) end end; '
-        '  end; '
-        '  io.write(table.concat(out, " ") .. "\\n"); io.flush(); '
-        '  line = io.read("*l"); '
-        'end'
-    )
-
-    # Pure Python fast rollout using Stockfish Skill Level 5 + random plies, extracting FENs via board helper
     fen_extractor_lua = (
         'package.path = "./?.lua;./?/init.lua;" .. package.path; '
         'local E = require("src.core.engine"); '
@@ -371,9 +356,14 @@ def generate_and_label_positions(
         '  local st = E.gameStatus(p); '
         '  local mvs = E.legalMoves(p); '
         '  local quiet = (st == "ongoing") and (#mvs > 0); '
-        '  local ucis = {}; '
-        '  for i = 1, #mvs do ucis[i] = E.toUCI(mvs[i]) end; '
-        '  io.write(E.toFEN(p) .. "\\t" .. (quiet and "1" or "0") .. "\\t" .. table.concat(ucis, " ") .. "\\n"); '
+        '  local ucis, quiets = {}, {}; '
+        '  for i = 1, #mvs do '
+        '    local m = mvs[i]; '
+        '    local u = E.toUCI(m); '
+        '    ucis[i] = u; '
+        '    if m.cap == 0 and m.promo == 0 then quiets[#quiets + 1] = u end; '
+        '  end; '
+        '  io.write(E.toFEN(p) .. "\\t" .. (quiet and "1" or "0") .. "\\t" .. table.concat(ucis, " ") .. "\\t" .. table.concat(quiets, " ") .. "\\n"); '
         '  io.flush(); '
         'end'
     )
@@ -396,7 +386,7 @@ def generate_and_label_positions(
         env=env,
     )
 
-    def inspect_line(moves: List[str]) -> Tuple[str, bool, List[str]]:
+    def inspect_line(moves: List[str]) -> Tuple[str, bool, List[str], set]:
         assert board_proc.stdin is not None and board_proc.stdout is not None
         board_proc.stdin.write(" ".join(moves) + "\n")
         board_proc.stdin.flush()
@@ -405,33 +395,34 @@ def generate_and_label_positions(
         fen = parts[0]
         quiet = parts[1] == "1"
         legal = parts[2].split() if len(parts) > 2 and parts[2] else []
-        return fen, quiet, legal
+        quiet_set = set(parts[3].split()) if len(parts) > 3 and parts[3] else set()
+        return fen, quiet, legal, quiet_set
 
     dataset_path.parent.mkdir(parents=True, exist_ok=True)
     added = 0
     try:
         with dataset_path.open("a", encoding="utf-8") as out_f:
             sf.ucinewgame()
-            while len(existing) < target_count:
+            while len(existing) < goal:
                 moves = list(rng.choice(OPENINGS_POOL))
-                # Play 3..8 randomized legal moves for diverse middlegame/endgame branches
+                # Play 2..7 randomized legal moves for diverse middlegame/endgame branches
                 for _ in range(rng.randint(2, 7)):
-                    _, _, legal = inspect_line(moves)
+                    _, _, legal, _ = inspect_line(moves)
                     if not legal:
                         break
                     moves.append(rng.choice(legal))
 
                 for ply in range(60):
-                    fen, quiet, legal = inspect_line(moves)
+                    fen, quiet, legal, quiet_set = inspect_line(moves)
                     if not legal:
                         break
-                    # Sample every few plies when quiet
+                    # Sample every few plies when not in check
                     if quiet and (ply % 2 == 0 or rng.random() < 0.35) and fen not in existing:
                         best, cp, mate = sf.go(fen=fen, depth=sf_depth)
                         if best in ("0000", "(none)"):
                             break
-                        # Skip noisy tactical captures where Stockfish's best move is an obvious capture/promotion
-                        is_tactical = len(best) > 4
+                        # Exact quiet-position filter: skip positions whose Stockfish best move is a capture or promotion
+                        is_tactical = best not in quiet_set
                         if mate is not None:
                             white_cp = (1400 if mate > 0 else -1400) * (1 if (len(moves) % 2 == 0) else -1)
                         elif cp is not None:
@@ -444,7 +435,7 @@ def generate_and_label_positions(
                             existing[fen] = white_cp
                             out_f.write(json.dumps({"fen": fen, "cp": white_cp}) + "\n")
                             added += 1
-                            if len(existing) >= target_count:
+                            if len(existing) >= goal:
                                 break
 
                     # Advance game with mixture of Stockfish move & occasional suboptimal move for diverse imbalance
@@ -460,8 +451,8 @@ def generate_and_label_positions(
         board_proc.kill()
         Path(helper_path).unlink(missing_ok=True)
 
-    print(f"Dataset ready: {len(existing)} labeled quiet positions ({added} newly generated)")
-    return list(existing.items())[:target_count]
+    print(f"Dataset ready: {len(existing)} labeled quiet positions ({added} newly generated, seed={seed})")
+    return list(existing.items())[:goal]
 
 
 def sigmoid(x: float) -> float:
@@ -659,13 +650,16 @@ def main() -> None:
     parser.add_argument("--smoke-test", action="store_true", help="Verify pipeline without requiring Stockfish")
     parser.add_argument("--eval-only", action="store_true", help="Run tactical + Stockfish Elo evaluation only")
     parser.add_argument("--stockfish", type=str, default=None, help="Path to Stockfish binary")
-    parser.add_argument("--positions", type=int, default=12000, help="Number of Stockfish-labeled quiet positions")
-    parser.add_argument("--sf-depth", type=int, default=10, help="Stockfish labeling search depth")
-    parser.add_argument("--epochs", type=int, default=200, help="Texel Adam optimization epochs")
+    parser.add_argument("--positions", type=int, default=10000, help="Min Stockfish-labeled quiet positions (on cold cache)")
+    parser.add_argument("--grow-positions", type=int, default=0, help="Extra fresh positions to append if cache already exists")
+    parser.add_argument("--max-positions", type=int, default=60000, help="Maximum total cached positions to keep")
+    parser.add_argument("--seed", type=int, default=42, help="RNG seed for generating new training positions")
+    parser.add_argument("--sf-depth", type=int, default=9, help="Stockfish labeling search depth")
+    parser.add_argument("--epochs", type=int, default=250, help="Texel Adam optimization epochs")
     parser.add_argument("--lr", type=float, default=0.65, help="Adam learning rate")
     parser.add_argument("--dataset", type=str, default=".cache/sf_dataset.jsonl", help="Quiet labeled dataset JSONL")
     parser.add_argument("--out", type=str, default=".cache/trained_eval.json", help="Output JSON weights file")
-    parser.add_argument("--games", type=int, default=12, help="Games for self-play and Stockfish match")
+    parser.add_argument("--games", type=int, default=24, help="Games for self-play and Stockfish match")
     parser.add_argument("--sf-elo", type=int, default=1500, help="Target Stockfish UCI_Elo for calibration match")
     parser.add_argument("--movetime-ms", type=int, default=150, help="Move time (ms) during Elo match")
     parser.add_argument("--min-elo", type=float, default=5.0, help="Min self-play Elo gain required before --apply")
@@ -701,7 +695,15 @@ def main() -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Using Stockfish: {sf_path}")
-    items = generate_and_label_positions(sf_path, args.positions, args.sf_depth, dataset_path)
+    items = generate_and_label_positions(
+        sf_path,
+        args.positions,
+        args.sf_depth,
+        dataset_path,
+        seed=args.seed,
+        grow_positions=args.grow_positions,
+        max_positions=args.max_positions,
+    )
 
     base = json.loads(run_lua("tools/eval_features.lua", ["--dump-baseline"]))
     baseline_vec = [float(x) for x in base["vec"]]
@@ -738,6 +740,11 @@ def main() -> None:
     )
     print(f"Saved trained weights -> {out_path}")
 
+    tac_base = json.loads(run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--json"]))
+    tac_new = json.loads(
+        run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--weightsA", str(out_path), "--json"])
+    )
+
     match_res = json.loads(
         run_lua(
             "tools/arena.lua",
@@ -765,19 +772,22 @@ def main() -> None:
         eval_file=str(out_path),
     )
 
+    tactics_ok = int(tac_new["solved"]) >= min(int(tac_base["solved"]), int(tac_new["total"]) - 1) and int(tac_new["solved"]) >= int(tac_new["total"]) - 1
+    elo_ok = float(match_res["elo"]) >= args.min_elo
     applied = False
-    if args.apply and float(match_res["elo"]) >= args.min_elo:
+    if args.apply and elo_ok and tactics_ok:
         run_lua("tools/eval_features.lua", ["--patch-evaluate", str(out_path)])
         applied = True
 
     summary = "\n".join(
         [
             "### Stockfish Texel Distillation Training Report",
-            f"- **Quiet Positions:** `{len(samples)}` labeled at Stockfish depth `{args.sf_depth}`",
+            f"- **Quiet Positions:** `{len(samples)}` labeled at Stockfish depth `{args.sf_depth}` (seed `{args.seed}`)",
             f"- **Validation BCE Loss:** `{loss0:.6f}` -> `{loss1:.6f}`",
+            f"- **Tactical Gate:** `{tac_new['solved']}/{tac_new['total']}` solved (baseline `{tac_base['solved']}/{tac_base['total']}`, `{tac_new['nps']}` NPS)",
             f"- **Self-Play Gauntlet (Trained vs Current `main`):** `+{match_res['wins']} / ={match_res['draws']} / -{match_res['losses']}` ({match_res['winRate']*100:.1f}%) | **Elo `{match_res['elo']:+.1f} +/- {match_res['ci95']:.1f}`** (LLR `{match_res['llr']:.2f}`)",
             f"- **vs Stockfish (`UCI_Elo {args.sf_elo}`):** `+{sf_res['wins']} / ={sf_res['draws']} / -{sf_res['losses']}` -> Estimated Elo **`{sf_res['estimated_elo']}`**",
-            f"- **Applied to `src/core/evaluate.lua`:** `{applied}` (threshold `+{args.min_elo}` Elo)",
+            f"- **Applied to `src/core/evaluate.lua`:** `{applied}` (gates: `Elo >= +{args.min_elo}` -> `{elo_ok}`, tactics -> `{tactics_ok}`)",
             "",
         ]
     )
