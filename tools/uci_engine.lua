@@ -18,6 +18,7 @@ local state = {
 	weights = Engine.DEFAULT_WEIGHTS,
 	useBook = false,
 	gambitBook = false,
+	limitByPreset = false,
 }
 state.repCounts[Engine.positionKey(state.pos)] = 1
 
@@ -127,7 +128,12 @@ local function handleGo(toks)
 		timeLimit = 1.0
 	end
 
+	local presetObj = Engine.preset(state.preset)
 	local maxDepth = depth or 16
+	if state.limitByPreset then
+		maxDepth = depth and math.min(depth, presetObj.depth) or presetObj.depth
+		timeLimit = math.min(timeLimit, presetObj.time)
+	end
 	local t0 = os.clock()
 	local best, score, nodes, depthReached, pv = Engine.search(state.pos, {
 		preset = state.preset,
@@ -137,6 +143,7 @@ local function handleGo(toks)
 		repCounts = state.repCounts,
 		useBook = state.useBook,
 		gambitBook = state.gambitBook,
+		exact = not state.limitByPreset,
 		frameBudget = 1000.0, -- no cooperative task.wait needed in headless CLI UCI mode
 	})
 	local dt = math.max(0.001, os.clock() - t0)
@@ -186,6 +193,8 @@ local function handleSetOption(line)
 		state.useBook = (string.lower(val) == "true")
 	elseif lname == "gambitbook" then
 		state.gambitBook = (string.lower(val) == "true")
+	elseif lname == "limitbypreset" then
+		state.limitByPreset = (string.lower(val) == "true")
 	end
 end
 
@@ -205,6 +214,7 @@ local function main()
 				out("option name EvalFile type string default default")
 				out("option name UseBook type check default false")
 				out("option name GambitBook type check default false")
+				out("option name LimitByPreset type check default false")
 				out("uciok")
 			elseif cmd == "isready" then
 				out("readyok")

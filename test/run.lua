@@ -274,6 +274,24 @@ do
 	local refutation = Engine.bookMove(antiAlienPos, { deterministic = true, gambitBook = false })
 	check("Mainline book knows Stockfish refutation 7... c5 vs Alien Gambit", refutation ~= nil and Engine.toUCI(refutation) == "c6c5")
 
+	-- Per-preset Multi-PV softmax calibration & lower-level book ply limit
+	check("Beginner & Casual enable human-like Multi-PV softness",
+		(Engine.preset("beginner").noise or 0) > 0 and (Engine.preset("casual").noise or 0) > 0)
+	check("Intermediate, Strong & Expert run exact deterministic search",
+		(Engine.preset("intermediate").noise or 0) == 0 and (Engine.preset("strong").noise or 0) == 0 and (Engine.preset("expert").noise or 0) == 0)
+
+	local mate1Beg = Engine.search(matePos, { preset = "beginner", rng = function() return 0.99 end })
+	check("Beginner still plays obvious Mate-in-1 Qe8#", mate1Beg ~= nil and Engine.toUCI(mate1Beg) == "e1e8")
+
+	local openPos = Engine.initialPosition()
+	local rBest0 = Engine.search(openPos, { preset = "beginner", rng = function() return 0.0 end, useBook = false })
+	local rBestHi = Engine.search(openPos, { preset = "beginner", rng = function() return 0.99 end, useBook = false })
+	check("Beginner Multi-PV softmax picks valid moves across RNG draws", rBest0 ~= nil and rBestHi ~= nil)
+
+	local postBook = Engine.importPGN("1. e4 e5 2. Nf3 Nc6 3. Bb5 *")
+	local _, scBook, nodesBook = Engine.search(postBook.pos, { preset = "beginner", useBook = true, rng = function() return 0.0 end })
+	check("Beginner stops memorizing deep book theory after move 2", (nodesBook or 0) > 1)
+
 	-- Feature extractor alignment with EV.evaluate (crucial for Stockfish Texel distillation)
 	local baseVec = Engine.packWeights(Engine.DEFAULT_WEIGHTS)
 	local maxFeatureDiff = 0

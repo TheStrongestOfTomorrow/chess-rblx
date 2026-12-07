@@ -13,6 +13,7 @@ Usage examples:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import math
@@ -136,6 +137,7 @@ class UCIEngine:
         moves: Optional[List[str]] = None,
         depth: Optional[int] = None,
         movetime_ms: Optional[int] = None,
+        nodes: Optional[int] = None,
     ) -> Tuple[str, Optional[int], Optional[int]]:
         pos_cmd = "position " + (f"fen {fen}" if fen else "startpos")
         if moves:
@@ -143,11 +145,13 @@ class UCIEngine:
         self.send(pos_cmd)
 
         go_parts = ["go"]
+        if nodes is not None:
+            go_parts.extend(["nodes", str(nodes)])
         if depth is not None:
             go_parts.extend(["depth", str(depth)])
         if movetime_ms is not None:
             go_parts.extend(["movetime", str(movetime_ms)])
-        if depth is None and movetime_ms is None:
+        if depth is None and movetime_ms is None and nodes is None:
             go_parts.extend(["movetime", "200"])
         self.send(" ".join(go_parts))
 
@@ -204,19 +208,24 @@ def play_uci_match(
     movetime_ms: int,
     eval_file: Optional[str] = None,
     preset: str = "strong",
+    limit_by_preset: bool = False,
+    use_book: bool = False,
+    sf_nodes: Optional[int] = None,
+    sf_movetime_ms: Optional[int] = None,
 ) -> Dict[str, object]:
     rblx = spawn_chess_rblx()
     sf = UCIEngine([sf_path])
 
     rblx.setoption("Preset", preset)
-    rblx.setoption("UseBook", "false")
+    rblx.setoption("LimitByPreset", "true" if limit_by_preset else "false")
+    rblx.setoption("UseBook", "true" if use_book else "false")
     if eval_file:
         rblx.setoption("EvalFile", eval_file)
     rblx.isready()
 
     sf.setoption("Threads", 1)
     sf.setoption("Hash", 32)
-    if sf_elo >= 1320:
+    if sf_elo >= 1320 and sf_nodes is None:
         sf.setoption("UCI_LimitStrength", "true")
         sf.setoption("UCI_Elo", sf_elo)
     else:
@@ -228,6 +237,7 @@ def play_uci_match(
     draws = 0
     losses = 0
     pairs = max(1, games // 2)
+    sf_ms = sf_movetime_ms or movetime_ms
 
     try:
         for pair_idx in range(pairs):
@@ -240,12 +250,15 @@ def play_uci_match(
                 high_cp_streak = 0
                 low_cp_streak = 0
 
-                for ply in range(130):
+                for ply in range(100):
                     side_is_white = (len(moves) % 2) == 0
                     rblx_turn = side_is_white == rblx_is_white
                     mover = rblx if rblx_turn else sf
 
-                    best, cp, mate = mover.go(moves=moves, movetime_ms=movetime_ms)
+                    if not rblx_turn and sf_nodes is not None:
+                        best, cp, mate = mover.go(moves=moves, nodes=sf_nodes)
+                    else:
+                        best, cp, mate = mover.go(moves=moves, movetime_ms=(movetime_ms if rblx_turn else sf_ms))
                     if best in ("0000", "(none)", "nil"):
                         # Side to move has no legal move: checkmate or stalemate.
                         if mate == 0 or (cp is not None and abs(cp) > 10000):
@@ -260,19 +273,19 @@ def play_uci_match(
                         break
                     if not rblx_turn and cp is not None:
                         rblx_cp = -cp
-                        if rblx_cp >= 900:
+                        if rblx_cp >= 650:
                             high_cp_streak += 1
                             low_cp_streak = 0
-                        elif rblx_cp <= -900:
+                        elif rblx_cp <= -650:
                             low_cp_streak += 1
                             high_cp_streak = 0
                         else:
                             high_cp_streak = 0
                             low_cp_streak = 0
-                        if high_cp_streak >= 3:
+                        if high_cp_streak >= 4:
                             result = 1.0
                             break
-                        if low_cp_streak >= 3:
+                        if low_cp_streak >= 4:
                             result = 0.0
                             break
                     if not rblx_turn and mate is not None and mate == 1:
@@ -466,9 +479,9 @@ def sigmoid(x: float) -> float:
 def train_texel_adam(
     samples: List[Tuple[int, Dict[int, float]]],
     baseline_vec: List[float],
-    epochs: int = 200,
-    lr: float = 0.65,
-    l2_prior: float = 1e-4,
+    epochs: int = 250,
+    lr: float = 0.35,
+    l2_prior: float = 4e-4,
     k_scale: float = 400.0,
 ) -> Tuple[List[float], float, float]:
     dim = len(baseline_vec)
@@ -493,6 +506,55 @@ def train_texel_adam(
             tot -= t * math.log(max(eps, p)) + (1.0 - t) * math.log(max(eps, 1.0 - p))
         return tot / max(1, len(subset))
 
+    def regularize_vec(w_vec) -> None:
+        # Enforce material & positional sanity bounds + left-right file symmetry on non-king PSTs
+        w_vec[0] = max(85.0, min(115.0, float(w_vec[0])))
+        bounds = [(270.0, 380.0), (285.0, 400.0), (450.0, 580.0), (820.0, 1050.0)]
+        for i, (lo, hi) in enumerate(bounds, start=1):
+            w_vec[i] = max(lo, min(hi, float(w_vec[i])))
+        # Left-right file symmetry on PST_PAWN..PST_QUEEN (indices 5..324)
+        for tbl in range(5):
+            base = 5 + tbl * 64
+            for row in range(8):
+                for col in range(4):
+                    a = base + row * 8 + col
+                    b = base + row * 8 + (7 - col)
+                    avg = 0.5 * (float(w_vec[a]) + float(w_vec[b]))
+                    w_vec[a] = avg
+                    w_vec[b] = avg
+        # Unused pawn promotion/start ranks (rank 8 = 5..12, rank 1 = 61..68)
+        for col in range(8):
+            w_vec[5 + col] = 0.0
+            w_vec[5 + 56 + col] = 0.0
+        # Passed pawn monotonicity (indices 453..460: rank 1..8)
+        w_vec[453] = 0.0
+        w_vec[460] = 0.0
+        prev_pp = 0.0
+        for r in range(454, 460):
+            val = max(prev_pp, min(220.0, float(w_vec[r])))
+            w_vec[r] = val
+            prev_pp = val
+        # Positive structural bonuses & penalties
+        scalar_bounds = {
+            461: (5.0, 60.0),   # doubledPawn
+            462: (5.0, 60.0),   # isolatedPawn
+            463: (10.0, 80.0),  # bishopPair
+            464: (5.0, 65.0),   # rookOpenFile
+            465: (0.0, 45.0),   # rookSemiOpen
+            466: (5.0, 65.0),   # rookSeventh
+            467: (0.0, 60.0),   # knightOutpost
+            468: (0.0, 50.0),   # kingShield
+            469: (0.0, 20.0),   # mobilityKnight
+            470: (0.0, 20.0),   # mobilityBishop
+            471: (0.0, 15.0),   # mobilityRook
+            472: (0.0, 12.0),   # mobilityQueen
+            473: (0.0, 45.0),   # devPenalty
+            474: (0.0, 30.0),   # tempo
+        }
+        for idx, (lo, hi) in scalar_bounds.items():
+            if idx < len(w_vec):
+                w_vec[idx] = max(lo, min(hi, float(w_vec[idx])))
+
     try:
         import numpy as np  # type: ignore
 
@@ -501,7 +563,6 @@ def train_texel_adam(
         m = np.zeros(dim, dtype=np.float64)
         v = np.zeros(dim, dtype=np.float64)
 
-        # Build sparse matrix via CSR-like arrays for fast pure-NumPy batch gradients
         n_tr = len(train_data)
         y_tr = np.array([sigmoid(cp * scale_k) for cp, _ in train_data], dtype=np.float64)
         X_tr = np.zeros((n_tr, dim), dtype=np.float64)
@@ -527,11 +588,11 @@ def train_texel_adam(
         best_w = w0.copy()
         beta1, beta2, eps = 0.9, 0.999, 1e-8
 
-        # Anchor Pawn value near 100 cp to maintain centipawn interpretability
         anchor = np.full(dim, l2_prior, dtype=np.float64)
         anchor[0] = 0.05
 
         for ep in range(1, epochs + 1):
+            step_lr = lr * (0.4 + 0.6 * 0.5 * (1.0 + math.cos(math.pi * ep / max(1, epochs))))
             logits = np.clip((X_tr @ w) * scale_k, -30.0, 30.0)
             p = 1.0 / (1.0 + np.exp(-logits))
             grad = (X_tr.T @ (p - y_tr)) * (scale_k / n_tr) + anchor * (w - w0)
@@ -539,10 +600,8 @@ def train_texel_adam(
             v = beta2 * v + (1.0 - beta2) * (grad * grad)
             m_hat = m / (1.0 - beta1 ** ep)
             v_hat = v / (1.0 - beta2 ** ep)
-            w -= lr * m_hat / (np.sqrt(v_hat) + eps)
-            # Keep material values strictly positive & sensible
-            w[0] = np.clip(w[0], 80.0, 125.0)
-            w[1:5] = np.clip(w[1:5], [240.0, 250.0, 420.0, 780.0], [410.0, 430.0, 620.0, 1100.0])
+            w -= step_lr * m_hat / (np.sqrt(v_hat) + eps)
+            regularize_vec(w)
 
             if ep % 10 == 0 or ep == epochs:
                 vl = np_loss(X_val, y_val, w)
@@ -556,7 +615,6 @@ def train_texel_adam(
         return final_vec, init_val_loss, best_val
 
     except ImportError:
-        # Zero-dependency pure Python Adam fallback
         w = list(baseline_vec)
         m = [0.0] * dim
         v = [0.0] * dim
@@ -567,6 +625,7 @@ def train_texel_adam(
         n_tr = max(1, len(train_data))
 
         for ep in range(1, epochs + 1):
+            step_lr = lr * (0.4 + 0.6 * 0.5 * (1.0 + math.cos(math.pi * ep / max(1, epochs))))
             grad = [l2_prior * (w[j] - baseline_vec[j]) for j in range(dim)]
             grad[0] += 0.05 * (w[0] - baseline_vec[0])
             for cp, feat in train_data:
@@ -584,9 +643,9 @@ def train_texel_adam(
             for j in range(dim):
                 m[j] = beta1 * m[j] + (1.0 - beta1) * grad[j]
                 v[j] = beta2 * v[j] + (1.0 - beta2) * grad[j] * grad[j]
-                w[j] -= lr * (m[j] / b1_corr) / (math.sqrt(v[j] / b2_corr) + eps)
+                w[j] -= step_lr * (m[j] / b1_corr) / (math.sqrt(v[j] / b2_corr) + eps)
 
-            w[0] = max(80.0, min(125.0, w[0]))
+            regularize_vec(w)
             vl = eval_loss(val_data, w)
             if vl < best_val:
                 best_val = vl
@@ -645,10 +704,79 @@ def run_smoke_test() -> None:
     print(f"[PASS] Tactical Arena: {tac['solved']}/{tac['total']} solved @ {tac['nps']} NPS")
 
 
+def calibrate_presets(
+    sf_path: str,
+    games: int = 6,
+    movetime_ms: int = 800,
+) -> Tuple[str, Dict[str, object]]:
+    # 1. Internal ladder across Engine.PRESETS (beginner -> casual -> intermediate -> strong -> expert)
+    ladder_raw = run_lua(
+        "tools/arena.lua",
+        ["--presets", "--games", str(max(4, min(games, 6))), "--time", str(min(0.85, movetime_ms / 1000.0)), "--json"],
+    )
+    ladder = json.loads(ladder_raw).get("rungs", [])
+
+    # 2. Direct Stockfish calibration per preset (LimitByPreset = true so each tier obeys depth/time/noise)
+    tiers = [
+        ("beginner",     1000, 200,  min(movetime_ms, 350)),
+        ("casual",       1320, None, min(movetime_ms, 500)),
+        ("intermediate", 1500, None, min(movetime_ms, 700)),
+        ("strong",       1650, None, min(int(movetime_ms * 1.2), 1000)),
+        ("expert",       1800, None, min(int(movetime_ms * 1.6), 1400)),
+    ]
+
+    def run_tier(item):
+        preset_id, sf_elo, sf_nodes, tier_ms = item
+        res = play_uci_match(
+            sf_path,
+            games=max(4, games),
+            sf_elo=sf_elo,
+            movetime_ms=tier_ms,
+            preset=preset_id,
+            limit_by_preset=True,
+            sf_nodes=sf_nodes,
+            sf_movetime_ms=90,
+        )
+        opp_label = "SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
+        return (preset_id, opp_label, res)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        sf_rows = list(pool.map(run_tier, tiers))
+
+    lines = [
+        "### Per-Preset Bot Calibration Report",
+        "",
+        "| Preset | Opponent | Score (`+W/=D/-L`) | Win % | Est. Elo |",
+        "| :--- | :--- | :--- | ---: | ---: |",
+    ]
+    for preset_id, opp_label, res in sf_rows:
+        elo_note = (
+            f"~{res['estimated_elo']}"
+            if 0.0 < float(res["score"]) < 1.0
+            else (f"> {res['sf_elo']}" if float(res["score"]) == 1.0 else f"< {res['sf_elo']}")
+        )
+        lines.append(
+            f"| `{preset_id}` | {opp_label} | `+{res['wins']} / ={res['draws']} / -{res['losses']}` | {float(res['score'])*100:.1f}% | **{elo_note}** |"
+        )
+
+    lines.extend([
+        "",
+        "| Internal Self-Play Ladder | Score (`+W/=D/-L`) | Win % | Gap (`ΔElo`) |",
+        "| :--- | :--- | ---: | ---: |",
+    ])
+    for rung in ladder:
+        lines.append(
+            f"| `{rung['higher']}` vs `{rung['lower']}` | `+{rung['wins']} / ={rung['draws']} / -{rung['losses']}` | {float(rung['winRate'])*100:.1f}% | `{float(rung['eloDiff']):+.1f} +/- {float(rung['ci95']):.1f}` |"
+        )
+    lines.append("")
+    return "\n".join(lines), {"ladder": ladder, "stockfish": sf_rows}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Stockfish trainer & evaluator for chess-rblx")
     parser.add_argument("--smoke-test", action="store_true", help="Verify pipeline without requiring Stockfish")
     parser.add_argument("--eval-only", action="store_true", help="Run tactical + Stockfish Elo evaluation only")
+    parser.add_argument("--calibrate-presets", action="store_true", help="Benchmark all 5 bot presets against Stockfish + ladder")
     parser.add_argument("--stockfish", type=str, default=None, help="Path to Stockfish binary")
     parser.add_argument("--positions", type=int, default=10000, help="Min Stockfish-labeled quiet positions (on cold cache)")
     parser.add_argument("--grow-positions", type=int, default=0, help="Extra fresh positions to append if cache already exists")
@@ -656,7 +784,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42, help="RNG seed for generating new training positions")
     parser.add_argument("--sf-depth", type=int, default=9, help="Stockfish labeling search depth")
     parser.add_argument("--epochs", type=int, default=250, help="Texel Adam optimization epochs")
-    parser.add_argument("--lr", type=float, default=0.65, help="Adam learning rate")
+    parser.add_argument("--lr", type=float, default=0.35, help="Adam learning rate")
     parser.add_argument("--dataset", type=str, default=".cache/sf_dataset.jsonl", help="Quiet labeled dataset JSONL")
     parser.add_argument("--out", type=str, default=".cache/trained_eval.json", help="Output JSON weights file")
     parser.add_argument("--games", type=int, default=24, help="Games for self-play and Stockfish match")
@@ -675,6 +803,13 @@ def main() -> None:
     if not sf_path:
         sys.stderr.write("Stockfish binary not found; install stockfish or pass --stockfish /path/to/stockfish\n")
         sys.exit(2)
+
+    if args.calibrate_presets:
+        cal_md, _ = calibrate_presets(sf_path, games=args.games, movetime_ms=max(400, args.movetime_ms))
+        print(cal_md)
+        if args.summary_out:
+            Path(args.summary_out).write_text(cal_md, encoding="utf-8")
+        return
 
     if args.eval_only:
         tac = json.loads(run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--json"]))

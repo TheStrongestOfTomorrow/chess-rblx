@@ -205,7 +205,14 @@ local function scoreMoves(moves, ttKey, ply, killers, history, counterMoveKey, b
 			local victim = (m.cap ~= 0) and (VALUES[B.typeOf(m.cap)] or 0) or 0
 			local att = VALUES[B.typeOf(m.piece)] or 0
 			local promoVal = (m.promo ~= 0) and (VALUES[B.typeOf(m.promo)] or 0) or 0
-			local seeVal = skipSEE and 0 or seeCapture(board, m, VALUES)
+			local seeVal
+			if skipSEE then
+				seeVal = 0
+			elseif victim >= att and m.promo == 0 then
+				seeVal = victim - att
+			else
+				seeVal = seeCapture(board, m, VALUES)
+			end
 			m._see = seeVal
 			if seeVal >= 0 then
 				s = 1000000 + victim * 16 - att + promoVal
@@ -294,6 +301,10 @@ local function search(pos, opts)
 	local repCounts = opts.repCounts
 	local enableNMP = (opts.nullMove ~= false)
 	local enableLMR = (opts.lmr ~= false)
+	local noise = (opts.exact == true) and 0 or (opts.noise or 0)
+	local multiPv = (noise > 0) and math.max(1, opts.multiPv or 4) or 1
+	local maxDrop = opts.maxDrop or (noise * 2)
+	local rngFn = opts.rng or math.random
 
 	local now0 = getTime()
 	local ctx = {
@@ -440,11 +451,15 @@ local function search(pos, opts)
 		local inCheck = B.isSquareAttacked(pos.board, myKing, -pos.side)
 		local ext = (inCheck and ply < maxDepth + 6) and 1 or 0
 		local isPV = (beta - alpha) > 1
+		local staticEval = nil
 
-		-- Razoring / depth-1 futility jump to quiescence when far below alpha
-		if depth == 1 and not isPV and not inCheck and alpha > -MATE + 500 and beta < MATE - 500 then
-			local staticEval = (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights)
-			if staticEval + 220 <= alpha then
+		-- Static evaluation pruning (Reverse Futility + Razoring) on shallow non-PV quiet nodes
+		if depth <= 2 and not isPV and not inCheck and alpha > -MATE + 500 and beta < MATE - 500 then
+			staticEval = (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights)
+			if staticEval - 145 * depth >= beta and hasNonPawnMaterial(pos.board, pos.side) then
+				return staticEval - 145 * depth
+			end
+			if depth == 1 and staticEval + 220 <= alpha then
 				return quiesce(alpha, beta, ply)
 			end
 		end
@@ -487,51 +502,72 @@ local function search(pos, opts)
 			if not B.isSquareAttacked(pos.board, ksq, pos.side) then
 				legalSeen = legalSeen + 1
 				local curKey = moveKey(m)
-				local sc
+				local sc = nil
+				local givesCheck = nil
+				local pruned = false
 
-				if legalSeen == 1 then
-					sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
-				else
-					local didReduced = false
-					if enableLMR and legalSeen > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 then
-						local givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
+				-- Depth <= 2 quiet futility & late move count pruning (skip checking/tactical/first moves)
+				if depth <= 2 and not isPV and not inCheck and legalSeen > 1
+					and m.cap == 0 and m.promo == 0 and best > -MATE + 500 then
+					local lmpLimit = 5 + depth * 5
+					local futile = staticEval and (staticEval + 165 * depth <= alpha)
+					if futile or legalSeen > lmpLimit then
+						givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
 						if not givesCheck then
-							local red = (depth >= 6 and legalSeen >= 8) and 2 or 1
-							sc = -negamax(math.max(0, nextDepth - red), -alpha - 1, -alpha, ply + 1, true, curKey)
-							didReduced = true
+							pruned = true
 						end
 					end
-					if not didReduced then
-						sc = -negamax(nextDepth, -alpha - 1, -alpha, ply + 1, true, curKey)
-					end
-					if sc > alpha and sc < beta and not ctx.timeUp then
+				end
+
+				if pruned then
+					B.unmake(pos, m, prev)
+				else
+					if legalSeen == 1 then
 						sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
-					end
-				end
-
-				B.unmake(pos, m, prev)
-
-				if ctx.timeUp then return alpha end
-				if sc > best then
-					best = sc
-					bestMove = m
-				end
-				if sc > alpha then alpha = sc end
-				if alpha >= beta then
-					if m.cap == 0 and m.promo == 0 then
-						local kt = ctx.killers[ply]
-						ctx.killers[ply] = { curKey, kt and kt[1] or -1 }
-						if prevMoveKey and prevMoveKey ~= -1 then
-							ctx.counters[prevMoveKey] = curKey
+					else
+						local didReduced = false
+						if enableLMR and legalSeen > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 then
+							if givesCheck == nil then
+								givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
+							end
+							if not givesCheck then
+								local red = (depth >= 6 and legalSeen >= 8) and 2 or 1
+								sc = -negamax(math.max(0, nextDepth - red), -alpha - 1, -alpha, ply + 1, true, curKey)
+								didReduced = true
+							end
 						end
-						local hp = ctx.history[m.piece]
-						if not hp then
-							hp = {}
-							ctx.history[m.piece] = hp
+						if not didReduced then
+							sc = -negamax(nextDepth, -alpha - 1, -alpha, ply + 1, true, curKey)
 						end
-						hp[m.to] = math.min(600000, (hp[m.to] or 0) + depth * depth)
+						if sc > alpha and sc < beta and not ctx.timeUp then
+							sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
+						end
 					end
-					break
+
+					B.unmake(pos, m, prev)
+
+					if ctx.timeUp then return alpha end
+					if sc > best then
+						best = sc
+						bestMove = m
+					end
+					if sc > alpha then alpha = sc end
+					if alpha >= beta then
+						if m.cap == 0 and m.promo == 0 then
+							local kt = ctx.killers[ply]
+							ctx.killers[ply] = { curKey, kt and kt[1] or -1 }
+							if prevMoveKey and prevMoveKey ~= -1 then
+								ctx.counters[prevMoveKey] = curKey
+							end
+							local hp = ctx.history[m.piece]
+							if not hp then
+								hp = {}
+								ctx.history[m.piece] = hp
+							end
+							hp[m.to] = math.min(600000, (hp[m.to] or 0) + depth * depth)
+						end
+						break
+					end
 				end
 			else
 				B.unmake(pos, m, prev)
@@ -566,6 +602,7 @@ local function search(pos, opts)
 
 	ctx.pathIds[0] = Zob.id(pos.key)
 	local bestMove, bestScore, depthReached = first[1], 0, 0
+	local bestCands = nil
 
 	for depth = 1, maxDepth do
 		if ctx.timeUp then break end
@@ -573,60 +610,110 @@ local function search(pos, opts)
 			break
 		end
 
-		local winA, winB = -INF, INF
-		if depth >= 4 and bestScore > -MATE + 500 and bestScore < MATE - 500 then
-			winA = bestScore - 55
-			winB = bestScore + 55
-		end
-
 		local moves = Mv.legal(pos)
 		if #moves == 0 then break end
 		scoreMoves(moves, bestMove and moveKey(bestMove) or -1, 0, ctx.killers, ctx.history, -1, pos.board, VALUES, false)
 		local nRoot = #moves
 
-		local iterDone = false
-		local bestVal, localBest = -INF, nil
-		while not iterDone and not ctx.timeUp do
-			bestVal, localBest = -INF, nil
-			local a, b = winA, winB
-			for i = 1, nRoot do
-				local m = (i == 1) and moves[1] or moves[i]
-				if i == 1 then m = pickNextMove(moves, 1) else m = pickNextMove(moves, i) end
-				local prev = B.applyMove(pos, m)
-				local sc
-				if i == 1 then
-					sc = -negamax(depth - 1, -b, -a, 1, true, moveKey(m))
-				else
-					sc = -negamax(depth - 1, -a - 1, -a, 1, true, moveKey(m))
-					if sc > a and sc < b and not ctx.timeUp then
-						sc = -negamax(depth - 1, -b, -a, 1, true, moveKey(m))
-					end
-				end
-				B.unmake(pos, m, prev)
-				if ctx.timeUp then break end
-				if sc > bestVal then
-					bestVal = sc
-					localBest = m
-				end
-				if sc > a then a = sc end
-			end
+		local isLastDepth = (depth == maxDepth)
+		local kMax = (multiPv > 1 and isLastDepth) and math.min(multiPv, nRoot) or 1
+		local localCands = {}
+
+		for k = 1, kMax do
 			if ctx.timeUp then break end
-			if bestVal <= winA and winA > -INF then
-				winA = -INF
-			elseif bestVal >= winB and winB < INF then
-				winB = INF
-			else
-				iterDone = true
+			local winA, winB = -INF, INF
+			if k == 1 and depth >= 4 and bestScore > -MATE + 500 and bestScore < MATE - 500 then
+				winA = bestScore - 55
+				winB = bestScore + 55
+			end
+
+			local iterDone = false
+			local bestVal, localBest, localBestIdx = -INF, nil, k
+			while not iterDone and not ctx.timeUp do
+				bestVal, localBest, localBestIdx = -INF, nil, k
+				local a, b = winA, winB
+				for i = k, nRoot do
+					local m = pickNextMove(moves, i)
+					local prev = B.applyMove(pos, m)
+					local sc
+					if i == k then
+						sc = -negamax(depth - 1, -b, -a, 1, true, moveKey(m))
+					else
+						sc = -negamax(depth - 1, -a - 1, -a, 1, true, moveKey(m))
+						if sc > a and sc < b and not ctx.timeUp then
+							sc = -negamax(depth - 1, -b, -a, 1, true, moveKey(m))
+						end
+					end
+					B.unmake(pos, m, prev)
+					if ctx.timeUp then break end
+					if sc > bestVal then
+						bestVal = sc
+						localBest = m
+						localBestIdx = i
+					end
+					if sc > a then a = sc end
+				end
+				if ctx.timeUp then break end
+				if bestVal <= winA and winA > -INF then
+					winA = -INF
+				elseif bestVal >= winB and winB < INF then
+					winB = INF
+				else
+					iterDone = true
+				end
+			end
+
+			if ctx.timeUp or not localBest then break end
+			if localBestIdx ~= k then
+				moves[k], moves[localBestIdx] = moves[localBestIdx], moves[k]
+			end
+			localCands[k] = { move = localBest, score = bestVal }
+			if k == 1 then
+				bestMove, bestScore, depthReached = localBest, bestVal, depth
+				if isLastDepth then
+					bestCands = localCands
+				end
+			elseif isLastDepth then
+				bestCands = localCands
 			end
 		end
 
-		if not ctx.timeUp and localBest then
-			bestMove, bestScore, depthReached = localBest, bestVal, depth
-		end
 		if bestScore >= MATE - 100 or bestScore <= -MATE + 100 then
 			break
 		end
 	end
+
+	if noise > 0 and bestCands and #bestCands > 1 then
+		local topScore = bestCands[1].score
+		if topScore < MATE - 4 then
+			local pool, wts = {}, {}
+			local wSum = 0
+			for i = 1, #bestCands do
+				local c = bestCands[i]
+				local safeFromMate = (topScore <= -MATE + 500) or (c.score > -MATE + 500)
+				if safeFromMate and (topScore - c.score) <= maxDrop then
+					local wt = math.exp(math.max(-20, (c.score - topScore) / noise))
+					pool[#pool + 1] = c
+					wts[#wts + 1] = wt
+					wSum = wSum + wt
+				end
+			end
+			if #pool > 1 and wSum > 0 then
+				local r = rngFn() * wSum
+				local acc = 0
+				local picked = pool[1]
+				for i = 1, #pool do
+					acc = acc + wts[i]
+					if r <= acc then
+						picked = pool[i]
+						break
+					end
+				end
+				bestMove, bestScore = picked.move, picked.score
+			end
+		end
+	end
+
 	local pv = extractPV(pos, ctx.tt, ctx.mask, bestMove, 8)
 	return bestMove, bestScore, ctx.nodes, depthReached, pv
 end

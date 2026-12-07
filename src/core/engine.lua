@@ -62,11 +62,11 @@ M.openingCount = Openings.count
 M.see = SR.seeCapture
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.35 },
-	{ id = "casual",       label = "Casual (~1200)",       depth = 4, time = 0.80 },
-	{ id = "intermediate", label = "Intermediate (~1600)", depth = 5, time = 1.40 },
-	{ id = "strong",       label = "Strong (~1950)",       depth = 6, time = 2.20 },
-	{ id = "expert",       label = "Expert (~2250)",       depth = 8, time = 3.50 },
+	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 125, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
+	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.65, noise = 82,  maxDrop = 175, multiPv = 4, bookMaxMoves = 5 },
+	{ id = "intermediate", label = "Intermediate (~1550)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "strong",       label = "Strong (~1750)",       depth = 6, time = 2.20, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "expert",       label = "Expert (~1900+)",      depth = 8, time = 3.50, noise = 0,   maxDrop = 0,   multiPv = 1 },
 }
 M.DEFAULT_PRESET = "intermediate"
 
@@ -141,17 +141,20 @@ end
 
 function M.search(pos, opts)
 	opts = opts or {}
+	local p = M.preset(opts.preset or M.DEFAULT_PRESET)
 	if opts.useBook == true then
-		local useGambits = opts.gambitBook
-		if useGambits == nil and opts.weights and opts.weights.id == "aggressive" then
-			useGambits = true
-		end
-		local bm = Book.pick(pos, { deterministic = opts.deterministicBook, gambitBook = useGambits })
-		if bm then
-			return bm, 0, 1, 1, { bm }
+		local maxBookMoves = opts.bookMaxMoves or p.bookMaxMoves
+		if not maxBookMoves or (pos.fullmove or 1) <= maxBookMoves then
+			local useGambits = opts.gambitBook
+			if useGambits == nil and opts.weights and opts.weights.id == "aggressive" then
+				useGambits = true
+			end
+			local bm = Book.pick(pos, { deterministic = opts.deterministicBook, gambitBook = useGambits })
+			if bm then
+				return bm, 0, 1, 1, { bm }
+			end
 		end
 	end
-	local p = M.preset(opts.preset or M.DEFAULT_PRESET)
 	return SR.search(pos, {
 		timeLimit = opts.timeLimit or p.time,
 		maxDepth = opts.maxDepth or p.depth,
@@ -164,6 +167,11 @@ function M.search(pos, opts)
 		repCounts = opts.repCounts,
 		nullMove = opts.nullMove,
 		lmr = opts.lmr,
+		exact = opts.exact,
+		noise = (opts.noise ~= nil) and opts.noise or p.noise,
+		maxDrop = opts.maxDrop or p.maxDrop,
+		multiPv = opts.multiPv or p.multiPv,
+		rng = opts.rng,
 	})
 end
 
@@ -183,6 +191,9 @@ function M.analyze(pos, opts)
 		yieldEvery = opts.yieldEvery,
 		frameBudget = opts.frameBudget,
 		useBook = false,
+		exact = true,
+		noise = 0,
+		multiPv = 1,
 	})
 	local whiteScore = (pos.side == B.WHITE) and (score or 0) or -(score or 0)
 	local pvSan = {}
