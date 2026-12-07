@@ -61,7 +61,7 @@ jobs:
             python3 tools/train_stockfish.py \
               --calibrate-presets \
               --games "${{ inputs.games || '6' }}" \
-              --movetime-ms 600 \
+              --movetime-ms 800 \
               --summary-out /tmp/benchmark_summary.md
           else
             python3 tools/train_stockfish.py \

@@ -1,6 +1,6 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-d861bd50cff3
+-- Build: 1.0.0-748342d80903
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
 -- 20 modules, 230552 bytes of source.
 --
@@ -10,7 +10,7 @@
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  5418 bytes  dbebf6302a1da400
---   src.core.engine                7053 bytes  3e96d95f1d176a00
+--   src.core.engine                7053 bytes  bd1a53009f3c3a00
 --   src.core.evaluate             18160 bytes  700a11f84f86a800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
@@ -25,7 +25,7 @@
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-d861bd50cff3"
+local __CHESS_BUILD = "1.0.0-748342d80903"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -1036,11 +1036,11 @@ M.openingCount = Openings.count
 M.see = SR.seeCapture
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 135, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
-	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.65, noise = 45,  maxDrop = 105, multiPv = 3, bookMaxMoves = 5 },
-	{ id = "intermediate", label = "Intermediate (~1500)", depth = 5, time = 1.25, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 125, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
+	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.65, noise = 82,  maxDrop = 175, multiPv = 4, bookMaxMoves = 5 },
+	{ id = "intermediate", label = "Intermediate (~1550)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
 	{ id = "strong",       label = "Strong (~1750)",       depth = 6, time = 2.20, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "expert",       label = "Expert (~1950)",       depth = 8, time = 3.50, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "expert",       label = "Expert (~1900+)",      depth = 8, time = 3.50, noise = 0,   maxDrop = 0,   multiPv = 1 },
 }
 M.DEFAULT_PRESET = "intermediate"
 

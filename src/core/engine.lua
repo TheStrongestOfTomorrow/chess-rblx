@@ -62,11 +62,11 @@ M.openingCount = Openings.count
 M.see = SR.seeCapture
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 135, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
-	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.65, noise = 45,  maxDrop = 105, multiPv = 3, bookMaxMoves = 5 },
-	{ id = "intermediate", label = "Intermediate (~1500)", depth = 5, time = 1.25, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 125, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
+	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.65, noise = 82,  maxDrop = 175, multiPv = 4, bookMaxMoves = 5 },
+	{ id = "intermediate", label = "Intermediate (~1550)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
 	{ id = "strong",       label = "Strong (~1750)",       depth = 6, time = 2.20, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "expert",       label = "Expert (~1950)",       depth = 8, time = 3.50, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "expert",       label = "Expert (~1900+)",      depth = 8, time = 3.50, noise = 0,   maxDrop = 0,   multiPv = 1 },
 }
 M.DEFAULT_PRESET = "intermediate"
 

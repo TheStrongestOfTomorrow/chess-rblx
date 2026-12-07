@@ -707,22 +707,22 @@ def run_smoke_test() -> None:
 def calibrate_presets(
     sf_path: str,
     games: int = 6,
-    movetime_ms: int = 450,
+    movetime_ms: int = 800,
 ) -> Tuple[str, Dict[str, object]]:
     # 1. Internal ladder across Engine.PRESETS (beginner -> casual -> intermediate -> strong -> expert)
     ladder_raw = run_lua(
         "tools/arena.lua",
-        ["--presets", "--games", str(max(4, games)), "--time", str(min(0.55, movetime_ms / 1000.0)), "--json"],
+        ["--presets", "--games", str(max(4, min(games, 6))), "--time", str(min(0.85, movetime_ms / 1000.0)), "--json"],
     )
     ladder = json.loads(ladder_raw).get("rungs", [])
 
     # 2. Direct Stockfish calibration per preset (LimitByPreset = true so each tier obeys depth/time/noise)
     tiers = [
-        ("beginner",     1000, 200,  min(movetime_ms, 300)),
-        ("casual",       1320, None, min(movetime_ms, 400)),
-        ("intermediate", 1400, None, min(movetime_ms, 550)),
-        ("strong",       1500, None, min(movetime_ms, 700)),
-        ("expert",       1600, None, min(int(movetime_ms * 1.5), 950)),
+        ("beginner",     1000, 200,  min(movetime_ms, 350)),
+        ("casual",       1320, None, min(movetime_ms, 500)),
+        ("intermediate", 1500, None, min(movetime_ms, 700)),
+        ("strong",       1650, None, min(int(movetime_ms * 1.2), 1000)),
+        ("expert",       1800, None, min(int(movetime_ms * 1.6), 1400)),
     ]
 
     def run_tier(item):
@@ -735,12 +735,12 @@ def calibrate_presets(
             preset=preset_id,
             limit_by_preset=True,
             sf_nodes=sf_nodes,
-            sf_movetime_ms=100,
+            sf_movetime_ms=90,
         )
         opp_label = "SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
         return (preset_id, opp_label, res)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         sf_rows = list(pool.map(run_tier, tiers))
 
     lines = [
