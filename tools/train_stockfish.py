@@ -13,6 +13,7 @@ Usage examples:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import math
@@ -210,6 +211,7 @@ def play_uci_match(
     limit_by_preset: bool = False,
     use_book: bool = False,
     sf_nodes: Optional[int] = None,
+    sf_movetime_ms: Optional[int] = None,
 ) -> Dict[str, object]:
     rblx = spawn_chess_rblx()
     sf = UCIEngine([sf_path])
@@ -235,6 +237,7 @@ def play_uci_match(
     draws = 0
     losses = 0
     pairs = max(1, games // 2)
+    sf_ms = sf_movetime_ms or movetime_ms
 
     try:
         for pair_idx in range(pairs):
@@ -247,7 +250,7 @@ def play_uci_match(
                 high_cp_streak = 0
                 low_cp_streak = 0
 
-                for ply in range(130):
+                for ply in range(100):
                     side_is_white = (len(moves) % 2) == 0
                     rblx_turn = side_is_white == rblx_is_white
                     mover = rblx if rblx_turn else sf
@@ -255,7 +258,7 @@ def play_uci_match(
                     if not rblx_turn and sf_nodes is not None:
                         best, cp, mate = mover.go(moves=moves, nodes=sf_nodes)
                     else:
-                        best, cp, mate = mover.go(moves=moves, movetime_ms=movetime_ms)
+                        best, cp, mate = mover.go(moves=moves, movetime_ms=(movetime_ms if rblx_turn else sf_ms))
                     if best in ("0000", "(none)", "nil"):
                         # Side to move has no legal move: checkmate or stalemate.
                         if mate == 0 or (cp is not None and abs(cp) > 10000):
@@ -270,19 +273,19 @@ def play_uci_match(
                         break
                     if not rblx_turn and cp is not None:
                         rblx_cp = -cp
-                        if rblx_cp >= 900:
+                        if rblx_cp >= 650:
                             high_cp_streak += 1
                             low_cp_streak = 0
-                        elif rblx_cp <= -900:
+                        elif rblx_cp <= -650:
                             low_cp_streak += 1
                             high_cp_streak = 0
                         else:
                             high_cp_streak = 0
                             low_cp_streak = 0
-                        if high_cp_streak >= 3:
+                        if high_cp_streak >= 4:
                             result = 1.0
                             break
-                        if low_cp_streak >= 3:
+                        if low_cp_streak >= 4:
                             result = 0.0
                             break
                     if not rblx_turn and mate is not None and mate == 1:
@@ -704,26 +707,26 @@ def run_smoke_test() -> None:
 def calibrate_presets(
     sf_path: str,
     games: int = 6,
-    movetime_ms: int = 1000,
+    movetime_ms: int = 450,
 ) -> Tuple[str, Dict[str, object]]:
     # 1. Internal ladder across Engine.PRESETS (beginner -> casual -> intermediate -> strong -> expert)
     ladder_raw = run_lua(
         "tools/arena.lua",
-        ["--presets", "--games", str(max(4, games)), "--time", str(min(1.5, movetime_ms / 1000.0)), "--json"],
+        ["--presets", "--games", str(max(4, games)), "--time", str(min(0.55, movetime_ms / 1000.0)), "--json"],
     )
     ladder = json.loads(ladder_raw).get("rungs", [])
 
     # 2. Direct Stockfish calibration per preset (LimitByPreset = true so each tier obeys depth/time/noise)
     tiers = [
-        ("beginner",     1000, 200,  400),
-        ("casual",       1320, None, 650),
-        ("intermediate", 1450, None, min(movetime_ms, 1250)),
-        ("strong",       1550, None, min(movetime_ms, 2200)),
-        ("expert",       1650, None, min(movetime_ms, 3500)),
+        ("beginner",     1000, 200,  min(movetime_ms, 300)),
+        ("casual",       1320, None, min(movetime_ms, 400)),
+        ("intermediate", 1400, None, min(movetime_ms, 550)),
+        ("strong",       1500, None, min(movetime_ms, 700)),
+        ("expert",       1600, None, min(int(movetime_ms * 1.5), 950)),
     ]
 
-    sf_rows = []
-    for preset_id, sf_elo, sf_nodes, tier_ms in tiers:
+    def run_tier(item):
+        preset_id, sf_elo, sf_nodes, tier_ms = item
         res = play_uci_match(
             sf_path,
             games=max(4, games),
@@ -732,9 +735,13 @@ def calibrate_presets(
             preset=preset_id,
             limit_by_preset=True,
             sf_nodes=sf_nodes,
+            sf_movetime_ms=100,
         )
-        opp_label = f"SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
-        sf_rows.append((preset_id, opp_label, res))
+        opp_label = "SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
+        return (preset_id, opp_label, res)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        sf_rows = list(pool.map(run_tier, tiers))
 
     lines = [
         "### Per-Preset Bot Calibration Report",
