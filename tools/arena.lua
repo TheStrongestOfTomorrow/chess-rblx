@@ -19,8 +19,11 @@ local opts = {
 	time = 0.25,
 	weightsA = "balanced",
 	weightsB = "balanced",
+	presetA = nil,
+	presetB = nil,
 	strict = false,
 	json = false,
+	timeSet = false,
 }
 
 local i = 1
@@ -28,13 +31,16 @@ while i <= #args do
 	local a = args[i]
 	if a == "--tactical" then opts.mode = "tactical"; i = i + 1
 	elseif a == "--match" then opts.mode = "match"; i = i + 1
+	elseif a == "--presets" then opts.mode = "presets"; i = i + 1
 	elseif a == "--strict" then opts.strict = true; i = i + 1
 	elseif a == "--json" then opts.json = true; i = i + 1
 	elseif a == "--games" and args[i + 1] then opts.games = tonumber(args[i + 1]) or 20; i = i + 2
 	elseif a == "--depth" and args[i + 1] then opts.depth = tonumber(args[i + 1]) or 5; i = i + 2
-	elseif a == "--time" and args[i + 1] then opts.time = tonumber(args[i + 1]) or 0.25; i = i + 2
+	elseif a == "--time" and args[i + 1] then opts.time = tonumber(args[i + 1]) or 0.25; opts.timeSet = true; i = i + 2
 	elseif a == "--weightsA" and args[i + 1] then opts.weightsA = args[i + 1]; i = i + 2
 	elseif a == "--weightsB" and args[i + 1] then opts.weightsB = args[i + 1]; i = i + 2
+	elseif a == "--presetA" and args[i + 1] then opts.presetA = args[i + 1]; i = i + 2
+	elseif a == "--presetB" and args[i + 1] then opts.presetB = args[i + 1]; i = i + 2
 	else i = i + 1 end
 end
 
@@ -81,7 +87,7 @@ local MATCH_OPENINGS = {
 	"e2e4 c7c5 b1c3 b8c6 g1f3",
 }
 
-local function playGame(openingLine, wWeights, bWeights, depth, moveTime)
+local function playGame(openingLine, wWeights, bWeights, depth, moveTime, wPreset, bPreset)
 	local pos = Engine.initialPosition()
 	local rep = { [Engine.positionKey(pos)] = 1 }
 	for uci in openingLine:gmatch("%S+") do
@@ -100,9 +106,12 @@ local function playGame(openingLine, wWeights, bWeights, depth, moveTime)
 			else return 0.5, st end
 		end
 		local w = (pos.side == Engine.WHITE) and wWeights or bWeights
+		local pr = (pos.side == Engine.WHITE) and wPreset or bPreset
+		local pObj = pr and Engine.preset(pr) or nil
 		local best, sc = Engine.search(pos, {
-			maxDepth = depth,
-			timeLimit = moveTime,
+			preset = pr,
+			maxDepth = pObj and pObj.depth or depth,
+			timeLimit = pObj and math.min(moveTime, pObj.time) or moveTime,
 			weights = w,
 			repCounts = rep,
 			useBook = false,
@@ -110,7 +119,7 @@ local function playGame(openingLine, wWeights, bWeights, depth, moveTime)
 		})
 		if not best then return 0.5, "no-move" end
 		-- Adjudicate obvious material blowouts (> 900 cp for 5+ plies? Keep clean threshold > 1200)
-		if sc and math.abs(sc) >= 1200 and math.abs(sc) < 900000 then
+		if sc and math.abs(sc) >= 900 and math.abs(sc) < 900000 then
 			local whiteSc = (pos.side == Engine.WHITE) and sc or -sc
 			return (whiteSc > 0) and 1.0 or 0.0, "adjudicated"
 		end
@@ -189,9 +198,9 @@ elseif opts.mode == "match" then
 	local t0 = os.clock()
 	for p = 1, pairsCount do
 		local op = MATCH_OPENINGS[((p - 1) % #MATCH_OPENINGS) + 1]
-		local r1 = playGame(op, wA, wB, opts.depth, opts.time)
+		local r1 = playGame(op, wA, wB, opts.depth, opts.time, opts.presetA, opts.presetB)
 		if r1 == 1.0 then winsA = winsA + 1 elseif r1 == 0.0 then lossesA = lossesA + 1 else draws = draws + 1 end
-		local r2 = playGame(op, wB, wA, opts.depth, opts.time)
+		local r2 = playGame(op, wB, wA, opts.depth, opts.time, opts.presetB, opts.presetA)
 		if r2 == 0.0 then winsA = winsA + 1 elseif r2 == 1.0 then lossesA = lossesA + 1 else draws = draws + 1 end
 	end
 	local totalGames = winsA + draws + lossesA
@@ -211,7 +220,51 @@ elseif opts.mode == "match" then
 			seconds = dt,
 		}) .. "\n")
 	else
+		local nameA = opts.presetA or opts.weightsA
+		local nameB = opts.presetB or opts.weightsB
 		print(string.format("Match %s vs %s (%d games, %.1fs): +%d / =%d / -%d (%.1f%%) | Elo %+.1f +/- %.1f | LLR %.2f",
-			opts.weightsA, opts.weightsB, totalGames, dt, winsA, draws, lossesA, winRate * 100, elo, ci, llr))
+			nameA, nameB, totalGames, dt, winsA, draws, lossesA, winRate * 100, elo, ci, llr))
+	end
+elseif opts.mode == "presets" then
+	local w = resolveWeights(opts.weightsA)
+	local pairsCount = math.max(1, math.floor(opts.games / 2))
+	local capTime = opts.timeSet and opts.time or 3.5
+	local rungs = {}
+	for idx = 1, #Engine.PRESETS - 1 do
+		local lo = Engine.PRESETS[idx]
+		local hi = Engine.PRESETS[idx + 1]
+		local winsHi, draws, lossesHi = 0, 0, 0
+		local t0 = os.clock()
+		for p = 1, pairsCount do
+			local op = MATCH_OPENINGS[((p - 1) % #MATCH_OPENINGS) + 1]
+			local r1 = playGame(op, w, w, hi.depth, capTime, hi.id, lo.id)
+			if r1 == 1.0 then winsHi = winsHi + 1 elseif r1 == 0.0 then lossesHi = lossesHi + 1 else draws = draws + 1 end
+			local r2 = playGame(op, w, w, hi.depth, capTime, lo.id, hi.id)
+			if r2 == 0.0 then winsHi = winsHi + 1 elseif r2 == 1.0 then lossesHi = lossesHi + 1 else draws = draws + 1 end
+		end
+		local totalGames = winsHi + draws + lossesHi
+		local elo, ci = computeSPRT(winsHi, draws, lossesHi, 0, 50)
+		local winRate = (winsHi + 0.5 * draws) / math.max(1, totalGames)
+		local dt = os.clock() - t0
+		rungs[#rungs + 1] = {
+			higher = hi.id,
+			lower = lo.id,
+			games = totalGames,
+			wins = winsHi,
+			draws = draws,
+			losses = lossesHi,
+			winRate = winRate,
+			eloDiff = elo,
+			ci95 = ci,
+			seconds = dt,
+		}
+		if not opts.json then
+			print(string.format("Ladder %-12s vs %-12s (%2d games, %4.1fs): +%d / =%d / -%d (%5.1f%%) | Delta %+6.1f +/- %.1f",
+				hi.id, lo.id, totalGames, dt, winsHi, draws, lossesHi, winRate * 100, elo, ci))
+			io.flush()
+		end
+	end
+	if opts.json then
+		io.write(Storage.encodeJSON({ rungs = rungs }) .. "\n")
 	end
 end

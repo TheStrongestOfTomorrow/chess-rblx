@@ -114,9 +114,13 @@ luajit tools/bundle.lua
 # Verify dist/chess.lua matches current sources
 luajit tools/bundle.lua --check
 
-# Run tactical NPS benchmark or self-play SPRT gauntlet
+# Run tactical NPS benchmark, self-play SPRT gauntlet, or full 5-preset ladder
 luajit tools/arena.lua --tactical --depth 4 --time 0.6
 luajit tools/arena.lua --match --games 20 --weightsA aggressive --weightsB balanced
+luajit tools/arena.lua --presets --games 12
+
+# Calibrate all 5 bot levels (beginner..expert) against Stockfish
+python3 tools/train_stockfish.py --calibrate-presets --games 8
 
 # Train evaluation weights with Stockfish locally (or let GitHub Actions auto-train Mon & Sat 00:00 UTC / 05:30 AM IST, or trigger manually)
 python3 tools/train_stockfish.py --positions 10000 --grow-positions 3000 --sf-depth 9 --epochs 250 --apply
