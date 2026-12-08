@@ -412,4 +412,5 @@ function M.detect(moves, startFEN, limitPly)
 	return { eco = bestEco, name = bestName, ply = n, matchedPly = bestPly }
 end
 
+M.RAW_LINES = RAW_LINES
 return M

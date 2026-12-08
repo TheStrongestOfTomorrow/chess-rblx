@@ -24,11 +24,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OPENINGS_EPD = ROOT / "tools" / "openings.epd"
 
 
 def find_lua_binary() -> Optional[str]:
@@ -36,6 +38,21 @@ def find_lua_binary() -> Optional[str]:
         p = shutil.which(name)
         if p:
             return p
+    return None
+
+
+def find_fastchess(explicit: Optional[str] = None) -> Optional[str]:
+    candidates = [
+        explicit,
+        os.environ.get("FASTCHESS_PATH"),
+        shutil.which("fastchess"),
+        "/usr/local/bin/fastchess",
+        "/usr/bin/fastchess",
+        "/tmp/fastchess/fastchess",
+    ]
+    for c in candidates:
+        if c and Path(c).exists() and os.access(c, os.X_OK):
+            return str(c)
     return None
 
 
@@ -199,6 +216,257 @@ def spawn_chess_rblx() -> UCIEngine:
     if not find_lua_binary() and Path("/tmp/luarunner").exists():
         env["PYTHONPATH"] = "/tmp/luarunner" + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     return UCIEngine(lua_cmd("tools/uci_engine.lua", []), env=env)
+
+
+def _ensure_lupa_uci_wrapper() -> str:
+    wrapper = Path(tempfile.gettempdir()) / "chess_rblx_fastchess_uci.sh"
+    py_exe = sys.executable
+    py_path = "/tmp/luarunner" if Path("/tmp/luarunner").exists() else ""
+    body = (
+        "#!/usr/bin/env bash\n"
+        f'export PYTHONPATH="{py_path}${{PYTHONPATH:+:$PYTHONPATH}}"\n'
+        f'exec "{py_exe}" -u -c \'from lupa.luajit21 import LuaRuntime; '
+        'r = LuaRuntime(unpack_returned_tuples=True); '
+        'r.execute(open("tools/uci_engine.lua").read())\'\n'
+    )
+    if not wrapper.exists() or wrapper.read_text(encoding="utf-8") != body:
+        wrapper.write_text(body, encoding="utf-8")
+        wrapper.chmod(0o755)
+    return str(wrapper)
+
+
+def build_rblx_fastchess_args(
+    name: str,
+    repo_dir: Path = ROOT,
+    preset: str = "strong",
+    limit_by_preset: bool = False,
+    use_book: bool = False,
+    eval_file: Optional[str] = None,
+    weights: Optional[str] = None,
+    movetime_ms: int = 200,
+) -> List[str]:
+    lua_bin = find_lua_binary()
+    parts: List[str] = ["-engine"]
+    if lua_bin:
+        parts.extend([f"cmd={lua_bin}", "args=tools/uci_engine.lua"])
+    else:
+        parts.append(f"cmd={_ensure_lupa_uci_wrapper()}")
+    parts.extend([
+        f"dir={repo_dir}",
+        f"name={name}",
+        f"st={max(0.05, movetime_ms / 1000.0):.3f}",
+        f"option.Preset={preset}",
+        f"option.LimitByPreset={'true' if limit_by_preset else 'false'}",
+        f"option.OwnBook={'true' if use_book else 'false'}",
+    ])
+    if weights:
+        parts.append(f"option.Weights={weights}")
+    if eval_file:
+        parts.append(f"option.EvalFile={eval_file}")
+    return parts
+
+
+def build_stockfish_fastchess_args(
+    sf_path: str,
+    sf_elo: int,
+    sf_nodes: Optional[int] = None,
+    sf_movetime_ms: int = 100,
+) -> List[str]:
+    opp_name = "Stockfish-Skill0" if sf_nodes is not None else f"Stockfish-{sf_elo}"
+    parts: List[str] = [
+        "-engine",
+        f"cmd={sf_path}",
+        f"name={opp_name}",
+        "option.Threads=1",
+        "option.Hash=32",
+    ]
+    if sf_nodes is not None:
+        parts.extend([
+            "option.UCI_LimitStrength=false",
+            "option.Skill Level=0",
+            f"nodes={sf_nodes}",
+            f"st={max(0.15, sf_movetime_ms / 1000.0):.3f}",
+        ])
+    elif sf_elo >= 1320:
+        parts.extend([
+            "option.UCI_LimitStrength=true",
+            f"option.UCI_Elo={sf_elo}",
+            f"st={max(0.05, sf_movetime_ms / 1000.0):.3f}",
+        ])
+    else:
+        skill = max(0, min(20, int((sf_elo - 800) / 100)))
+        parts.extend([
+            "option.UCI_LimitStrength=false",
+            f"option.Skill Level={skill}",
+            f"st={max(0.05, sf_movetime_ms / 1000.0):.3f}",
+        ])
+    return parts
+
+
+def _logistic_elo(wins: int, draws: int, losses: int) -> Tuple[float, float, float]:
+    total = wins + draws + losses
+    score = (wins + 0.5 * draws) / max(1, total)
+    clamped = max(0.01, min(0.99, score))
+    elo = -400.0 * math.log10(1.0 / clamped - 1.0)
+    var = (
+        wins * (1.0 - score) ** 2
+        + draws * (0.5 - score) ** 2
+        + losses * (0.0 - score) ** 2
+    ) / max(1, total)
+    se = (math.sqrt(var / max(1, total)) * 400.0 / math.log(10.0)) / max(0.05, clamped * (1.0 - clamped))
+    return elo, se * 1.96, score
+
+
+def _compute_llr(wins: int, draws: int, losses: int, elo0: float = 0.0, elo1: float = 20.0) -> float:
+    n = wins + draws + losses
+    if n <= 0:
+        return 0.0
+    p0 = 1.0 / (1.0 + 10.0 ** (-elo0 / 400.0))
+    p1 = 1.0 / (1.0 + 10.0 ** (-elo1 / 400.0))
+    s_tot = wins + 0.5 * draws
+    return s_tot * math.log(p1 / p0) + (n - s_tot) * math.log((1.0 - p1) / (1.0 - p0))
+
+
+def parse_fastchess_output(output: str) -> Dict[str, object]:
+    m_games = re.search(
+        r"Games:\s*(\d+),\s*Wins:\s*(\d+),\s*Losses:\s*(\d+),\s*Draws:\s*(\d+),\s*Points:\s*([\d.]+)\s*\(([\d.]+)\s*%\)",
+        output,
+    )
+    if not m_games:
+        raise RuntimeError(f"Could not parse fastchess results from output:\n{output[-1500:]}")
+    games = int(m_games.group(1))
+    wins = int(m_games.group(2))
+    losses = int(m_games.group(3))
+    draws = int(m_games.group(4))
+    score = (wins + 0.5 * draws) / max(1, games)
+
+    fb_elo, fb_ci, _ = _logistic_elo(wins, draws, losses)
+    elo_val = fb_elo
+    ci_val = fb_ci
+    elo_raw = "n/a"
+
+    m_elo = re.search(r"^Elo:\s*([^\s,]+)\s*\+/-\s*([^\s,]+)", output, re.MULTILINE)
+    if m_elo:
+        elo_raw = f"{m_elo.group(1)} +/- {m_elo.group(2)}"
+        try:
+            e_num = float(m_elo.group(1))
+            c_num = float(m_elo.group(2))
+            if math.isfinite(e_num):
+                elo_val = e_num
+            if math.isfinite(c_num):
+                ci_val = c_num
+        except ValueError:
+            pass
+
+    los = None
+    m_los = re.search(r"LOS:\s*([\d.]+)\s*%", output)
+    if m_los:
+        los = float(m_los.group(1))
+
+    ptnml = None
+    m_ptn = re.search(r"Ptnml\(0-2\):\s*(\[[^\]]+\])", output)
+    if m_ptn:
+        ptnml = m_ptn.group(1)
+
+    llr = _compute_llr(wins, draws, losses)
+    m_llr = re.search(r"LLR:\s*([-+]?\d+(?:\.\d+)?)", output)
+    if m_llr:
+        llr = float(m_llr.group(1))
+
+    return {
+        "runner": "fastchess",
+        "games": games,
+        "wins": wins,
+        "draws": draws,
+        "losses": losses,
+        "score": round(score, 4),
+        "winRate": round(score, 4),
+        "elo": round(elo_val, 1),
+        "elo_diff": round(elo_val, 1),
+        "ci95": round(ci_val, 1),
+        "elo_raw": elo_raw,
+        "los": los,
+        "ptnml": ptnml,
+        "llr": round(llr, 2),
+        "raw_output": output,
+    }
+
+
+def run_fastchess_match(
+    fastchess_path: str,
+    engine_a_args: List[str],
+    engine_b_args: List[str],
+    games: int = 10,
+    openings_file: Path = DEFAULT_OPENINGS_EPD,
+    opening_order: str = "random",
+    seed: Optional[int] = None,
+    concurrency: int = 2,
+    sprt: Optional[Tuple[float, float]] = None,
+    timemargin_ms: int = 600,
+) -> Dict[str, object]:
+    if not openings_file.exists():
+        raise FileNotFoundError(f"Opening book EPD not found: {openings_file}")
+    rounds = max(1, (games + 1) // 2)
+    srand_val = max(1, int(seed if seed is not None else int(time.time())))
+    conc = max(1, min(int(concurrency), rounds * 2))
+    cfg_path = Path(tempfile.gettempdir()) / f"fastchess_cfg_{os.getpid()}_{srand_val}.json"
+
+    cmd: List[str] = [
+        fastchess_path,
+        *engine_a_args,
+        *engine_b_args,
+        "-each",
+        f"timemargin={timemargin_ms}",
+        "-openings",
+        f"file={openings_file}",
+        "format=epd",
+        f"order={opening_order}",
+        "-srand",
+        str(srand_val),
+        "-rounds",
+        str(rounds),
+        "-repeat",
+        "-concurrency",
+        str(conc),
+        "-resign",
+        "movecount=4",
+        "score=650",
+        "twosided=true",
+        "-draw",
+        "movenumber=40",
+        "movecount=8",
+        "score=20",
+        "-maxmoves",
+        "100",
+        "-config",
+        f"outname={cfg_path}",
+        "stats=false",
+        "-output",
+        "format=fastchess",
+    ]
+    if sprt is not None:
+        cmd.extend([
+            "-sprt",
+            f"elo0={sprt[0]}",
+            f"elo1={sprt[1]}",
+            "alpha=0.05",
+            "beta=0.05",
+        ])
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(ROOT),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    finally:
+        cfg_path.unlink(missing_ok=True)
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    if proc.returncode != 0:
+        raise RuntimeError(f"fastchess exited {proc.returncode}:\n{combined[-2000:]}")
+    return parse_fastchess_output(combined)
 
 
 def play_uci_match(
@@ -654,6 +922,53 @@ def train_texel_adam(
         return [int(round(x)) for x in best_w], init_val_loss, best_val
 
 
+def play_fastchess_vs_stockfish(
+    fastchess_path: str,
+    sf_path: str,
+    games: int,
+    sf_elo: int,
+    movetime_ms: int,
+    eval_file: Optional[str] = None,
+    preset: str = "strong",
+    limit_by_preset: bool = False,
+    use_book: bool = False,
+    sf_nodes: Optional[int] = None,
+    sf_movetime_ms: Optional[int] = None,
+    openings_file: Path = DEFAULT_OPENINGS_EPD,
+    opening_order: str = "random",
+    seed: Optional[int] = None,
+    concurrency: int = 2,
+) -> Dict[str, object]:
+    eng_a = build_rblx_fastchess_args(
+        name=f"chess-rblx-{preset}",
+        repo_dir=ROOT,
+        preset=preset,
+        limit_by_preset=limit_by_preset,
+        use_book=use_book,
+        eval_file=eval_file,
+        movetime_ms=movetime_ms,
+    )
+    eng_b = build_stockfish_fastchess_args(
+        sf_path=sf_path,
+        sf_elo=sf_elo,
+        sf_nodes=sf_nodes,
+        sf_movetime_ms=sf_movetime_ms or movetime_ms,
+    )
+    res = run_fastchess_match(
+        fastchess_path,
+        eng_a,
+        eng_b,
+        games=games,
+        openings_file=openings_file,
+        opening_order=opening_order,
+        seed=seed,
+        concurrency=concurrency,
+    )
+    res["sf_elo"] = sf_elo
+    res["estimated_elo"] = round(sf_elo + float(res["elo_diff"]), 1)
+    return res
+
+
 def run_smoke_test() -> None:
     print("=== 1. Testing UCI Engine Protocol ===")
     uci = spawn_chess_rblx()
@@ -708,13 +1023,71 @@ def calibrate_presets(
     sf_path: str,
     games: int = 6,
     movetime_ms: int = 800,
+    fastchess_path: Optional[str] = None,
+    openings_file: Path = DEFAULT_OPENINGS_EPD,
+    seed: int = 42,
+    concurrency: int = 2,
 ) -> Tuple[str, Dict[str, object]]:
     # 1. Internal ladder across Engine.PRESETS (beginner -> casual -> intermediate -> strong -> expert)
-    ladder_raw = run_lua(
-        "tools/arena.lua",
-        ["--presets", "--games", str(max(4, min(games, 6))), "--time", str(min(0.85, movetime_ms / 1000.0)), "--json"],
-    )
-    ladder = json.loads(ladder_raw).get("rungs", [])
+    ladder_cap_ms = min(850, movetime_ms)
+    preset_pairs = [
+        ("casual", "beginner"),
+        ("intermediate", "casual"),
+        ("strong", "intermediate"),
+        ("expert", "strong"),
+    ]
+    ladder: List[Dict[str, object]] = []
+    if fastchess_path:
+        for idx, (hi, lo) in enumerate(preset_pairs):
+            eng_hi = build_rblx_fastchess_args(
+                name=f"chess-rblx-{hi}",
+                preset=hi,
+                limit_by_preset=True,
+                movetime_ms=ladder_cap_ms,
+            )
+            eng_lo = build_rblx_fastchess_args(
+                name=f"chess-rblx-{lo}",
+                preset=lo,
+                limit_by_preset=True,
+                movetime_ms=ladder_cap_ms,
+            )
+            res = run_fastchess_match(
+                fastchess_path,
+                eng_hi,
+                eng_lo,
+                games=max(4, min(games, 6)),
+                openings_file=openings_file,
+                opening_order="random",
+                seed=seed + 100 + idx,
+                concurrency=concurrency,
+            )
+            ladder.append({
+                "higher": hi,
+                "lower": lo,
+                "games": res["games"],
+                "wins": res["wins"],
+                "draws": res["draws"],
+                "losses": res["losses"],
+                "winRate": res["winRate"],
+                "eloDiff": res["elo_diff"],
+                "ci95": res["ci95"],
+                "ptnml": res.get("ptnml"),
+            })
+    else:
+        ladder_raw = run_lua(
+            "tools/arena.lua",
+            [
+                "--presets",
+                "--games",
+                str(max(4, min(games, 6))),
+                "--time",
+                str(ladder_cap_ms / 1000.0),
+                "--seed",
+                str(seed),
+                "--json",
+            ],
+        )
+        ladder = json.loads(ladder_raw).get("rungs", [])
 
     # 2. Direct Stockfish calibration per preset (LimitByPreset = true so each tier obeys depth/time/noise)
     tiers = [
@@ -725,26 +1098,49 @@ def calibrate_presets(
         ("expert",       1800, None, min(int(movetime_ms * 1.6), 1400)),
     ]
 
-    def run_tier(item):
-        preset_id, sf_elo, sf_nodes, tier_ms = item
-        res = play_uci_match(
-            sf_path,
-            games=max(4, games),
-            sf_elo=sf_elo,
-            movetime_ms=tier_ms,
-            preset=preset_id,
-            limit_by_preset=True,
-            sf_nodes=sf_nodes,
-            sf_movetime_ms=90,
-        )
-        opp_label = "SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
-        return (preset_id, opp_label, res)
+    sf_rows = []
+    if fastchess_path:
+        for idx, (preset_id, sf_elo, sf_nodes, tier_ms) in enumerate(tiers):
+            res = play_fastchess_vs_stockfish(
+                fastchess_path,
+                sf_path,
+                games=max(4, games),
+                sf_elo=sf_elo,
+                movetime_ms=tier_ms,
+                preset=preset_id,
+                limit_by_preset=True,
+                sf_nodes=sf_nodes,
+                sf_movetime_ms=90,
+                openings_file=openings_file,
+                opening_order="random",
+                seed=seed + idx,
+                concurrency=concurrency,
+            )
+            opp_label = "SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
+            sf_rows.append((preset_id, opp_label, res))
+    else:
+        def run_tier(item):
+            preset_id, sf_elo, sf_nodes, tier_ms = item
+            res = play_uci_match(
+                sf_path,
+                games=max(4, games),
+                sf_elo=sf_elo,
+                movetime_ms=tier_ms,
+                preset=preset_id,
+                limit_by_preset=True,
+                sf_nodes=sf_nodes,
+                sf_movetime_ms=90,
+            )
+            opp_label = "SF Skill 0 (200n)" if sf_nodes else f"SF UCI_Elo {sf_elo}"
+            return (preset_id, opp_label, res)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        sf_rows = list(pool.map(run_tier, tiers))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            sf_rows = list(pool.map(run_tier, tiers))
 
+    runner_label = f"`fastchess` (`-openings file={openings_file.name} format=epd order=random -repeat`, seed `{seed}`, concurrency `{concurrency}`)" if fastchess_path else "`play_uci_match` fallback"
     lines = [
         "### Per-Preset Bot Calibration Report",
+        f"- **Match Runner & Book:** {runner_label}",
         "",
         "| Preset | Opponent | Score (`+W/=D/-L`) | Win % | Est. Elo |",
         "| :--- | :--- | :--- | ---: | ---: |",
@@ -765,8 +1161,9 @@ def calibrate_presets(
         "| :--- | :--- | ---: | ---: |",
     ])
     for rung in ladder:
+        ptn = f" (Ptnml `{rung['ptnml']}`)" if rung.get("ptnml") else ""
         lines.append(
-            f"| `{rung['higher']}` vs `{rung['lower']}` | `+{rung['wins']} / ={rung['draws']} / -{rung['losses']}` | {float(rung['winRate'])*100:.1f}% | `{float(rung['eloDiff']):+.1f} +/- {float(rung['ci95']):.1f}` |"
+            f"| `{rung['higher']}` vs `{rung['lower']}` | `+{rung['wins']} / ={rung['draws']} / -{rung['losses']}` | {float(rung['winRate'])*100:.1f}% | `{float(rung['eloDiff']):+.1f} +/- {float(rung['ci95']):.1f}`{ptn} |"
         )
     lines.append("")
     return "\n".join(lines), {"ladder": ladder, "stockfish": sf_rows}
@@ -777,11 +1174,16 @@ def main() -> None:
     parser.add_argument("--smoke-test", action="store_true", help="Verify pipeline without requiring Stockfish")
     parser.add_argument("--eval-only", action="store_true", help="Run tactical + Stockfish Elo evaluation only")
     parser.add_argument("--calibrate-presets", action="store_true", help="Benchmark all 5 bot presets against Stockfish + ladder")
+    parser.add_argument("--compare-dir", type=str, default=None, help="Compare current repo against base checkout dir via fastchess")
     parser.add_argument("--stockfish", type=str, default=None, help="Path to Stockfish binary")
+    parser.add_argument("--fastchess", type=str, default=None, help="Path to fastchess binary")
+    parser.add_argument("--require-fastchess", action="store_true", help="Fail if fastchess binary or openings.epd is missing")
+    parser.add_argument("--openings", type=str, default="tools/openings.epd", help="EPD opening book file for fastchess")
+    parser.add_argument("--concurrency", type=int, default=min(4, max(2, os.cpu_count() or 2)), help="Fastchess concurrent games")
     parser.add_argument("--positions", type=int, default=10000, help="Min Stockfish-labeled quiet positions (on cold cache)")
     parser.add_argument("--grow-positions", type=int, default=0, help="Extra fresh positions to append if cache already exists")
     parser.add_argument("--max-positions", type=int, default=60000, help="Maximum total cached positions to keep")
-    parser.add_argument("--seed", type=int, default=42, help="RNG seed for generating new training positions")
+    parser.add_argument("--seed", type=int, default=None, help="RNG seed for training & opening book randomization")
     parser.add_argument("--sf-depth", type=int, default=9, help="Stockfish labeling search depth")
     parser.add_argument("--epochs", type=int, default=250, help="Texel Adam optimization epochs")
     parser.add_argument("--lr", type=float, default=0.35, help="Adam learning rate")
@@ -799,13 +1201,65 @@ def main() -> None:
         run_smoke_test()
         return
 
+    seed_val = int(args.seed) if args.seed is not None else max(1, int(time.time()))
+    openings_path = Path(args.openings)
+    if not openings_path.is_absolute():
+        openings_path = (ROOT / openings_path).resolve()
+
+    fastchess_path = find_fastchess(args.fastchess)
+    if args.require_fastchess and not fastchess_path:
+        sys.stderr.write("fastchess binary not found; install fastchess or pass --fastchess /path/to/fastchess\n")
+        sys.exit(2)
+    if args.require_fastchess and not openings_path.exists():
+        sys.stderr.write(f"Opening book EPD not found: {openings_path}\n")
+        sys.exit(2)
+
+    if args.compare_dir:
+        if not fastchess_path:
+            sys.stderr.write("--compare-dir requires fastchess\n")
+            sys.exit(2)
+        base_dir = Path(args.compare_dir).resolve()
+        eng_new = build_rblx_fastchess_args(name="chess-rblx-pr", repo_dir=ROOT, movetime_ms=args.movetime_ms)
+        eng_base = build_rblx_fastchess_args(name="chess-rblx-main", repo_dir=base_dir, movetime_ms=args.movetime_ms)
+        res = run_fastchess_match(
+            fastchess_path,
+            eng_new,
+            eng_base,
+            games=max(4, args.games),
+            openings_file=openings_path,
+            opening_order="random",
+            seed=seed_val,
+            concurrency=args.concurrency,
+            sprt=(-5.0, 15.0),
+        )
+        lines = [
+            "### Fastchess Self-Play vs `origin/main`",
+            f"- **Book:** `{openings_path.name}` (`order=random`, `-repeat`, seed `{seed_val}`)",
+            f"- **Score (`+W/=D/-L`):** `+{res['wins']} / ={res['draws']} / -{res['losses']}` ({float(res['score'])*100:.1f}%)",
+            f"- **Elo / SPRT:** `{float(res['elo']):+.1f} +/- {float(res['ci95']):.1f}` (Fastchess `{res['elo_raw']}` | LOS `{res['los']}%` | LLR `{res['llr']}` | Ptnml `{res['ptnml']}`)",
+            "",
+        ]
+        txt = "\n".join(lines)
+        print(txt)
+        if args.summary_out:
+            Path(args.summary_out).write_text(txt, encoding="utf-8")
+        return
+
     sf_path = find_stockfish(args.stockfish)
     if not sf_path:
         sys.stderr.write("Stockfish binary not found; install stockfish or pass --stockfish /path/to/stockfish\n")
         sys.exit(2)
 
     if args.calibrate_presets:
-        cal_md, _ = calibrate_presets(sf_path, games=args.games, movetime_ms=max(400, args.movetime_ms))
+        cal_md, _ = calibrate_presets(
+            sf_path,
+            games=args.games,
+            movetime_ms=max(400, args.movetime_ms),
+            fastchess_path=fastchess_path,
+            openings_file=openings_path,
+            seed=seed_val,
+            concurrency=args.concurrency,
+        )
         print(cal_md)
         if args.summary_out:
             Path(args.summary_out).write_text(cal_md, encoding="utf-8")
@@ -813,11 +1267,27 @@ def main() -> None:
 
     if args.eval_only:
         tac = json.loads(run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--json"]))
-        sf_res = play_uci_match(sf_path, games=args.games, sf_elo=args.sf_elo, movetime_ms=args.movetime_ms)
+        if fastchess_path:
+            sf_res = play_fastchess_vs_stockfish(
+                fastchess_path,
+                sf_path,
+                games=args.games,
+                sf_elo=args.sf_elo,
+                movetime_ms=args.movetime_ms,
+                openings_file=openings_path,
+                opening_order="random",
+                seed=seed_val,
+                concurrency=args.concurrency,
+            )
+            runner_note = f"`fastchess` (`{openings_path.name}`, `order=random`, seed `{seed_val}`)"
+        else:
+            sf_res = play_uci_match(sf_path, games=args.games, sf_elo=args.sf_elo, movetime_ms=args.movetime_ms)
+            runner_note = "`play_uci_match`"
         report = [
             "### Chess.rblx Engine Benchmark",
+            f"- **Match Runner:** {runner_note}",
             f"- **Tactical Suite:** `{tac['solved']}/{tac['total']}` solved (`{tac['nps']}` NPS)",
-            f"- **vs Stockfish (UCI_Elo {args.sf_elo}, {sf_res['games']} games):** `+{sf_res['wins']} / ={sf_res['draws']} / -{sf_res['losses']}` ({sf_res['score']*100:.1f}%) → Estimated Elo **{sf_res['estimated_elo']}**",
+            f"- **vs Stockfish (UCI_Elo {args.sf_elo}, {sf_res['games']} games):** `+{sf_res['wins']} / ={sf_res['draws']} / -{sf_res['losses']}` ({float(sf_res['score'])*100:.1f}%) → Estimated Elo **{sf_res['estimated_elo']}**",
         ]
         txt = "\n".join(report) + "\n"
         print(txt)
@@ -835,7 +1305,7 @@ def main() -> None:
         args.positions,
         args.sf_depth,
         dataset_path,
-        seed=args.seed,
+        seed=seed_val,
         grow_positions=args.grow_positions,
         max_positions=args.max_positions,
     )
@@ -880,32 +1350,71 @@ def main() -> None:
         run_lua("tools/arena.lua", ["--tactical", "--depth", "4", "--time", "0.6", "--weightsA", str(out_path), "--json"])
     )
 
-    match_res = json.loads(
-        run_lua(
-            "tools/arena.lua",
-            [
-                "--match",
-                "--games",
-                str(max(12, args.games)),
-                "--depth",
-                "4",
-                "--time",
-                "0.15",
-                "--weightsA",
-                str(out_path),
-                "--weightsB",
-                "balanced",
-                "--json",
-            ],
+    if fastchess_path:
+        eng_new = build_rblx_fastchess_args(
+            name="trained-eval",
+            eval_file=str(out_path),
+            movetime_ms=max(120, args.movetime_ms),
         )
-    )
-    sf_res = play_uci_match(
-        sf_path,
-        games=args.games,
-        sf_elo=args.sf_elo,
-        movetime_ms=args.movetime_ms,
-        eval_file=str(out_path),
-    )
+        eng_base = build_rblx_fastchess_args(
+            name="main-eval",
+            eval_file="default",
+            movetime_ms=max(120, args.movetime_ms),
+        )
+        match_res = run_fastchess_match(
+            fastchess_path,
+            eng_new,
+            eng_base,
+            games=max(12, args.games),
+            openings_file=openings_path,
+            opening_order="random",
+            seed=seed_val + 50,
+            concurrency=args.concurrency,
+            sprt=(0.0, 20.0),
+        )
+        sf_res = play_fastchess_vs_stockfish(
+            fastchess_path,
+            sf_path,
+            games=args.games,
+            sf_elo=args.sf_elo,
+            movetime_ms=args.movetime_ms,
+            eval_file=str(out_path),
+            openings_file=openings_path,
+            opening_order="random",
+            seed=seed_val + 75,
+            concurrency=args.concurrency,
+        )
+        gauntlet_runner = f"Fastchess (`{openings_path.name}`, `order=random`, seed `{seed_val}`)"
+    else:
+        match_res = json.loads(
+            run_lua(
+                "tools/arena.lua",
+                [
+                    "--match",
+                    "--games",
+                    str(max(12, args.games)),
+                    "--depth",
+                    "4",
+                    "--time",
+                    "0.15",
+                    "--seed",
+                    str(seed_val),
+                    "--weightsA",
+                    str(out_path),
+                    "--weightsB",
+                    "balanced",
+                    "--json",
+                ],
+            )
+        )
+        sf_res = play_uci_match(
+            sf_path,
+            games=args.games,
+            sf_elo=args.sf_elo,
+            movetime_ms=args.movetime_ms,
+            eval_file=str(out_path),
+        )
+        gauntlet_runner = "Fallback Lua/UCI runner"
 
     tactics_ok = int(tac_new["solved"]) >= min(int(tac_base["solved"]), int(tac_new["total"]) - 1) and int(tac_new["solved"]) >= int(tac_new["total"]) - 1
     elo_ok = float(match_res["elo"]) >= args.min_elo
@@ -914,13 +1423,15 @@ def main() -> None:
         run_lua("tools/eval_features.lua", ["--patch-evaluate", str(out_path)])
         applied = True
 
+    ptn_note = f" | Ptnml `{match_res['ptnml']}`" if match_res.get("ptnml") else ""
     summary = "\n".join(
         [
             "### Stockfish Texel Distillation Training Report",
-            f"- **Quiet Positions:** `{len(samples)}` labeled at Stockfish depth `{args.sf_depth}` (seed `{args.seed}`)",
+            f"- **Match Runner & Opening Book:** {gauntlet_runner}",
+            f"- **Quiet Positions:** `{len(samples)}` labeled at Stockfish depth `{args.sf_depth}` (seed `{seed_val}`)",
             f"- **Validation BCE Loss:** `{loss0:.6f}` -> `{loss1:.6f}`",
             f"- **Tactical Gate:** `{tac_new['solved']}/{tac_new['total']}` solved (baseline `{tac_base['solved']}/{tac_base['total']}`, `{tac_new['nps']}` NPS)",
-            f"- **Self-Play Gauntlet (Trained vs Current `main`):** `+{match_res['wins']} / ={match_res['draws']} / -{match_res['losses']}` ({match_res['winRate']*100:.1f}%) | **Elo `{match_res['elo']:+.1f} +/- {match_res['ci95']:.1f}`** (LLR `{match_res['llr']:.2f}`)",
+            f"- **Self-Play Gauntlet (Trained vs Current `main`):** `+{match_res['wins']} / ={match_res['draws']} / -{match_res['losses']}` ({float(match_res['winRate'])*100:.1f}%) | **Elo `{float(match_res['elo']):+.1f} +/- {float(match_res['ci95']):.1f}`** (LLR `{match_res['llr']:.2f}`{ptn_note})",
             f"- **vs Stockfish (`UCI_Elo {args.sf_elo}`):** `+{sf_res['wins']} / ={sf_res['draws']} / -{sf_res['losses']}` -> Estimated Elo **`{sf_res['estimated_elo']}`**",
             f"- **Applied to `src/core/evaluate.lua`:** `{applied}` (gates: `Elo >= +{args.min_elo}` -> `{elo_ok}`, tactics -> `{tactics_ok}`)",
             "",

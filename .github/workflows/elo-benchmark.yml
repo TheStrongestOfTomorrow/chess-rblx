@@ -8,6 +8,7 @@ on:
       - "src/core/**"
       - "mods/**"
       - "tools/**"
+      - ".github/workflows/elo-benchmark.yml"
   workflow_dispatch:
     inputs:
       games:
@@ -42,30 +43,53 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install LuaJIT, Stockfish, and NumPy
+      - name: Install LuaJIT, Stockfish, Fastchess, and NumPy
         run: |
           sudo apt-get update
-          sudo apt-get install -y luajit stockfish python3-numpy
+          sudo apt-get install -y luajit stockfish python3-numpy curl tar
+          if curl -fsSL -o /tmp/fastchess.tar https://github.com/Disservin/fastchess/releases/download/v1.8.3-alpha/fastchess-linux-x86-64.tar; then
+            tar -xf /tmp/fastchess.tar -C /tmp
+            FC_BIN="$(find /tmp -maxdepth 3 -type f -name fastchess | head -n 1)"
+            if [ -n "$FC_BIN" ]; then
+              sudo install -m 0755 "$FC_BIN" /usr/local/bin/fastchess
+            fi
+          fi
+          if ! command -v fastchess >/dev/null 2>&1; then
+            git clone --depth 1 https://github.com/Disservin/fastchess.git /tmp/fastchess-src
+            make -C /tmp/fastchess-src -j"$(nproc)"
+            sudo install -m 0755 /tmp/fastchess-src/fastchess /usr/local/bin/fastchess
+          fi
+          fastchess --version
 
       - name: Run Tactical & NPS Benchmark
         run: |
           luajit tools/arena.lua --tactical --depth 4 --time 0.6 --strict | tee /tmp/tac_out.txt
 
-      - name: Verify UCI & Feature Pipeline
+      - name: Verify UCI, Fastchess Compliance & Feature Pipeline
         run: |
+          fastchess --compliance luajit tools/uci_engine.lua
           python3 tools/train_stockfish.py --smoke-test
 
-      - name: Calibrate All 5 Bot Presets vs Stockfish & Ladder
+      - name: Calibrate All 5 Bot Presets vs Stockfish & Ladder (Fastchess + Random Book)
         run: |
+          SEED_NUM="${{ github.run_number }}"
           if [ "${{ github.event_name == 'pull_request' && 'true' || format('{0}', inputs.calibrate_presets) }}" = "true" ]; then
             python3 tools/train_stockfish.py \
               --calibrate-presets \
+              --require-fastchess \
+              --openings tools/openings.epd \
+              --concurrency 3 \
+              --seed "$SEED_NUM" \
               --games "${{ inputs.games || '6' }}" \
               --movetime-ms 800 \
               --summary-out /tmp/benchmark_summary.md
           else
             python3 tools/train_stockfish.py \
               --eval-only \
+              --require-fastchess \
+              --openings tools/openings.epd \
+              --concurrency 3 \
+              --seed "$SEED_NUM" \
               --games "${{ inputs.games || '8' }}" \
               --sf-elo "${{ inputs.sf_elo || '1500' }}" \
               --movetime-ms 120 \
@@ -73,28 +97,26 @@ jobs:
           fi
           cat /tmp/benchmark_summary.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Self-Play Check vs Base Weights (if PR)
+      - name: Self-Play Check vs origin/main (Fastchess + Random Book)
         if: github.event_name == 'pull_request'
         run: |
           mkdir -p /tmp/base_repo
           git archive origin/main | tar -x -C /tmp/base_repo
-          if [ -f /tmp/base_repo/tools/eval_features.lua ]; then
-            (cd /tmp/base_repo && luajit tools/eval_features.lua --dump-baseline > /tmp/base_weights.json)
-            luajit tools/arena.lua \
-              --match \
-              --games 10 \
-              --depth 4 \
-              --time 0.12 \
-              --weightsA balanced \
-              --weightsB /tmp/base_weights.json > /tmp/selfplay_vs_main.txt
+          if [ -f /tmp/base_repo/tools/uci_engine.lua ]; then
+            python3 tools/train_stockfish.py \
+              --compare-dir /tmp/base_repo \
+              --require-fastchess \
+              --openings tools/openings.epd \
+              --concurrency 3 \
+              --seed "${{ github.run_number }}" \
+              --games 12 \
+              --movetime-ms 150 \
+              --summary-out /tmp/selfplay_vs_main.md
             {
               echo ""
-              echo "### Self-Play vs \`origin/main\`"
-              echo '```'
-              cat /tmp/selfplay_vs_main.txt
-              echo '```'
+              cat /tmp/selfplay_vs_main.md
             } >> /tmp/benchmark_summary.md
-            cat /tmp/selfplay_vs_main.txt >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/selfplay_vs_main.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Post Benchmark Summary to PR

@@ -289,6 +289,7 @@ local function search(pos, opts)
 	opts = opts or {}
 	local timeLimit = opts.timeLimit or 1.0
 	local maxDepth = opts.maxDepth or 6
+	local maxNodes = opts.maxNodes
 	local yieldFn = opts.yield or defaultYield
 	local getTime = opts.clock or os.clock
 	local weights = opts.weights
@@ -314,6 +315,7 @@ local function search(pos, opts)
 		counters = {},
 		pathIds = {},
 		nodes = 0,
+		hasRootBest = false,
 		timeUp = false,
 		start = now0,
 		lastYield = now0,
@@ -335,6 +337,10 @@ local function search(pos, opts)
 
 	local function maybeYield()
 		ctx.nodes = ctx.nodes + 1
+		if maxNodes and ctx.hasRootBest and ctx.nodes >= maxNodes then
+			ctx.timeUp = true
+			return
+		end
 		if (ctx.nodes % yieldEvery) == 0 then
 			local now = getTime()
 			if (now - ctx.start) >= ctx.timeLimit then
@@ -670,6 +676,7 @@ local function search(pos, opts)
 			localCands[k] = { move = localBest, score = bestVal }
 			if k == 1 then
 				bestMove, bestScore, depthReached = localBest, bestVal, depth
+				ctx.hasRootBest = true
 				if isLastDepth then
 					bestCands = localCands
 				end

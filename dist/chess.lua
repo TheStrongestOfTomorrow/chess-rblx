@@ -1,21 +1,21 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-748342d80903
+-- Build: 1.0.0-5eb9c410633c
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 20 modules, 230552 bytes of source.
+-- 20 modules, 231185 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
 --   mods.weights                   2055 bytes  5ff2ea781232b800
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
---   src.core.book                  5418 bytes  dbebf6302a1da400
---   src.core.engine                7053 bytes  bd1a53009f3c3a00
+--   src.core.book                  5815 bytes  9683ffd0b13cb400
+--   src.core.engine                7081 bytes  e423d84050ee0f00
 --   src.core.evaluate             18160 bytes  700a11f84f86a800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
---   src.core.openings             24077 bytes  a38631e84747d000
---   src.core.search               20315 bytes  3e19a2789dd41800
+--   src.core.openings             24101 bytes  50b22630c3ddc200
+--   src.core.search               20499 bytes  c8e438c0f4569400
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                  7649 bytes  3830c568561f1e00
 --   src.storage.storage           12898 bytes  f700fa78b3211e00
@@ -25,7 +25,7 @@
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-748342d80903"
+local __CHESS_BUILD = "1.0.0-5eb9c410633c"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -914,6 +914,19 @@ local function compileBook(sequences)
 end
 
 local BOOK_ERRORS = {}
+local RNG_SEEDED = false
+
+local function seedRngOnce()
+	if RNG_SEEDED then return end
+	RNG_SEEDED = true
+	if math and type(math.randomseed) == "function" then
+		pcall(function()
+			local t = (os and type(os.time) == "function") and os.time() or 0
+			local c = (os and type(os.clock) == "function") and math.floor(os.clock() * 1000000) or 0
+			math.randomseed(t + c)
+		end)
+	end
+end
 
 local function ensureBooks()
 	if not MAIN_BOOK then
@@ -952,6 +965,7 @@ function M.pick(pos, opts)
 	if opts.deterministic then
 		return legalCandidates[1]
 	end
+	seedRngOnce()
 	return legalCandidates[math.random(1, #legalCandidates)]
 end
 
@@ -1132,6 +1146,7 @@ function M.search(pos, opts)
 	return SR.search(pos, {
 		timeLimit = opts.timeLimit or p.time,
 		maxDepth = opts.maxDepth or p.depth,
+		maxNodes = opts.maxNodes,
 		yield = opts.yield,
 		clock = opts.clock,
 		weights = opts.weights,
@@ -2731,6 +2746,7 @@ function M.detect(moves, startFEN, limitPly)
 	return { eco = bestEco, name = bestName, ply = n, matchedPly = bestPly }
 end
 
+M.RAW_LINES = RAW_LINES
 return M
 end
 
@@ -3029,6 +3045,7 @@ local function search(pos, opts)
 	opts = opts or {}
 	local timeLimit = opts.timeLimit or 1.0
 	local maxDepth = opts.maxDepth or 6
+	local maxNodes = opts.maxNodes
 	local yieldFn = opts.yield or defaultYield
 	local getTime = opts.clock or os.clock
 	local weights = opts.weights
@@ -3054,6 +3071,7 @@ local function search(pos, opts)
 		counters = {},
 		pathIds = {},
 		nodes = 0,
+		hasRootBest = false,
 		timeUp = false,
 		start = now0,
 		lastYield = now0,
@@ -3075,6 +3093,10 @@ local function search(pos, opts)
 
 	local function maybeYield()
 		ctx.nodes = ctx.nodes + 1
+		if maxNodes and ctx.hasRootBest and ctx.nodes >= maxNodes then
+			ctx.timeUp = true
+			return
+		end
 		if (ctx.nodes % yieldEvery) == 0 then
 			local now = getTime()
 			if (now - ctx.start) >= ctx.timeLimit then
@@ -3410,6 +3432,7 @@ local function search(pos, opts)
 			localCands[k] = { move = localBest, score = bestVal }
 			if k == 1 then
 				bestMove, bestScore, depthReached = localBest, bestVal, depth
+				ctx.hasRootBest = true
 				if isLastDepth then
 					bestCands = localCands
 				end

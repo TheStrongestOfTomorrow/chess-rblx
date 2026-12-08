@@ -158,6 +158,7 @@ function M.search(pos, opts)
 	return SR.search(pos, {
 		timeLimit = opts.timeLimit or p.time,
 		maxDepth = opts.maxDepth or p.depth,
+		maxNodes = opts.maxNodes,
 		yield = opts.yield,
 		clock = opts.clock,
 		weights = opts.weights,

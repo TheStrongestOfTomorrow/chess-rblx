@@ -78,10 +78,23 @@ jobs:
             sf-dataset-d${{ env.SF_DEPTH }}-
             sf-dataset-
 
-      - name: Install LuaJIT, Stockfish, and NumPy
+      - name: Install LuaJIT, Stockfish, Fastchess, and NumPy
         run: |
           sudo apt-get update
-          sudo apt-get install -y luajit stockfish python3-numpy
+          sudo apt-get install -y luajit stockfish python3-numpy curl tar
+          if curl -fsSL -o /tmp/fastchess.tar https://github.com/Disservin/fastchess/releases/download/v1.8.3-alpha/fastchess-linux-x86-64.tar; then
+            tar -xf /tmp/fastchess.tar -C /tmp
+            FC_BIN="$(find /tmp -maxdepth 3 -type f -name fastchess | head -n 1)"
+            if [ -n "$FC_BIN" ]; then
+              sudo install -m 0755 "$FC_BIN" /usr/local/bin/fastchess
+            fi
+          fi
+          if ! command -v fastchess >/dev/null 2>&1; then
+            git clone --depth 1 https://github.com/Disservin/fastchess.git /tmp/fastchess-src
+            make -C /tmp/fastchess-src -j"$(nproc)"
+            sudo install -m 0755 /tmp/fastchess-src/fastchess /usr/local/bin/fastchess
+          fi
+          fastchess --version
 
       - name: Generate Quiet Positions, Label with Stockfish, and Distill Weights
         run: |
@@ -90,6 +103,9 @@ jobs:
             APPLY_FLAG="--apply"
           fi
           python3 tools/train_stockfish.py \
+            --require-fastchess \
+            --openings tools/openings.epd \
+            --concurrency 3 \
             --positions "$POSITIONS" \
             --grow-positions "$GROW_POSITIONS" \
             --max-positions 60000 \
