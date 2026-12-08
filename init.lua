@@ -118,11 +118,17 @@ local function boot(explicitOpts)
 	}
 
 	function sdk.Search(fenOrPos, opts)
+		if app and app.isRelayLocked and app.isRelayLocked() then
+			return nil, "Fair Play: Search disabled during active 2P Relay"
+		end
 		local pos = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
 		return Engine.search(pos, opts)
 	end
 
 	function sdk.Analyze(fenOrPos, opts)
+		if app and app.isRelayLocked and app.isRelayLocked() then
+			return nil, "Fair Play: Analysis disabled during active 2P Relay"
+		end
 		local pos = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
 		return Engine.analyze(pos, opts)
 	end
@@ -136,7 +142,17 @@ local function boot(explicitOpts)
 	end
 
 	function sdk.ToggleAnalysis()
-		if app then app.toggleAnalysis() end
+		if app then return app.toggleAnalysis() end
+		return false
+	end
+
+	function sdk.ReviewGame(opts)
+		if app then return app.reviewGame(opts) end
+		return false
+	end
+
+	function sdk.IsRelayLocked()
+		return (app and app.isRelayLocked) and app.isRelayLocked() or false
 	end
 
 	function sdk.SetPreset(presetId)

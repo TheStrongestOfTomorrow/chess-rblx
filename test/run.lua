@@ -277,6 +277,43 @@ do
 	-- Per-preset Multi-PV softmax calibration & lower-level book ply limit
 	check("Beginner & Casual enable human-like Multi-PV softness",
 		(Engine.preset("beginner").noise or 0) > 0 and (Engine.preset("casual").noise or 0) > 0)
+
+	-- Post-Game Move Classifier (Book, Brilliant !!, Great !, Best, Blunder ??, Accuracy %)
+	local pSchRev = Engine.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0")
+	local revSch = Engine.reviewGame(pSchRev.moves, { maxDepth = 4, timeLimit = 0.2 })
+	check("Engine.reviewGame tags early theory moves as Book", revSch.moves[1].classId == "book" and revSch.moves[2].classId == "book")
+	check("Engine.reviewGame catches 3...Nf6?? Blunder with g6/Qe7 bestSAN",
+		revSch.moves[6].classId == "blunder" and revSch.moves[6].symbol == "??" and (revSch.moves[6].bestSAN == "g6" or revSch.moves[6].bestSAN == "Qe7"))
+	check("Engine.reviewGame awards White high accuracy & Black blunder count",
+		revSch.white.accuracy >= 95 and revSch.black.accuracy < 85 and revSch.black.counts.blunder >= 1)
+
+	-- Philidor's Legacy Smothered Mate-in-3: 2. Qg8+!! Brilliant + forced legal replies not penalized
+	local philP = Engine.fromFEN("5rk1/5Npp/8/8/8/1Q6/8/6K1 w - - 0 1")
+	local ppRun = Engine.clone(philP)
+	local pm1 = assert(Engine.matchUCI(ppRun, "f7h6")); Engine.applyMove(ppRun, pm1)
+	local pm2 = assert(Engine.matchUCI(ppRun, "g8h8")); Engine.applyMove(ppRun, pm2)
+	local pm3 = assert(Engine.matchUCI(ppRun, "b3g8")); Engine.applyMove(ppRun, pm3)
+	local pm4 = assert(Engine.matchUCI(ppRun, "f8g8")); Engine.applyMove(ppRun, pm4)
+	local pm5 = assert(Engine.matchUCI(ppRun, "h6f7"))
+	local revPhil = Engine.reviewGame({ pm1, pm2, pm3, pm4, pm5 }, { startFEN = Engine.toFEN(philP), maxDepth = 5, timeLimit = 0.3 })
+	check("Engine.reviewGame classifies 2. Qg8+!! as Brilliant",
+		revPhil.moves[3].classId == "brilliant" and revPhil.moves[3].symbol == "!!")
+	check("Engine.reviewGame never flags forced single-legal reply as blunder",
+		revPhil.moves[2].classId == "best" and revPhil.moves[4].classId == "best")
+
+	-- Non-mating tactical piece sacrifice 1. Bxf7+!! (Kxf7 2. Ne5+)
+	local sacForkPos = Engine.fromFEN("r1b1k3/pppqpppp/8/8/2B5/5N2/PPPPQPPP/3R2K1 w - - 0 1")
+	local smFork = assert(Engine.matchUCI(sacForkPos, "c4f7"))
+	local revFork = Engine.reviewGame({ smFork }, { startFEN = Engine.toFEN(sacForkPos), maxDepth = 4, timeLimit = 0.25 })
+	check("Engine.reviewGame classifies non-mating piece sacrifice Bxf7+!! as Brilliant",
+		revFork.moves[1].classId == "brilliant" and revFork.moves[1].symbol == "!!")
+
+	-- Single winning/saving only-move 1. Rxe2+! -> Great (!)
+	local onlyWinPos = Engine.fromFEN("4k3/8/8/8/8/8/4q3/4R1K1 w - - 0 1")
+	local omWin = assert(Engine.matchUCI(onlyWinPos, "e1e2"))
+	local revOnly = Engine.reviewGame({ omWin }, { startFEN = Engine.toFEN(onlyWinPos), maxDepth = 4, timeLimit = 0.25 })
+	check("Engine.reviewGame classifies only winning move Rxe2+ as Great (!)",
+		revOnly.moves[1].classId == "great" and revOnly.moves[1].symbol == "!")
 	check("Intermediate, Strong & Expert run exact deterministic search",
 		(Engine.preset("intermediate").noise or 0) == 0 and (Engine.preset("strong").noise or 0) == 0 and (Engine.preset("expert").noise or 0) == 0)
 
@@ -622,16 +659,80 @@ do
 	check("flipBoard swaps humanSide to Black, flips board, and lets Bot play White",
 		stFlipped.humanSide == Engine.BLACK and stFlipped.flipped == true and stFlipped.opening.ply >= 1)
 
-	-- Live Analysis Mode & Full Game Review checks
+	-- Live Analysis Mode & Full Game Review checks (Bot Mode stays unlocked)
+	checkEq("Bot mode has relayLocked = false", app.getState().relayLocked, false)
 	app.toggleAnalysis()
-	checkEq("toggleAnalysis activates Analysis Mode", app.getState().analysisMode, true)
+	checkEq("toggleAnalysis activates Analysis Mode in Bot play", app.getState().analysisMode, true)
 	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0")
-	app.reviewGame()
+	local revBotOk = app.reviewGame({ maxDepth = 3, timeLimit = 0.12 })
+	check("Post-game review runs in Bot mode and populates summary + move badges",
+		revBotOk == true and app.getState().reviewSummary ~= nil)
+
+	-- Step back onto blunder 3...Nf6?? (#6) and verify MoveBadge + best-move HintArrowLayer
 	app.toggleAnalysis()
 	checkEq("toggleAnalysis exits Analysis Mode", app.getState().analysisMode, false)
+	app.stepReview(-1)
+	local gridApp = app.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+	local badgeApp = gridApp:FindFirstChild("MoveBadge")
+	check("Review stepping displays destination MoveBadge (??) and missed best-move arrow",
+		badgeApp ~= nil and badgeApp.Visible == true and badgeApp:FindFirstChildOfClass("TextLabel").Text == "??" and gridApp:FindFirstChild("HintArrowLayer").Visible == true)
+	app.stepReview("end")
 
+	-- Fair Play Anti-Cheat Lock in Live 2-Player Relay (auto-unlocks on Game Over!)
+	app.newGame()
+	app.toggleAnalysis()
+	checkEq("Analysis ON before switching to Relay", app.getState().analysisMode, true)
+	app.setTwoPlayerMode(true, { baseUrl = "file://fairplay-test-room", playerId = "white" })
+	local stLocked = app.getState()
+	check("Entering live 2P Relay enables Fair Play lock and disables active Analysis Mode",
+		stLocked.relayLocked == true and stLocked.analysisMode == false)
+	check("toggleAnalysis is blocked during live 2P Relay", app.toggleAnalysis() == false and app.getState().analysisMode == false)
+	check("reviewGame is blocked while live 2P Relay is ongoing", app.reviewGame() == false)
+
+	local sidebar = app.window.body:FindFirstChild("Sidebar")
+	local metaFoundLock = false
+	for _, ch in ipairs(sidebar:GetChildren()) do
+		if ch.ClassName == "TextLabel" and type(ch.Text) == "string" and ch.Text:find("Fair Play Lock", 1, true) then
+			metaFoundLock = true
+			break
+		end
+	end
+	check("Eval/Meta panel hides live engine eval and displays Fair Play Lock during 2P Relay", metaFoundLock)
+
+	-- Finishing the 2P Relay game must automatically unlock Fair Play + enable Analyze Game
+	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0")
+	local stEndedRelay = app.getState()
+	check("Game Over in 2P Relay automatically unlocks Fair Play",
+		stEndedRelay.gameOver == true and stEndedRelay.relayLocked == false)
+	local revAfterRelay = app.reviewGame({ maxDepth = 3, timeLimit = 0.12 })
+	check("Analyze Game succeeds after 2P Relay ends",
+		revAfterRelay == true and app.getState().reviewSummary ~= nil)
+
+	-- Starting a brand-new Relay game must re-engage Fair Play Lock
+	app.newGame()
+	check("Starting new 2P Relay game re-engages Fair Play Lock",
+		app.getState().relayLocked == true and app.getState().reviewSummary == nil)
+
+	-- Resigning also ends game & unlocks Fair Play + SDK wrappers enforce lock
 	app.unload()
 	check("App.unload destroys ScreenGui cleanly", app.alive == false)
+
+	-- Expose mock Players service so Boot.boot mounts full ScreenGui client (not headless)
+	_G.game.GetService = function(_, svc)
+		if svc == "Players" then
+			return { LocalPlayer = { Name = "MockPlayer", PlayerGui = guiContainer } }
+		end
+		return nil
+	end
+
+	local sdkRelay = Boot.boot({ twoPlayer = true, reload = true, relayConfig = { baseUrl = "file://sdk-fairplay", playerId = "white" }, analysisMode = true })
+	check("SDK live 2P Relay boot forces Fair Play Lock even if analysisMode=true requested",
+		sdkRelay.App ~= nil and sdkRelay.IsRelayLocked() == true and sdkRelay.App.getState().analysisMode == false)
+	check("SDK Search/Analyze/ToggleAnalysis/ReviewGame blocked while Relay live",
+		sdkRelay.ToggleAnalysis() == false and sdkRelay.ReviewGame() == false and sdkRelay.Analyze() == nil)
+	check("SDK resign unlocks Fair Play and restores post-game Analyze",
+		sdkRelay.App.resign() == true and sdkRelay.IsRelayLocked() == false and sdkRelay.Analyze() ~= nil)
+	sdkRelay.Unload()
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
 	for _, g in ipairs({ "Instance", "UDim", "UDim2", "Vector2", "Color3", "Enum", "gethui", "getcustomasset", "writefile", "readfile", "isfile", "makefolder", "isfolder", "game" }) do
