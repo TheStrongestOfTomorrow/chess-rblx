@@ -94,7 +94,7 @@ local function handlePosition(toks)
 end
 
 local function handleGo(toks)
-	local depth, movetime, wtime, btime, winc, binc = nil, nil, nil, nil, 0, 0
+	local depth, movetime, nodesLimit, wtime, btime, winc, binc = nil, nil, nil, nil, nil, 0, 0
 	local i = 2
 	while i <= #toks do
 		local k = toks[i]
@@ -102,6 +102,8 @@ local function handleGo(toks)
 			depth = tonumber(toks[i + 1]); i = i + 2
 		elseif k == "movetime" and toks[i + 1] then
 			movetime = tonumber(toks[i + 1]); i = i + 2
+		elseif k == "nodes" and toks[i + 1] then
+			nodesLimit = tonumber(toks[i + 1]); i = i + 2
 		elseif k == "wtime" and toks[i + 1] then
 			wtime = tonumber(toks[i + 1]); i = i + 2
 		elseif k == "btime" and toks[i + 1] then
@@ -117,12 +119,13 @@ local function handleGo(toks)
 
 	local timeLimit
 	if movetime then
-		timeLimit = math.max(0.02, movetime / 1000.0 * 0.92)
+		timeLimit = math.max(0.015, movetime / 1000.0 * 0.90)
 	elseif wtime or btime then
 		local rem = (state.pos.side == Engine.WHITE) and (wtime or 5000) or (btime or 5000)
 		local inc = (state.pos.side == Engine.WHITE) and winc or binc
-		timeLimit = math.max(0.04, math.min(rem * 0.45 / 1000.0, (rem / 24.0 + inc * 0.65) / 1000.0))
-	elseif depth then
+		local safeRem = math.max(20, rem - 25)
+		timeLimit = math.max(0.02, math.min(safeRem * 0.45 / 1000.0, (safeRem / 24.0 + inc * 0.65) / 1000.0))
+	elseif depth or nodesLimit then
 		timeLimit = 30.0
 	else
 		timeLimit = 1.0
@@ -139,11 +142,13 @@ local function handleGo(toks)
 		preset = state.preset,
 		weights = state.weights,
 		maxDepth = maxDepth,
+		maxNodes = nodesLimit,
 		timeLimit = timeLimit,
 		repCounts = state.repCounts,
 		useBook = state.useBook,
 		gambitBook = state.gambitBook,
 		exact = not state.limitByPreset,
+		yieldEvery = 250,
 		frameBudget = 1000.0, -- no cooperative task.wait needed in headless CLI UCI mode
 	})
 	local dt = math.max(0.001, os.clock() - t0)
@@ -189,7 +194,7 @@ local function handleSetOption(line)
 		else
 			state.weights = Engine.DEFAULT_WEIGHTS
 		end
-	elseif lname == "usebook" then
+	elseif lname == "usebook" or lname == "ownbook" then
 		state.useBook = (string.lower(val) == "true")
 	elseif lname == "gambitbook" then
 		state.gambitBook = (string.lower(val) == "true")
@@ -199,6 +204,7 @@ local function handleSetOption(line)
 end
 
 local function main()
+	math.randomseed(os.time() + math.floor((os.clock() or 0) * 1000000))
 	while true do
 		local line = io.read("*l")
 		if not line then break end
@@ -212,6 +218,7 @@ local function main()
 				out("option name Preset type string default intermediate")
 				out("option name Weights type string default balanced")
 				out("option name EvalFile type string default default")
+				out("option name OwnBook type check default false")
 				out("option name UseBook type check default false")
 				out("option name GambitBook type check default false")
 				out("option name LimitByPreset type check default false")

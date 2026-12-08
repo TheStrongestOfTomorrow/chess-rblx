@@ -118,6 +118,19 @@ local function compileBook(sequences)
 end
 
 local BOOK_ERRORS = {}
+local RNG_SEEDED = false
+
+local function seedRngOnce()
+	if RNG_SEEDED then return end
+	RNG_SEEDED = true
+	if math and type(math.randomseed) == "function" then
+		pcall(function()
+			local t = (os and type(os.time) == "function") and os.time() or 0
+			local c = (os and type(os.clock) == "function") and math.floor(os.clock() * 1000000) or 0
+			math.randomseed(t + c)
+		end)
+	end
+end
 
 local function ensureBooks()
 	if not MAIN_BOOK then
@@ -156,6 +169,7 @@ function M.pick(pos, opts)
 	if opts.deterministic then
 		return legalCandidates[1]
 	end
+	seedRngOnce()
 	return legalCandidates[math.random(1, #legalCandidates)]
 end
 

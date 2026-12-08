@@ -312,6 +312,33 @@ do
 	local safePos = Engine.evaluate(Engine.fromFEN("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 6"))
 	local exposedPos = Engine.evaluate(Engine.fromFEN("r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2P2/R1BQ1RK1 w - - 0 6"))
 	check("King pawn-shield evaluation rewards intact castled shelter", safePos > exposedPos + 90)
+
+	-- Fastchess EPD opening book & node-limited UCI search checks
+	local epdFile = io.open("tools/openings.epd", "rb")
+	check("tools/openings.epd randomized EPD book exists", epdFile ~= nil)
+	if epdFile then
+		local epdCount, epdValid = 0, true
+		for line in epdFile:lines() do
+			local fen = line:match("^(%S+%s+%S+%s+%S+%s+%S+%s+%d+%s+%d+)")
+			if fen then
+				epdCount = epdCount + 1
+				local ep = Engine.fromFEN(fen)
+				if not ep or #Engine.legalMoves(ep) == 0 then
+					epdValid = false
+				end
+			end
+		end
+		epdFile:close()
+		check("tools/openings.epd has >= 100 valid playable EPD positions", epdCount >= 100 and epdValid, epdCount)
+	end
+	local nodeMove, _, nodeCount = Engine.search(Engine.initialPosition(), {
+		maxDepth = 10,
+		maxNodes = 600,
+		timeLimit = 5.0,
+		useBook = false,
+		exact = true,
+	})
+	check("Search honors maxNodes node cap safely", nodeMove ~= nil and nodeCount <= 900, nodeCount)
 end
 
 print("\n=== 5. Mods, Encrypted Vault, writefile/readfile FS & Relay ===")

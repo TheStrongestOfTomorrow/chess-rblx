@@ -21,6 +21,9 @@ local opts = {
 	weightsB = "balanced",
 	presetA = nil,
 	presetB = nil,
+	openings = nil,
+	randomOpenings = true,
+	seed = nil,
 	strict = false,
 	json = false,
 	timeSet = false,
@@ -34,6 +37,8 @@ while i <= #args do
 	elseif a == "--presets" then opts.mode = "presets"; i = i + 1
 	elseif a == "--strict" then opts.strict = true; i = i + 1
 	elseif a == "--json" then opts.json = true; i = i + 1
+	elseif a == "--random-openings" then opts.randomOpenings = true; i = i + 1
+	elseif a == "--sequential-openings" then opts.randomOpenings = false; i = i + 1
 	elseif a == "--games" and args[i + 1] then opts.games = tonumber(args[i + 1]) or 20; i = i + 2
 	elseif a == "--depth" and args[i + 1] then opts.depth = tonumber(args[i + 1]) or 5; i = i + 2
 	elseif a == "--time" and args[i + 1] then opts.time = tonumber(args[i + 1]) or 0.25; opts.timeSet = true; i = i + 2
@@ -41,6 +46,8 @@ while i <= #args do
 	elseif a == "--weightsB" and args[i + 1] then opts.weightsB = args[i + 1]; i = i + 2
 	elseif a == "--presetA" and args[i + 1] then opts.presetA = args[i + 1]; i = i + 2
 	elseif a == "--presetB" and args[i + 1] then opts.presetB = args[i + 1]; i = i + 2
+	elseif a == "--openings" and args[i + 1] then opts.openings = args[i + 1]; i = i + 2
+	elseif a == "--seed" and args[i + 1] then opts.seed = tonumber(args[i + 1]); i = i + 2
 	else i = i + 1 end
 end
 
@@ -87,15 +94,57 @@ local MATCH_OPENINGS = {
 	"e2e4 c7c5 b1c3 b8c6 g1f3",
 }
 
-local function playGame(openingLine, wWeights, bWeights, depth, moveTime, wPreset, bPreset)
-	local pos = Engine.initialPosition()
+local function loadOpeningsPool()
+	local pool = {}
+	local epdPath = opts.openings or "tools/openings.epd"
+	local fh = io.open(epdPath, "rb")
+	if fh then
+		for line in fh:lines() do
+			local b, s, c, ep, hm, fm = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)%s+(%d+)%s+(%d+)")
+			if b then
+				pool[#pool + 1] = { fen = string.format("%s %s %s %s %s %s", b, s, c, ep, hm, fm) }
+			end
+		end
+		fh:close()
+	end
+	if #pool == 0 then
+		for _, line in ipairs(MATCH_OPENINGS) do
+			pool[#pool + 1] = { moves = line }
+		end
+	end
+	if opts.randomOpenings and #pool > 1 then
+		local seed = opts.seed or (os.time() + math.floor((os.clock() or 0) * 1000000))
+		math.randomseed(seed)
+		for idx = #pool, 2, -1 do
+			local j = math.random(1, idx)
+			pool[idx], pool[j] = pool[j], pool[idx]
+		end
+	end
+	return pool
+end
+
+local function playGame(opening, wWeights, bWeights, depth, moveTime, wPreset, bPreset)
+	local pos
+	if type(opening) == "table" and opening.fen then
+		pos = Engine.fromFEN(opening.fen) or Engine.initialPosition()
+	else
+		pos = Engine.initialPosition()
+	end
 	local rep = { [Engine.positionKey(pos)] = 1 }
-	for uci in openingLine:gmatch("%S+") do
-		local m = Engine.matchUCI(pos, uci)
-		if m then
-			Engine.applyMove(pos, m)
-			local k = Engine.positionKey(pos)
-			rep[k] = (rep[k] or 0) + 1
+	local openingLine = nil
+	if type(opening) == "table" then
+		openingLine = opening.moves
+	elseif type(opening) == "string" then
+		openingLine = opening
+	end
+	if openingLine then
+		for uci in openingLine:gmatch("%S+") do
+			local m = Engine.matchUCI(pos, uci)
+			if m then
+				Engine.applyMove(pos, m)
+				local k = Engine.positionKey(pos)
+				rep[k] = (rep[k] or 0) + 1
+			end
 		end
 	end
 	for _ = 1, 140 do
@@ -193,11 +242,12 @@ if opts.mode == "tactical" then
 elseif opts.mode == "match" then
 	local wA = resolveWeights(opts.weightsA)
 	local wB = resolveWeights(opts.weightsB)
+	local pool = loadOpeningsPool()
 	local winsA, draws, lossesA = 0, 0, 0
 	local pairsCount = math.max(1, math.floor(opts.games / 2))
 	local t0 = os.clock()
 	for p = 1, pairsCount do
-		local op = MATCH_OPENINGS[((p - 1) % #MATCH_OPENINGS) + 1]
+		local op = pool[((p - 1) % #pool) + 1]
 		local r1 = playGame(op, wA, wB, opts.depth, opts.time, opts.presetA, opts.presetB)
 		if r1 == 1.0 then winsA = winsA + 1 elseif r1 == 0.0 then lossesA = lossesA + 1 else draws = draws + 1 end
 		local r2 = playGame(op, wB, wA, opts.depth, opts.time, opts.presetB, opts.presetA)
@@ -227,6 +277,7 @@ elseif opts.mode == "match" then
 	end
 elseif opts.mode == "presets" then
 	local w = resolveWeights(opts.weightsA)
+	local pool = loadOpeningsPool()
 	local pairsCount = math.max(1, math.floor(opts.games / 2))
 	local capTime = opts.timeSet and opts.time or 3.5
 	local rungs = {}
@@ -236,7 +287,7 @@ elseif opts.mode == "presets" then
 		local winsHi, draws, lossesHi = 0, 0, 0
 		local t0 = os.clock()
 		for p = 1, pairsCount do
-			local op = MATCH_OPENINGS[((p - 1) % #MATCH_OPENINGS) + 1]
+			local op = pool[((p - 1) % #pool) + 1]
 			local r1 = playGame(op, w, w, hi.depth, capTime, hi.id, lo.id)
 			if r1 == 1.0 then winsHi = winsHi + 1 elseif r1 == 0.0 then lossesHi = lossesHi + 1 else draws = draws + 1 end
 			local r2 = playGame(op, w, w, hi.depth, capTime, lo.id, hi.id)
