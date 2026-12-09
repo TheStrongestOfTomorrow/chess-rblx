@@ -304,7 +304,7 @@ local function search(pos, opts)
 	local enableNMP = (opts.nullMove ~= false)
 	local enableLMR = (opts.lmr ~= false)
 	local noise = (opts.exact == true) and 0 or (opts.noise or 0)
-	local multiPv = (noise > 0) and math.max(1, opts.multiPv or 4) or 1
+	local multiPv = (opts.multiPv and opts.multiPv > 1) and opts.multiPv or ((noise > 0) and 4 or 1)
 	local maxDrop = opts.maxDrop or (noise * 2)
 	local rngFn = opts.rng or math.random
 
@@ -641,7 +641,7 @@ local function search(pos, opts)
 		local nRoot = #moves
 
 		local isLastDepth = (depth == maxDepth)
-		local kMax = (multiPv > 1 and isLastDepth) and math.min(multiPv, nRoot) or 1
+		local kMax = (multiPv > 1 and (isLastDepth or noise == 0 or depth >= math.min(maxDepth, 2))) and math.min(multiPv, nRoot) or 1
 		local localCands = {}
 
 		for k = 1, kMax do
@@ -696,12 +696,11 @@ local function search(pos, opts)
 			if k == 1 then
 				bestMove, bestScore, depthReached = localBest, bestVal, depth
 				ctx.hasRootBest = true
-				if isLastDepth then
-					bestCands = localCands
-				end
-			elseif isLastDepth then
-				bestCands = localCands
 			end
+		end
+
+		if kMax > 1 and #localCands >= 1 and not ctx.timeUp then
+			bestCands = localCands
 		end
 
 		if bestScore >= MATE - 100 or bestScore <= -MATE + 100 then
@@ -741,7 +740,7 @@ local function search(pos, opts)
 	end
 
 	local pv = extractPV(pos, ctx.tt, ctx.mask, bestMove, 8)
-	return bestMove, bestScore, ctx.nodes, depthReached, pv
+	return bestMove, bestScore, ctx.nodes, depthReached, pv, bestCands
 end
 
 local M = {}

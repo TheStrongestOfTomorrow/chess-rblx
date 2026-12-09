@@ -368,6 +368,19 @@ function M.count()
 	return #RAW_LINES
 end
 
+function M.list()
+	local out = {}
+	for i = 1, #RAW_LINES do
+		local row = RAW_LINES[i]
+		local plies = 0
+		for _ in row[3]:gmatch("%S+") do
+			plies = plies + 1
+		end
+		out[i] = { eco = row[1], name = row[2], uciLine = row[3], plyCount = plies }
+	end
+	return out
+end
+
 function M.validateAll()
 	local idx = ensureIndex()
 	local invalid = {}

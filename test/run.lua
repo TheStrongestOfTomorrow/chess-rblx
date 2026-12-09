@@ -584,12 +584,21 @@ do
 		ZIndexBehavior = { Sibling = "Sibling" },
 		SortOrder = { LayoutOrder = "LayoutOrder" },
 		DominantAxis = { Height = "Height" },
-		UserInputType = { MouseButton1 = "M1", Touch = "Touch", MouseMovement = "MM" },
-		KeyCode = { K = "K", Escape = "Esc", Up = "Up", Down = "Down", Return = "Return", LeftControl = "LC", RightControl = "RC" },
+		UserInputType = { MouseButton1 = "M1", MouseButton2 = "M2", Touch = "Touch", MouseMovement = "MM", Keyboard = "KB" },
+		KeyCode = { K = "K", Escape = "Esc", Up = "Up", Down = "Down", Left = "Left", Right = "Right", Home = "Home", End = "End", F = "F", Z = "Z", H = "H", N = "N", B = "B", Return = "Return", LeftControl = "LC", RightControl = "RC" },
 	}
 
 	local BoardUI = require("src.ui.board")
 	local Themes = require("mods.themes")
+
+	-- Curated tactical puzzles, theoretical endgames, ECO openings list & Multi-PV
+	local pOk, pErrs = Engine.Puzzles.validateAll()
+	check("All 20 curated puzzles + 6 endgames have valid FENs & move lines",
+		pOk and Engine.Puzzles.count() >= 20 and #Engine.Puzzles.listEndgames() >= 6, pErrs and table.concat(pErrs, "; ") or nil)
+	local openList = Engine.listOpenings()
+	check("Engine.listOpenings exposes full 250+ ECO catalog", #openList >= 250 and openList[1].eco ~= nil and openList[1].uciLine ~= nil)
+	local mpv = Engine.analyze(Engine.fromFEN("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"), { maxDepth = 3, timeLimit = 0.25, multiPV = 3 })
+	check("Engine.analyze multiPV=3 populates ranked candidate lines", mpv.lines ~= nil and #mpv.lines >= 2 and mpv.lines[1].uci == "d1d8")
 
 	-- Studio circular badge mode + hint arrow + theme.pieceImages override
 	local hostA = makeInst("Frame")
@@ -611,7 +620,19 @@ do
 	viewA.applyTheme(overrideTheme)
 	check("theme.pieceImages override switches e1 to ImageLabel", e1A:FindFirstChild("PieceImage").Visible and e1A:FindFirstChild("PieceImage").Image == "rbxassetid://999111")
 
-	-- Full ScreenGui App mount + executor PNG caching + review stepping
+	-- Right-click tactical annotations (user square highlights + user multi-arrows)
+	viewA.toggleHighlight(Engine.parseSquare("d4"))
+	viewA.toggleUserArrow(Engine.parseSquare("g1"), Engine.parseSquare("f3"))
+	viewA.toggleUserArrow(Engine.parseSquare("c1"), Engine.parseSquare("g5"))
+	local d4CellA = gridA:FindFirstChild("d4")
+	local userArrowsA = gridA:FindFirstChild("UserArrowLayer")
+	check("Right-click highlights d4 square and creates multi-arrows",
+		d4CellA:FindFirstChild("UserHighlight").Visible == true and #userArrowsA:GetChildren() >= 4 and #viewA.getAnnotations().arrows == 2)
+	viewA.clearAnnotations()
+	check("clearAnnotations removes highlights and custom arrows",
+		d4CellA:FindFirstChild("UserHighlight").Visible == false and #viewA.getAnnotations().arrows == 0)
+
+	-- Full ScreenGui App mount + executor PNG caching + review stepping + keyboard shortcuts
 	local guiContainer = makeInst("Folder")
 	_G.gethui = function() return guiContainer end
 	local uiFs, uiDirs = {}, {}
@@ -623,12 +644,23 @@ do
 	_G.isfile = function(p) return uiFs[p] ~= nil end
 	_G.makefolder = function(p) uiDirs[p] = true end
 	_G.isfolder = function(p) return uiDirs[p] == true end
+	local uisListeners = {
+		InputBegan = makeSignal(),
+		InputChanged = makeSignal(),
+		InputEnded = makeSignal(),
+		IsKeyDown = function() return false end,
+	}
 	_G.game = {
 		HttpGet = function(_, url)
 			uiHttpHits = uiHttpHits + 1
 			return fakePng
 		end,
-		GetService = function() return nil end,
+		GetService = function(_, svc)
+			if svc == "UserInputService" then
+				return uisListeners
+			end
+			return nil
+		end,
 	}
 
 	local App = require("src.ui.app")
@@ -665,8 +697,9 @@ do
 	checkEq("toggleAnalysis activates Analysis Mode in Bot play", app.getState().analysisMode, true)
 	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0")
 	local revBotOk = app.reviewGame({ maxDepth = 3, timeLimit = 0.12 })
-	check("Post-game review runs in Bot mode and populates summary + move badges",
-		revBotOk == true and app.getState().reviewSummary ~= nil)
+	local revSummaryData = app.getState().reviewSummary
+	check("Post-game review runs in Bot mode and populates summary, perfElo & move badges",
+		revBotOk == true and revSummaryData ~= nil and revSummaryData.white.perfElo >= 400 and revSummaryData.black.perfElo >= 400)
 
 	-- Step back onto blunder 3...Nf6?? (#6) and verify MoveBadge + best-move HintArrowLayer
 	app.toggleAnalysis()
@@ -676,9 +709,118 @@ do
 	local badgeApp = gridApp:FindFirstChild("MoveBadge")
 	check("Review stepping displays destination MoveBadge (??) and missed best-move arrow",
 		badgeApp ~= nil and badgeApp.Visible == true and badgeApp:FindFirstChildOfClass("TextLabel").Text == "??" and gridApp:FindFirstChild("HintArrowLayer").Visible == true)
-	app.stepReview("end")
+
+	-- Clickable Post-Game EvalGraph Sparkline inside ReviewSummary
+	local sidebarNode = app.window.body:FindFirstChild("Sidebar")
+	local revSummary = sidebarNode:FindFirstChild("ReviewSummary")
+	local evalGraph = revSummary and revSummary:FindFirstChild("EvalGraph")
+	local evalBar1 = evalGraph and evalGraph:FindFirstChild("EvalBar_1")
+	local evalBar7 = evalGraph and evalGraph:FindFirstChild("EvalBar_7")
+	check("Post-game EvalGraph sparkline renders 7 clickable bars inside ReviewSummary",
+		revSummary ~= nil and revSummary.Visible == true and evalBar1 ~= nil and evalBar7 ~= nil)
+	if evalBar1 then
+		evalBar1.MouseButton1Click:Fire()
+	end
+	check("Clicking bar #1 in EvalGraph jumps board review to move #1 (e4)",
+		app.getState().opening.ply == 1)
+
+	-- Learn From Your Mistakes Drill (collects 3...Nf6?? blunder and trains finding better move)
+	check("startMistakeDrills queues blunders from reviewed game", app.startMistakeDrills() == true and app.getState().mistakeDrill.total >= 1)
+	local bestFixUCI = revSummaryData.moves[6].bestUCI
+	if bestFixUCI then
+		gridApp:FindFirstChild("g8").MouseButton1Click:Fire()
+		gridApp:FindFirstChild("f6").MouseButton1Click:Fire()
+		check("Mistake Drill rejects repeating blunder 3...Nf6??", app.getState().mistakeDrill ~= nil and app.getState().mistakeDrill.fixed == 0)
+		local fSq, tSq = bestFixUCI:sub(1, 2), bestFixUCI:sub(3, 4)
+		gridApp:FindFirstChild(fSq).MouseButton1Click:Fire()
+		gridApp:FindFirstChild(tSq).MouseButton1Click:Fire()
+		check("Mistake Drill accepts engine fix move and completes queue", app.getState().mistakeDrill == nil or app.getState().mistakeDrill.fixed >= 1)
+	end
+
+	-- Keyboard shortcuts & Blindfold Mode (respects open palette & gameProcessed flag)
+	local flippedBeforeKey = app.getState().flipped
+	app.palette.open()
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.F }, false)
+	checkEq("Keyboard shortcut F blocked while Command Palette open", app.getState().flipped, flippedBeforeKey)
+	app.palette.close()
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.F }, false)
+	check("Keyboard shortcut F flips board when palette closed", app.getState().flipped ~= flippedBeforeKey)
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.B }, false)
+	check("Keyboard shortcut B enables Blindfold mode & hides pieces",
+		app.getState().blindfold == true and gridApp:FindFirstChild("e1"):FindFirstChild("PieceBadge").Visible == false and gridApp:FindFirstChild("e1"):FindFirstChild("PieceImage").Visible == false)
+	app.toggleBlindfold(false)
+	check("toggleBlindfold(false) restores visible pieces", app.getState().blindfold == false)
+
+	-- Practice Any ECO Opening / Gambit vs Bot & Theoretical Endgame Drill
+	if app.getState().analysisMode then app.toggleAnalysis() end
+	app.startOpeningPractice("e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5", "C57 Fried Liver", Engine.BLACK)
+	local opSt = app.getState()
+	check("startOpeningPractice sets board to C57 Fried Liver tabiya", opSt.opening.eco == "C57" and opSt.humanSide == Engine.BLACK)
+
+	check("startEndgameDrill activates Lucena rook endgame", app.startEndgameDrill("lucena") == true and app.getState().endgame.id == "lucena")
+
+	-- Coordinate Vision Drill
+	app.startCoordDrill(30, Engine.parseSquare("e4"))
+	gridApp:FindFirstChild("e4").MouseButton1Click:Fire()
+	local missCoordSq = (Engine.parseSquare(app.getState().coord.target) + 1) % 64
+	gridApp:FindFirstChild(Engine.squareName(missCoordSq)).MouseButton1Click:Fire()
+	local cst = app.getState().coord
+	check("Coordinate Vision Drill scores hits & misses cleanly", cst ~= nil and cst.score == 1 and cst.misses == 1)
+	app.stopCoordDrill()
+	check("stopCoordDrill restores normal interactive board", app.getState().coord == nil)
+
+	-- Curated Tactical Puzzle Trainer (wrong move rollback, 2-stage hints, multi-move & Puzzle Rush)
+	app.startPuzzle("back_rank_1")
+	check("startPuzzle activates back_rank_1", app.getState().puzzle ~= nil and app.getState().puzzle.id == "back_rank_1" and not app.getState().puzzle.solved)
+	gridApp:FindFirstChild("g1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("f1").MouseButton1Click:Fire()
+	check("Wrong move in Puzzle Trainer rolls back cleanly and increments mistakes",
+		app.getState().puzzle.mistakes == 1 and app.getState().puzzle.solved == false and app.getState().puzzle.rating < 1200)
+	-- Two-stage hint test (1st H highlights piece square; 2nd H shows solution arrow)
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.H }, false)
+	local d1HintColor = gridApp:FindFirstChild("d1").BackgroundColor3
+	check("1st Puzzle Hint highlights piece square d1 without revealing arrow",
+		d1HintColor[1] == 70 and d1HintColor[2] == 175 and gridApp:FindFirstChild("HintArrowLayer").Visible == false)
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.H }, false)
+	check("2nd Puzzle Hint reveals solution arrow", gridApp:FindFirstChild("HintArrowLayer").Visible == true)
+	gridApp:FindFirstChild("d1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("d8").MouseButton1Click:Fire()
+	check("Solving puzzle marks solved and increases rating",
+		app.getState().puzzle.solved == true and app.getState().puzzle.rating > 1190)
+
+	-- Multi-move puzzle auto-reply test (damiano_m2: 1. Qg4+ Kh8 2. Qg7#)
+	app.startPuzzle("damiano_m2")
+	gridApp:FindFirstChild("d1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("g4").MouseButton1Click:Fire()
+	check("Multi-move puzzle auto-plays Black reply Kh8 and waits for Qg7#",
+		app.getState().puzzle.solved == false and app.getState().puzzle.step == 3)
+	gridApp:FindFirstChild("g4").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("g7").MouseButton1Click:Fire()
+	check("Completing multi-move puzzle solves puzzle and advances streak",
+		app.getState().puzzle.solved == true and app.getState().puzzle.streak >= 1)
+
+	-- Puzzle Rush (3-minute / 3-strike sprint)
+	app.startPuzzleRush(180)
+	gridApp:FindFirstChild("d1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("d8").MouseButton1Click:Fire()
+	check("Puzzle Rush scores solve and auto-advances to puzzle #2",
+		app.getState().rush ~= nil and app.getState().rush.active == true and app.getState().rush.score == 1 and app.getState().puzzle.id == "scholar_finish")
+
+	-- Premove Queue & crimson highlight test
+	if app.getState().humanSide ~= Engine.WHITE then app.swapSide() end
+	app.newGame()
+	app.setTwoPlayerMode(true, { baseUrl = "file://premove-test", playerId = "white" })
+	app.importPGN("1. e4 *")
+	gridApp:FindFirstChild("d2").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("d4").MouseButton1Click:Fire()
+	local stPremove = app.getState()
+	local d2Color = gridApp:FindFirstChild("d2").BackgroundColor3
+	check("Clicking d2 -> d4 off-turn queues premove with crimson highlight",
+		stPremove.premove ~= nil and stPremove.premove.from == Engine.parseSquare("d2") and stPremove.premove.to == Engine.parseSquare("d4")
+		and d2Color and d2Color[1] == 194 and d2Color[2] == 72 and d2Color[3] == 82)
 
 	-- Fair Play Anti-Cheat Lock in Live 2-Player Relay (auto-unlocks on Game Over!)
+	app.setTwoPlayerMode(false)
 	app.newGame()
 	app.toggleAnalysis()
 	checkEq("Analysis ON before switching to Relay", app.getState().analysisMode, true)
@@ -728,10 +870,16 @@ do
 	local sdkRelay = Boot.boot({ twoPlayer = true, reload = true, relayConfig = { baseUrl = "file://sdk-fairplay", playerId = "white" }, analysisMode = true })
 	check("SDK live 2P Relay boot forces Fair Play Lock even if analysisMode=true requested",
 		sdkRelay.App ~= nil and sdkRelay.IsRelayLocked() == true and sdkRelay.App.getState().analysisMode == false)
-	check("SDK Search/Analyze/ToggleAnalysis/ReviewGame blocked while Relay live",
-		sdkRelay.ToggleAnalysis() == false and sdkRelay.ReviewGame() == false and sdkRelay.Analyze() == nil)
+	check("SDK Search/Analyze/ToggleAnalysis/ReviewGame/Trainers blocked while Relay live",
+		sdkRelay.ToggleAnalysis() == false and sdkRelay.ReviewGame() == false and sdkRelay.Analyze() == nil
+		and sdkRelay.StartPuzzle("back_rank_1") == false and sdkRelay.StartPuzzleRush(60) == false
+		and sdkRelay.StartCoordDrill(30) == false and sdkRelay.StartEndgameDrill("lucena") == false
+		and sdkRelay.StartOpeningPractice("e2e4", "King Pawn") == false)
 	check("SDK resign unlocks Fair Play and restores post-game Analyze",
 		sdkRelay.App.resign() == true and sdkRelay.IsRelayLocked() == false and sdkRelay.Analyze() ~= nil)
+	check("SDK StartPuzzle & StartOpeningPractice work once Relay ends",
+		sdkRelay.StartPuzzle("arabian_mate") == true and sdkRelay.App.getState().puzzle.id == "arabian_mate"
+		and sdkRelay.StartOpeningPractice("e2e4 c7c5", "B20 Sicilian") == true and sdkRelay.App.getState().opening.eco == "B20")
 	sdkRelay.Unload()
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
@@ -765,6 +913,8 @@ do
 				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
 				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
 				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
+				check("Bundled dist/chess.lua exposes 20 puzzles, 6 endgames & 250+ openings",
+					bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 20 and #bSdk.Puzzles.listEndgames() >= 6 and #bSdk.ListOpenings() >= 250)
 				bSdk.Unload()
 			end
 		end

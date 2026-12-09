@@ -10,6 +10,7 @@ local EV = require("src.core.evaluate")
 local Zob = require("src.core.zobrist")
 local Book = require("src.core.book")
 local Openings = require("src.core.openings")
+local Puzzles = require("src.core.puzzles")
 
 local M = {}
 
@@ -59,6 +60,8 @@ M.detectOpening = Openings.detect
 M.lookupOpening = Openings.lookupPosition
 M.validateOpenings = Openings.validateAll
 M.openingCount = Openings.count
+M.listOpenings = Openings.list
+M.Puzzles = Puzzles
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -196,7 +199,8 @@ end
 
 function M.analyze(pos, opts)
 	opts = opts or {}
-	local best, score, nodes, depth, pv = M.search(pos, {
+	local reqMultiPv = math.max(1, opts.multiPV or opts.multiPv or 1)
+	local best, score, nodes, depth, pv, cands = M.search(pos, {
 		timeLimit = opts.timeLimit or 1.2,
 		maxDepth = opts.maxDepth or 6,
 		maxNodes = opts.maxNodes,
@@ -210,7 +214,7 @@ function M.analyze(pos, opts)
 		useBook = false,
 		exact = true,
 		noise = 0,
-		multiPv = 1,
+		multiPv = reqMultiPv,
 	})
 	local whiteScore = (pos.side == B.WHITE) and (score or 0) or -(score or 0)
 	local pvSan = {}
@@ -220,6 +224,27 @@ function M.analyze(pos, opts)
 			pvSan[i] = FEN.toSAN(cloneP, pv[i])
 			B.applyMove(cloneP, pv[i])
 		end
+	end
+	local lines = {}
+	if cands and #cands > 0 then
+		for i = 1, #cands do
+			local c = cands[i]
+			lines[i] = {
+				move = c.move,
+				uci = FEN.toUCI(c.move),
+				san = FEN.toSAN(pos, c.move),
+				score = c.score,
+				whiteScore = (pos.side == B.WHITE) and c.score or -c.score,
+			}
+		end
+	elseif best then
+		lines[1] = {
+			move = best,
+			uci = FEN.toUCI(best),
+			san = pvSan[1] or FEN.toSAN(pos, best),
+			score = score or 0,
+			whiteScore = whiteScore,
+		}
 	end
 	return {
 		bestMove = best,
@@ -231,6 +256,7 @@ function M.analyze(pos, opts)
 		depth = depth or 0,
 		pv = pv or {},
 		pvSAN = pvSan,
+		lines = lines,
 	}
 end
 
@@ -522,16 +548,24 @@ function M.reviewGame(moves, opts)
 		end
 	end
 
+	local wAcpl = (whiteAccCnt > 0) and math.floor(whiteCpSum / whiteAccCnt + 0.5) or 0
+	local bAcpl = (blackAccCnt > 0) and math.floor(blackCpSum / blackAccCnt + 0.5) or 0
+	local function acplToElo(acpl)
+		return math.max(400, math.min(2800, math.floor(2700 * math.exp(-0.014 * acpl) + 0.5)))
+	end
+
 	return {
 		moves = reviewed,
 		white = {
 			accuracy = (whiteAccCnt > 0) and (math.floor((whiteAccSum / whiteAccCnt) * 10 + 0.5) / 10) or 100,
-			avgCpLoss = (whiteAccCnt > 0) and math.floor(whiteCpSum / whiteAccCnt + 0.5) or 0,
+			avgCpLoss = wAcpl,
+			perfElo = acplToElo(wAcpl),
 			counts = whiteCounts,
 		},
 		black = {
 			accuracy = (blackAccCnt > 0) and (math.floor((blackAccSum / blackAccCnt) * 10 + 0.5) / 10) or 100,
-			avgCpLoss = (blackAccCnt > 0) and math.floor(blackCpSum / blackAccCnt + 0.5) or 0,
+			avgCpLoss = bAcpl,
+			perfElo = acplToElo(bAcpl),
 			counts = blackCounts,
 		},
 	}

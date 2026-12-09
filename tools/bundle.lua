@@ -22,6 +22,7 @@ local REQUIRED_MODULES = {
 	"src.core.fen",
 	"src.core.moves",
 	"src.core.openings",
+	"src.core.puzzles",
 	"src.core.search",
 	"src.core.zobrist",
 	"src.net.relay",

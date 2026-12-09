@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-993272c0858a
+-- Build: 1.0.0-bb4475b063f4
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 20 modules, 253055 bytes of source.
+-- 21 modules, 302683 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
@@ -10,22 +10,23 @@
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  5815 bytes  9683ffd0b13cb400
---   src.core.engine               16522 bytes  a6470d38cfc21900
+--   src.core.engine               17413 bytes  3cb3b7e8f13de000
 --   src.core.evaluate             18176 bytes  ad9652081651d800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
---   src.core.openings             24101 bytes  50b22630c3ddc200
---   src.core.search               20954 bytes  00d55e67f33bc000
+--   src.core.openings             24369 bytes  1e16ce68144c2c00
+--   src.core.puzzles               7188 bytes  ae9b1280f061e800
+--   src.core.search               21022 bytes  1db4699038458800
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                  7649 bytes  3830c568561f1e00
 --   src.storage.storage           12898 bytes  f700fa78b3211e00
---   src.ui.app                    61864 bytes  a99b6ae030827580
+--   src.ui.app                    93535 bytes  3c178e2f23de8f00
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  23091 bytes  8505a3c038332400
+--   src.ui.board                  32633 bytes  90aa0f902f648600
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-993272c0858a"
+local __CHESS_BUILD = "1.0.0-bb4475b063f4"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -998,6 +999,7 @@ local EV = require("src.core.evaluate")
 local Zob = require("src.core.zobrist")
 local Book = require("src.core.book")
 local Openings = require("src.core.openings")
+local Puzzles = require("src.core.puzzles")
 
 local M = {}
 
@@ -1047,6 +1049,8 @@ M.detectOpening = Openings.detect
 M.lookupOpening = Openings.lookupPosition
 M.validateOpenings = Openings.validateAll
 M.openingCount = Openings.count
+M.listOpenings = Openings.list
+M.Puzzles = Puzzles
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -1184,7 +1188,8 @@ end
 
 function M.analyze(pos, opts)
 	opts = opts or {}
-	local best, score, nodes, depth, pv = M.search(pos, {
+	local reqMultiPv = math.max(1, opts.multiPV or opts.multiPv or 1)
+	local best, score, nodes, depth, pv, cands = M.search(pos, {
 		timeLimit = opts.timeLimit or 1.2,
 		maxDepth = opts.maxDepth or 6,
 		maxNodes = opts.maxNodes,
@@ -1198,7 +1203,7 @@ function M.analyze(pos, opts)
 		useBook = false,
 		exact = true,
 		noise = 0,
-		multiPv = 1,
+		multiPv = reqMultiPv,
 	})
 	local whiteScore = (pos.side == B.WHITE) and (score or 0) or -(score or 0)
 	local pvSan = {}
@@ -1208,6 +1213,27 @@ function M.analyze(pos, opts)
 			pvSan[i] = FEN.toSAN(cloneP, pv[i])
 			B.applyMove(cloneP, pv[i])
 		end
+	end
+	local lines = {}
+	if cands and #cands > 0 then
+		for i = 1, #cands do
+			local c = cands[i]
+			lines[i] = {
+				move = c.move,
+				uci = FEN.toUCI(c.move),
+				san = FEN.toSAN(pos, c.move),
+				score = c.score,
+				whiteScore = (pos.side == B.WHITE) and c.score or -c.score,
+			}
+		end
+	elseif best then
+		lines[1] = {
+			move = best,
+			uci = FEN.toUCI(best),
+			san = pvSan[1] or FEN.toSAN(pos, best),
+			score = score or 0,
+			whiteScore = whiteScore,
+		}
 	end
 	return {
 		bestMove = best,
@@ -1219,6 +1245,7 @@ function M.analyze(pos, opts)
 		depth = depth or 0,
 		pv = pv or {},
 		pvSAN = pvSan,
+		lines = lines,
 	}
 end
 
@@ -1510,16 +1537,24 @@ function M.reviewGame(moves, opts)
 		end
 	end
 
+	local wAcpl = (whiteAccCnt > 0) and math.floor(whiteCpSum / whiteAccCnt + 0.5) or 0
+	local bAcpl = (blackAccCnt > 0) and math.floor(blackCpSum / blackAccCnt + 0.5) or 0
+	local function acplToElo(acpl)
+		return math.max(400, math.min(2800, math.floor(2700 * math.exp(-0.014 * acpl) + 0.5)))
+	end
+
 	return {
 		moves = reviewed,
 		white = {
 			accuracy = (whiteAccCnt > 0) and (math.floor((whiteAccSum / whiteAccCnt) * 10 + 0.5) / 10) or 100,
-			avgCpLoss = (whiteAccCnt > 0) and math.floor(whiteCpSum / whiteAccCnt + 0.5) or 0,
+			avgCpLoss = wAcpl,
+			perfElo = acplToElo(wAcpl),
 			counts = whiteCounts,
 		},
 		black = {
 			accuracy = (blackAccCnt > 0) and (math.floor((blackAccSum / blackAccCnt) * 10 + 0.5) / 10) or 100,
-			avgCpLoss = (blackAccCnt > 0) and math.floor(blackCpSum / blackAccCnt + 0.5) or 0,
+			avgCpLoss = bAcpl,
+			perfElo = acplToElo(bAcpl),
 			counts = blackCounts,
 		},
 	}
@@ -2991,6 +3026,19 @@ function M.count()
 	return #RAW_LINES
 end
 
+function M.list()
+	local out = {}
+	for i = 1, #RAW_LINES do
+		local row = RAW_LINES[i]
+		local plies = 0
+		for _ in row[3]:gmatch("%S+") do
+			plies = plies + 1
+		end
+		out[i] = { eco = row[1], name = row[2], uciLine = row[3], plyCount = plies }
+	end
+	return out
+end
+
 function M.validateAll()
 	local idx = ensureIndex()
 	local invalid = {}
@@ -3036,6 +3084,326 @@ function M.detect(moves, startFEN, limitPly)
 end
 
 M.RAW_LINES = RAW_LINES
+return M
+end
+
+-- ==========================================================================
+-- src.core.puzzles
+-- ==========================================================================
+__CHESS_MODULES["src.core.puzzles"] = function(require)
+--!optimize 2
+-- src/core/puzzles.lua
+-- Curated tactical & checkmate puzzle bank + theoretical endgame drills.
+local loaderRequire = (__CHESS_REQUIRE ~= nil) and __CHESS_REQUIRE or require
+
+local B = loaderRequire("src.core.board")
+local Mv = loaderRequire("src.core.moves")
+local FEN = loaderRequire("src.core.fen")
+
+local M = {}
+
+local PUZZLES = {
+	{
+		id = "back_rank_1",
+		title = "Back-Rank Knockout",
+		theme = "Back-Rank Mate",
+		rating = 820,
+		fen = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+		line = { "d1d8" },
+	},
+	{
+		id = "scholar_finish",
+		title = "Scholar's Diagonal Strike",
+		theme = "Mate in 1",
+		rating = 850,
+		fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+		line = { "h5f7" },
+	},
+	{
+		id = "black_back_rank",
+		title = "Black Back-Rank Strike",
+		theme = "Back-Rank Mate",
+		rating = 900,
+		fen = "6k1/5ppp/8/8/8/8/3r1PPP/6K1 b - - 0 1",
+		line = { "d2d1" },
+	},
+	{
+		id = "arabian_mate",
+		title = "Arabian Knight & Rook",
+		theme = "Arabian Mate",
+		rating = 920,
+		fen = "7k/8/5N2/8/8/8/6R1/6K1 w - - 0 1",
+		line = { "g2g8" },
+	},
+	{
+		id = "epaulette_mate",
+		title = "Epaulette Checkmate",
+		theme = "Checkmate Pattern",
+		rating = 960,
+		fen = "3rkr2/8/7Q/8/8/8/8/6K1 w - - 0 1",
+		line = { "h6e6" },
+	},
+	{
+		id = "opera_mate",
+		title = "Morphy's Opera Mate",
+		theme = "Checkmate Pattern",
+		rating = 1000,
+		fen = "4kr2/4pp2/8/6B1/8/8/8/3R2K1 w - - 0 1",
+		line = { "d1d8" },
+	},
+	{
+		id = "bodens_mate",
+		title = "Boden's Criss-Cross Mate",
+		theme = "Bishop Pair Mate",
+		rating = 1040,
+		fen = "1bkr4/2pp4/8/8/8/8/8/5BK1 w - - 0 1",
+		line = { "f1a6" },
+	},
+	{
+		id = "knight_royal_fork",
+		title = "Royal Knight Fork",
+		theme = "Knight Fork",
+		rating = 1060,
+		fen = "4k3/1q6/8/8/4N3/8/8/4K3 w - - 0 1",
+		line = { "e4d6", "e8d7", "d6b7" },
+	},
+	{
+		id = "lolli_mate",
+		title = "Lolli's Corner Mate",
+		theme = "Mate in 1",
+		rating = 1100,
+		fen = "5rk1/5p1p/5PpQ/8/8/8/8/6K1 w - - 0 1",
+		line = { "h6g7" },
+	},
+	{
+		id = "black_queen_fork",
+		title = "Black Knight Royal Fork",
+		theme = "Knight Fork",
+		rating = 1140,
+		fen = "6k1/8/8/3n4/8/8/8/1K1Q4 b - - 0 1",
+		line = { "d5c3", "b1c2", "c3d1" },
+	},
+	{
+		id = "two_move_pin",
+		title = "Absolute Pin on b3",
+		theme = "Pin",
+		rating = 1190,
+		fen = "6k1/8/4q3/8/8/8/P7/3B2K1 w - - 0 1",
+		line = { "d1b3", "e6b3", "a2b3" },
+	},
+	{
+		id = "damiano_m2",
+		title = "Damiano Spearhead Mate-in-2",
+		theme = "Mate in 2",
+		rating = 1220,
+		fen = "5rk1/5p1p/5P2/8/8/8/8/3Q2K1 w - - 0 1",
+		line = { "d1g4", "g8h8", "g4g7" },
+	},
+	{
+		id = "bishop_skewer",
+		title = "Diagonal Skewer on d5",
+		theme = "Skewer",
+		rating = 1260,
+		fen = "r5k1/6pp/8/8/2B5/8/6PP/6K1 w - - 0 1",
+		line = { "c4d5", "g8f8", "d5a8" },
+	},
+	{
+		id = "queen_cage_m2",
+		title = "Queen Cage Mate-in-2",
+		theme = "Mate in 2",
+		rating = 1290,
+		fen = "7k/8/5K2/8/8/1Q6/8/8 w - - 0 1",
+		line = { "b3g3", "h8h7", "g3g7" },
+	},
+	{
+		id = "discovered_check",
+		title = "Discovered Attack Wins Queen",
+		theme = "Discovered Attack",
+		rating = 1320,
+		fen = "4k3/8/8/3q4/8/8/4N3/4R1K1 w - - 0 1",
+		line = { "e2c3", "e8d7", "c3d5" },
+	},
+	{
+		id = "anastasia_mate",
+		title = "Anastasia's Mate",
+		theme = "Checkmate Pattern",
+		rating = 1380,
+		fen = "4r2k/4N1pp/8/8/8/7Q/8/1K2R3 w - - 0 1",
+		line = { "h3h7", "h8h7", "e1h1" },
+	},
+	{
+		id = "knight_promo_mate",
+		title = "Knight Underpromotion Mate",
+		theme = "Underpromotion",
+		rating = 1440,
+		fen = "6nr/5Ppk/6pp/8/8/8/8/5K2 w - - 0 1",
+		line = { "f7f8n" },
+	},
+	{
+		id = "deflection_mate",
+		title = "Back-Rank Queen Deflection",
+		theme = "Deflection",
+		rating = 1490,
+		fen = "3r2k1/2q2ppp/8/8/3Q4/8/5PPP/3R2K1 w - - 0 1",
+		line = { "d4d8", "c7d8", "d1d8" },
+	},
+	{
+		id = "fork_sac",
+		title = "Sacred f7 Bishop Sacrifice",
+		theme = "Sacrifice & Fork",
+		rating = 1540,
+		fen = "r1b1k3/pppqpppp/8/8/2B5/5N2/PPPPQPPP/3R2K1 w - - 0 1",
+		line = { "c4f7", "e8f7", "f3e5" },
+	},
+	{
+		id = "philidor_smother",
+		title = "Philidor's Legacy",
+		theme = "Smothered Mate",
+		rating = 1650,
+		fen = "5rk1/5Npp/8/8/8/1Q6/8/6K1 w - - 0 1",
+		line = { "f7h6", "g8h8", "b3g8", "f8g8", "h6f7" },
+	},
+}
+
+local ENDGAMES = {
+	{
+		id = "lucena",
+		title = "Lucena Position (Building the Bridge)",
+		category = "Rook Endgame",
+		goal = "Win as White",
+		fen = "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+	},
+	{
+		id = "philidor",
+		title = "Philidor Defense (6th/3rd Rank Hold)",
+		category = "Rook Endgame",
+		goal = "Hold Draw as Black",
+		fen = "4k3/8/4r3/4PK2/8/8/R7/8 b - - 0 1",
+	},
+	{
+		id = "kp_opposition",
+		title = "King & Pawn Opposition",
+		category = "Pawn Endgame",
+		goal = "Promote & Win as White",
+		fen = "4k3/8/8/4P3/4K3/8/8/8 w - - 0 1",
+	},
+	{
+		id = "outside_passer",
+		title = "Outside Passed Pawn Decoy",
+		category = "Pawn Endgame",
+		goal = "Win as White",
+		fen = "8/6pp/4k3/8/P4P2/4K3/6PP/8 w - - 0 1",
+	},
+	{
+		id = "rook_behind_passer",
+		title = "Rook Behind the Passed Pawn",
+		category = "Rook Endgame",
+		goal = "Push & Win as White",
+		fen = "6k1/5p2/6p1/P7/6r1/8/5PPP/R5K1 w - - 0 1",
+	},
+	{
+		id = "queen_vs_7th",
+		title = "Queen vs Pawn on the 7th Rank",
+		category = "Queen Endgame",
+		goal = "Win Staircase as White",
+		fen = "8/8/8/8/2Q5/8/4pk2/K7 w - - 0 1",
+	},
+}
+
+function M.list()
+	return PUZZLES
+end
+
+function M.count()
+	return #PUZZLES
+end
+
+function M.get(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return PUZZLES[((idOrIdx - 1) % #PUZZLES) + 1]
+	end
+	for i = 1, #PUZZLES do
+		if PUZZLES[i].id == idOrIdx then
+			return PUZZLES[i]
+		end
+	end
+	return nil
+end
+
+function M.byRating(rating)
+	local target = rating or 1200
+	local best, bestDiff = PUZZLES[1], math.huge
+	for i = 1, #PUZZLES do
+		local d = math.abs(PUZZLES[i].rating - target)
+		if d < bestDiff then
+			best, bestDiff = PUZZLES[i], d
+		end
+	end
+	return best
+end
+
+function M.byTheme(theme)
+	local out = {}
+	local t = string.lower(tostring(theme or ""))
+	for i = 1, #PUZZLES do
+		if t == "" or string.lower(PUZZLES[i].theme):find(t, 1, true) then
+			out[#out + 1] = PUZZLES[i]
+		end
+	end
+	return out
+end
+
+function M.listEndgames()
+	return ENDGAMES
+end
+
+function M.getEndgame(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return ENDGAMES[((idOrIdx - 1) % #ENDGAMES) + 1]
+	end
+	for i = 1, #ENDGAMES do
+		if ENDGAMES[i].id == idOrIdx then
+			return ENDGAMES[i]
+		end
+	end
+	return nil
+end
+
+function M.validateAll()
+	local errs = {}
+	for i = 1, #PUZZLES do
+		local p = PUZZLES[i]
+		local pos, ferr = B.fromFEN(p.fen)
+		if not pos then
+			errs[#errs + 1] = p.id .. ": bad FEN (" .. tostring(ferr) .. ")"
+		else
+			for step, uci in ipairs(p.line) do
+				local legal = Mv.legal(pos)
+				local matched = nil
+				for j = 1, #legal do
+					if FEN.toUCI(legal[j]) == uci then
+						matched = legal[j]
+						break
+					end
+				end
+				if not matched then
+					errs[#errs + 1] = string.format("%s step %d: illegal %s", p.id, step, tostring(uci))
+					break
+				end
+				B.applyMove(pos, matched)
+			end
+		end
+	end
+	for i = 1, #ENDGAMES do
+		local eg = ENDGAMES[i]
+		local pos, ferr = B.fromFEN(eg.fen)
+		if not pos then
+			errs[#errs + 1] = "endgame " .. eg.id .. ": bad FEN (" .. tostring(ferr) .. ")"
+		end
+	end
+	return #errs == 0, errs
+end
+
 return M
 end
 
@@ -3349,7 +3717,7 @@ local function search(pos, opts)
 	local enableNMP = (opts.nullMove ~= false)
 	local enableLMR = (opts.lmr ~= false)
 	local noise = (opts.exact == true) and 0 or (opts.noise or 0)
-	local multiPv = (noise > 0) and math.max(1, opts.multiPv or 4) or 1
+	local multiPv = (opts.multiPv and opts.multiPv > 1) and opts.multiPv or ((noise > 0) and 4 or 1)
 	local maxDrop = opts.maxDrop or (noise * 2)
 	local rngFn = opts.rng or math.random
 
@@ -3686,7 +4054,7 @@ local function search(pos, opts)
 		local nRoot = #moves
 
 		local isLastDepth = (depth == maxDepth)
-		local kMax = (multiPv > 1 and isLastDepth) and math.min(multiPv, nRoot) or 1
+		local kMax = (multiPv > 1 and (isLastDepth or noise == 0 or depth >= math.min(maxDepth, 2))) and math.min(multiPv, nRoot) or 1
 		local localCands = {}
 
 		for k = 1, kMax do
@@ -3741,12 +4109,11 @@ local function search(pos, opts)
 			if k == 1 then
 				bestMove, bestScore, depthReached = localBest, bestVal, depth
 				ctx.hasRootBest = true
-				if isLastDepth then
-					bestCands = localCands
-				end
-			elseif isLastDepth then
-				bestCands = localCands
 			end
+		end
+
+		if kMax > 1 and #localCands >= 1 and not ctx.timeUp then
+			bestCands = localCands
 		end
 
 		if bestScore >= MATE - 100 or bestScore <= -MATE + 100 then
@@ -3786,7 +4153,7 @@ local function search(pos, opts)
 	end
 
 	local pv = extractPV(pos, ctx.tt, ctx.mask, bestMove, 8)
-	return bestMove, bestScore, ctx.nodes, depthReached, pv
+	return bestMove, bestScore, ctx.nodes, depthReached, pv, bestCands
 end
 
 local M = {}
@@ -4780,6 +5147,12 @@ function M.mount(context)
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
 	local useBook = (context.useBook ~= nil) and context.useBook or vault.getSetting("useBook", true)
 	local gambitBook = (context.gambitBook ~= nil) and context.gambitBook or vault.getSetting("gambitBook", false)
+	local premovesEnabled = (context.premoves ~= nil) and context.premoves or vault.getSetting("premovesEnabled", true)
+	local puzzleRating = vault.getSetting("puzzleRating", 1200)
+	local puzzleStreak = vault.getSetting("puzzleStreak", 0)
+	local puzzleCursor = vault.getSetting("puzzleCursor", 0)
+	local puzzleRushBest = vault.getSetting("puzzleRushBest", 0)
+	local coordBest = vault.getSetting("coordBest", 0)
 	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
 	local analysisMode = context.analysisMode == true
@@ -4980,11 +5353,11 @@ function M.mount(context)
 	moveText.Text = "(No moves yet)"
 	moveText.Parent = moveScroll
 
-	-- Post-game Review summary strip (shown after Analyze Game runs)
+	-- Post-game Review summary strip + clickable Eval Graph sparkline
 	local reviewSummaryBox = Instance.new("Frame")
 	reviewSummaryBox.Name = "ReviewSummary"
-	reviewSummaryBox.Size = UDim2.new(1, 0, 0, 40)
-	reviewSummaryBox.Position = UDim2.new(0, 0, 1, -148)
+	reviewSummaryBox.Size = UDim2.new(1, 0, 0, 62)
+	reviewSummaryBox.Position = UDim2.new(0, 0, 1, -170)
 	reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 	reviewSummaryBox.BorderSizePixel = 0
 	reviewSummaryBox.Visible = false
@@ -4998,7 +5371,7 @@ function M.mount(context)
 	rss.Parent = reviewSummaryBox
 
 	local reviewSummaryLabel = Instance.new("TextLabel")
-	reviewSummaryLabel.Size = UDim2.new(1, -10, 1, -4)
+	reviewSummaryLabel.Size = UDim2.new(1, -10, 0, 34)
 	reviewSummaryLabel.Position = UDim2.fromOffset(5, 2)
 	reviewSummaryLabel.BackgroundTransparency = 1
 	reviewSummaryLabel.Font = Enum.Font.Code
@@ -5009,6 +5382,19 @@ function M.mount(context)
 	reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
 	reviewSummaryLabel.Text = ""
 	reviewSummaryLabel.Parent = reviewSummaryBox
+
+	local evalGraphFrame = Instance.new("Frame")
+	evalGraphFrame.Name = "EvalGraph"
+	evalGraphFrame.Size = UDim2.new(1, -10, 0, 20)
+	evalGraphFrame.Position = UDim2.fromOffset(5, 38)
+	evalGraphFrame.BackgroundColor3 = Color3.fromRGB(22, 26, 34)
+	evalGraphFrame.BorderSizePixel = 0
+	evalGraphFrame.ClipsDescendants = true
+	evalGraphFrame.Parent = reviewSummaryBox
+	local egc = Instance.new("UICorner")
+	egc.CornerRadius = UDim.new(0, 4)
+	egc.Parent = evalGraphFrame
+	local evalGraphBars = {}
 
 	-- Move review controls (|<  <  >  >|)
 	local reviewBar = Instance.new("Frame")
@@ -5074,6 +5460,11 @@ function M.mount(context)
 	local botThinking = false
 	local reviewIdx = nil
 	local reviewData = nil
+	local puzzleState = nil
+	local rushState = nil
+	local coordState = nil
+	local mistakeDrill = nil
+	local endgameDrill = nil
 	local clockExpiredResult = nil
 	local manualGameResult = nil
 	local tcObj = getTC(timeControlId)
@@ -5116,9 +5507,11 @@ function M.mount(context)
 		local bc = data.black.counts
 		local function sum(k) return (wc[k] or 0) + (bc[k] or 0) end
 		return string.format(
-			"Acc W %.1f%% | B %.1f%%\n!! %d  ! %d  * %d  ?! %d  ? %d  ?? %d",
+			"W %.1f%% (~%d) | B %.1f%% (~%d)\n!! %d  ! %d  * %d  ?! %d  ? %d  ?? %d",
 			data.white.accuracy or 100,
+			data.white.perfElo or 1500,
 			data.black.accuracy or 100,
+			data.black.perfElo or 1500,
 			sum("brilliant"),
 			sum("great"),
 			sum("best"),
@@ -5128,15 +5521,73 @@ function M.mount(context)
 		)
 	end
 
+	local syncBoard
+	local function renderEvalGraph()
+		for i = 1, #evalGraphBars do
+			evalGraphBars[i].btn.Visible = false
+		end
+		if not reviewData or not reviewData.moves or #reviewData.moves == 0 then
+			return
+		end
+		local n = #reviewData.moves
+		local activePly = (reviewIdx ~= nil) and reviewIdx or n
+		for i = 1, n do
+			local entry = evalGraphBars[i]
+			if not entry then
+				local b = Instance.new("TextButton")
+				b.Name = "EvalBar_" .. tostring(i)
+				b.BorderSizePixel = 0
+				b.Text = ""
+				b.AutoButtonColor = false
+				b.Parent = evalGraphFrame
+				local barIdx = i
+				b.MouseButton1Click:Connect(function()
+					if #historyMoves == 0 then return end
+					reviewIdx = (barIdx >= #historyMoves) and nil or barIdx
+					if syncBoard then syncBoard() end
+				end)
+				entry = { btn = b }
+				evalGraphBars[i] = entry
+			end
+			local bar = entry.btn
+			local mv = reviewData.moves[i]
+			local cp = mv.afterWhiteCp or 0
+			local ratio
+			if math.abs(cp) >= 900000 then
+				ratio = (cp > 0) and 0.94 or 0.06
+			else
+				ratio = 0.5 + 0.44 * (cp / (math.abs(cp) + 450))
+			end
+			bar.Size = UDim2.fromScale(1 / n, ratio)
+			bar.Position = UDim2.fromScale((i - 1) / n, 1 - ratio)
+			if i == activePly then
+				bar.BackgroundColor3 = Win.color3(currentTheme.accent)
+			elseif mv.classId == "blunder" then
+				bar.BackgroundColor3 = Color3.fromRGB(202, 52, 49)
+			elseif mv.classId == "mistake" then
+				bar.BackgroundColor3 = Color3.fromRGB(229, 143, 42)
+			elseif mv.classId == "brilliant" then
+				bar.BackgroundColor3 = Color3.fromRGB(27, 172, 166)
+			else
+				bar.BackgroundColor3 = (cp >= 0) and Color3.fromRGB(232, 236, 244) or Color3.fromRGB(115, 124, 140)
+			end
+			bar.Visible = true
+		end
+	end
+
 	local function refreshReviewPanel()
 		if reviewData then
 			reviewSummaryBox.Visible = true
 			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
-			moveScroll.Size = UDim2.new(1, 0, 1, -278)
+			moveScroll.Size = UDim2.new(1, 0, 1, -300)
+			renderEvalGraph()
 		else
 			reviewSummaryBox.Visible = false
 			reviewSummaryLabel.Text = ""
 			moveScroll.Size = UDim2.new(1, 0, 1, -234)
+			for i = 1, #evalGraphBars do
+				evalGraphBars[i].btn.Visible = false
+			end
 		end
 	end
 
@@ -5227,10 +5678,20 @@ function M.mount(context)
 		end
 
 		local sideName = (cur.side == Engine.WHITE) and "White" or "Black"
-		if analysisMode then
+		if coordState and coordState.active then
+			statusTitle.Text = "Click " .. Engine.squareName(coordState.target)
+		elseif analysisMode then
 			statusTitle.Text = (reviewIdx ~= nil)
 				and string.format("Analysis (%d/%d) · %s", reviewIdx, #historyMoves, sideName)
 				or ("Analysis · " .. sideName .. " to move")
+		elseif mistakeDrill and mistakeDrill.active then
+			statusTitle.Text = string.format("Fix Mistake %d/%d · %s", mistakeDrill.index, #mistakeDrill.items, sideName)
+		elseif rushState and rushState.active then
+			statusTitle.Text = string.format("Puzzle Rush · Score %d (%d♥)", rushState.score, rushState.strikes)
+		elseif puzzleState and puzzleState.active then
+			statusTitle.Text = puzzleState.solved
+				and string.format("Puzzle Solved! (%d)", puzzleRating)
+				or string.format("Puzzle · %s to move", sideName)
 		elseif reviewIdx ~= nil then
 			statusTitle.Text = string.format("Review (%d / %d)", reviewIdx, #historyMoves)
 		elseif status == "timeout" then
@@ -5306,11 +5767,25 @@ function M.mount(context)
 			end
 		end
 
-		local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
-		if op.eco and op.eco ~= "-" then
-			openingLabel.Text = string.format("%s · %s", op.eco, op.name)
+		if coordState and coordState.active then
+			openingLabel.Text = string.format("Coords: %d  |  Best: %d  |  %.0fs", coordState.score, coordBest, math.max(0, coordState.timeLeft))
+		elseif mistakeDrill and mistakeDrill.active then
+			local curItem = mistakeDrill.items[mistakeDrill.index]
+			openingLabel.Text = string.format("Mistake Drill #%d: You played %s (%s) — find better!", curItem.ply, curItem.badSAN, curItem.label)
+		elseif rushState and rushState.active then
+			openingLabel.Text = string.format("Rush: %d (Best %d) · %.0fs · %s", rushState.score, puzzleRushBest, math.max(0, rushState.timeLeft), puzzleState and puzzleState.puzzle.theme or "")
+		elseif puzzleState and puzzleState.active then
+			local p = puzzleState.puzzle
+			openingLabel.Text = string.format("Puzzle %s (%d) · %s | Streak %d", p.title, puzzleRating, p.theme, puzzleStreak)
+		elseif endgameDrill and endgameDrill.active then
+			openingLabel.Text = string.format("Endgame: %s · %s", endgameDrill.item.title, endgameDrill.item.goal)
 		else
-			openingLabel.Text = "Opening: " .. tostring(op.name or "Starting Position")
+			local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
+			if op.eco and op.eco ~= "-" then
+				openingLabel.Text = string.format("%s · %s", op.eco, op.name)
+			else
+				openingLabel.Text = "Opening: " .. tostring(op.name or "Starting Position")
+			end
 		end
 
 		local wCap, bCap, matDiff = computeCaptured(cur)
@@ -5365,13 +5840,24 @@ function M.mount(context)
 		spawnTask(function()
 			local res = Engine.analyze(snap, {
 				timeLimit = 0.75,
-				maxDepth = 6,
+				maxDepth = 5,
+				multiPV = 3,
 				weights = currentWeights,
 				repCounts = (reviewIdx == nil) and repCounts or nil,
 			})
 			if not app.alive or not analysisMode or myAna ~= analysisToken or isRelayFairPlayLocked() then return end
 			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
-			if res.pvSAN and #res.pvSAN > 0 then
+			if res.lines and #res.lines > 1 then
+				local parts = {}
+				for i = 1, math.min(3, #res.lines) do
+					local ln = res.lines[i]
+					local scStr = (math.abs(ln.whiteScore) >= 900000)
+						and ((ln.whiteScore > 0 and "+M" or "-M") .. tostring(math.ceil(math.max(1, 1000000 - math.abs(ln.whiteScore)) / 2)))
+						or string.format("%+.2f", ln.whiteScore / 100)
+					parts[#parts + 1] = string.format("#%d %s (%s)", i, ln.san, scStr)
+				end
+				analysisLineText = table.concat(parts, " | ")
+			elseif res.pvSAN and #res.pvSAN > 0 then
 				local pvList = {}
 				for i = 1, math.min(4, #res.pvSAN) do
 					pvList[i] = res.pvSAN[i]
@@ -5392,12 +5878,12 @@ function M.mount(context)
 		end)
 	end
 
-	local function syncBoard()
+	syncBoard = function()
 		enforceRelayFairPlay(true)
 		refreshReviewPanel()
 		if reviewIdx ~= nil then
 			local rPos, rLast = buildPositionAt(reviewIdx)
-			boardView.setInteractive(false, 0)
+			boardView.setInteractive(false, 0, false)
 			boardView.setPosition(rPos, rLast, flipped)
 			applyReviewBoardOverlay(reviewIdx)
 			updateSidebar(rPos)
@@ -5408,9 +5894,26 @@ function M.mount(context)
 		end
 		local isOver = isGameEnded()
 		local last = historyMoves[#historyMoves]
-		local allowInput = (not isOver) and (not botThinking) and (analysisMode or twoPlayerMode or pos.side == humanSide)
-		local activeSide = (analysisMode or twoPlayerMode) and 0 or humanSide
-		boardView.setInteractive(allowInput, activeSide)
+		local inPuzzle = (puzzleState ~= nil and puzzleState.active)
+		local inMistake = (mistakeDrill ~= nil and mistakeDrill.active)
+		local activeSide
+		local allowInput
+		if coordState and coordState.active then
+			activeSide = 0
+			allowInput = false
+		elseif inPuzzle then
+			activeSide = puzzleState.playerSide
+			allowInput = (not puzzleState.solved) and (not puzzleState.busy) and (pos.side == puzzleState.playerSide)
+		elseif inMistake then
+			local curItem = mistakeDrill.items[mistakeDrill.index]
+			activeSide = curItem.side
+			allowInput = (pos.side == curItem.side)
+		else
+			activeSide = (analysisMode or (twoPlayerMode and not relay.enabled)) and 0 or humanSide
+			allowInput = (not isOver) and (not botThinking) and (analysisMode or (twoPlayerMode and (not relay.enabled or activeSide == 0 or pos.side == activeSide)) or pos.side == humanSide)
+		end
+		local allowPremove = premovesEnabled and (not isOver) and (not analysisMode) and (not inPuzzle) and (not inMistake) and (not (coordState and coordState.active)) and (activeSide ~= 0)
+		boardView.setInteractive(allowInput, activeSide, allowPremove)
 		boardView.setPosition(pos, last, flipped)
 		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
@@ -5422,20 +5925,42 @@ function M.mount(context)
 	local function startClockLoop()
 		clockToken = clockToken + 1
 		local myClock = clockToken
-		if tcObj.base <= 0 then return end
+		local needsTick = (tcObj.base > 0) or (rushState and rushState.active) or (coordState and coordState.active)
+		if not needsTick then return end
 		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
 			return
 		end
 		spawnTask(function()
 			local lastT = os.clock()
-			while app.alive and myClock == clockToken and tcObj.base > 0 do
+			while app.alive and myClock == clockToken and ((tcObj.base > 0) or (rushState and rushState.active) or (coordState and coordState.active)) do
 				waitFrame(0.25)
 				if not app.alive or myClock ~= clockToken then break end
 				local now = os.clock()
 				local dt = now - lastT
 				lastT = now
-				local isOver = isGameEnded()
-				if not analysisMode and not isOver and #historyMoves > 0 then
+				if coordState and coordState.active then
+					coordState.timeLeft = math.max(0, coordState.timeLeft - dt)
+					if coordState.timeLeft <= 0 then
+						coordState.active = false
+						boardView.setSquareIntercept(nil)
+						playSound("gameover")
+						syncBoard()
+						notify(string.format("Coord Drill Over! Score: %d (Best: %d)", coordState.score, coordBest))
+					else
+						updateSidebar(pos)
+					end
+				elseif rushState and rushState.active then
+					rushState.timeLeft = math.max(0, rushState.timeLeft - dt)
+					if rushState.timeLeft <= 0 then
+						rushState.active = false
+						if puzzleState then puzzleState.solved = true end
+						playSound("gameover")
+						syncBoard()
+						notify(string.format("Puzzle Rush Time's Up! Score: %d (Best: %d)", rushState.score, puzzleRushBest))
+					else
+						updateSidebar(pos)
+					end
+				elseif not analysisMode and not isGameEnded() and #historyMoves > 0 and tcObj.base > 0 then
 					if pos.side == Engine.WHITE then
 						whiteClock = math.max(0, whiteClock - dt)
 						if whiteClock <= 0 then
@@ -5528,8 +6053,36 @@ function M.mount(context)
 	end
 
 	local startRelayPoller
+	local onUserMove
+	local function executeQueuedPremove()
+		if not app.alive or not premovesEnabled or analysisMode or (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active) or isGameEnded() then
+			return false
+		end
+		local pm = boardView and boardView.getPremove()
+		if not pm then return false end
+		boardView.clearPremove()
+		if humanSide ~= 0 and pos.side ~= humanSide then return false end
+		local legal = Engine.legalMoves(pos)
+		local matched = nil
+		for i = 1, #legal do
+			local m = legal[i]
+			if m.from == pm.from and m.to == pm.to then
+				if not matched or m.promo == (pm.promo or Engine.P_QUEEN) then
+					matched = m
+				end
+			end
+		end
+		if matched then
+			notify("Executed premove " .. Engine.toSAN(pos, matched))
+			onUserMove(matched)
+			return true
+		end
+		notify("Premove cancelled (not legal)")
+		return false
+	end
+
 	local function triggerBotMove(forcePlay)
-		if not app.alive or botThinking or isGameEnded() then return false end
+		if not app.alive or botThinking or isGameEnded() or (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active) then return false end
 		if isRelayFairPlayLocked() then
 			if forcePlay then notify("Fair Play: Bot play disabled during live 2P Relay") end
 			return false
@@ -5547,7 +6100,7 @@ function M.mount(context)
 				preset = currentPreset,
 				weights = currentWeights,
 				repCounts = repCounts,
-				useBook = (useBook and not forcePlay),
+				useBook = (useBook and not forcePlay and not endgameDrill),
 				gambitBook = gambitBook or (currentWeights.id == "aggressive"),
 			})
 			if not app.alive or myToken ~= searchToken then return end
@@ -5556,6 +6109,7 @@ function M.mount(context)
 			if best then
 				local san = commitMove(best)
 				notify(string.format("Bot played %s (d%d, %d nodes)", san, depth or 0, nodes or 0))
+				executeQueuedPremove()
 			else
 				syncBoard()
 			end
@@ -5564,6 +6118,33 @@ function M.mount(context)
 	end
 
 	local function showHintArrow()
+		if mistakeDrill and mistakeDrill.active then
+			local item = mistakeDrill.items[mistakeDrill.index]
+			local m = item and item.bestUCI and Engine.matchUCI(pos, item.bestUCI)
+			if m then
+				boardView.setArrow(m.from, m.to, currentTheme.accent)
+				notify("Mistake Drill Hint: Try " .. tostring(item.bestSAN or Engine.toSAN(pos, m)))
+				return true
+			end
+		end
+		if puzzleState and puzzleState.active and not puzzleState.solved then
+			local targetPos = (reviewIdx ~= nil) and select(1, buildPositionAt(reviewIdx)) or pos
+			local expUCI = puzzleState.puzzle.line[puzzleState.step]
+			local m = expUCI and Engine.matchUCI(targetPos, expUCI)
+			if m then
+				if (puzzleState.hintStage or 0) == 0 then
+					puzzleState.hintStage = 1
+					boardView.setHintHighlight(m.from)
+					notify("Puzzle Hint (1/2): Move piece on " .. Engine.squareName(m.from) .. " (press H again for full move)")
+				else
+					puzzleState.hintStage = 2
+					boardView.clearHintHighlight()
+					boardView.setArrow(m.from, m.to, currentTheme.accent)
+					notify("Puzzle Hint (2/2): Play " .. Engine.toSAN(targetPos, m))
+				end
+				return true
+			end
+		end
 		if isRelayFairPlayLocked() then
 			notify("Fair Play: Hints are locked during an active 2P Relay game")
 			return false
@@ -5622,6 +6203,7 @@ function M.mount(context)
 						if matched then
 							local san = commitMove(matched)
 							notify("Opponent played " .. san)
+							executeQueuedPremove()
 						end
 					end
 				end
@@ -5630,8 +6212,228 @@ function M.mount(context)
 		end)
 	end
 
-	local function onUserMove(move)
+	local function revertLastSingleMove()
+		if #historyMoves == 0 then return end
+		local k = Engine.positionKey(pos)
+		if repCounts[k] then
+			repCounts[k] = math.max(0, repCounts[k] - 1)
+		end
+		local m = table.remove(historyMoves)
+		local prev = table.remove(historyStates)
+		table.remove(sanAnnotations, #sanLog)
+		table.remove(sanLog)
+		Engine.unmake(pos, m, prev)
+	end
+
+	local function loadSinglePuzzleInternal(p)
+		local parsed, ferr = Engine.fromFEN(p.fen)
+		if not parsed then
+			notify("Bad puzzle FEN: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		pos = parsed
+		startFEN = p.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		puzzleState = {
+			active = true,
+			puzzle = p,
+			step = 1,
+			solved = false,
+			busy = false,
+			mistakes = 0,
+			penalized = false,
+			hintStage = 0,
+			playerSide = pos.side,
+		}
+		flipped = (pos.side == Engine.BLACK)
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		boardView.clearPremove()
+		boardView.clearAnnotations()
+		syncBoard()
+		return true
+	end
+
+	local function loadMistakeItem(idx)
+		local item = mistakeDrill.items[idx]
+		if not item then
+			mistakeDrill.active = false
+			syncBoard()
+			notify("All mistakes drilled! Great practice!")
+			return
+		end
+		local parsed = Engine.fromFEN(item.preFEN)
+		if not parsed then
+			mistakeDrill.index = idx + 1
+			loadMistakeItem(idx + 1)
+			return
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		pos = parsed
+		startFEN = item.preFEN
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		flipped = (item.side == Engine.BLACK)
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		syncBoard()
+		notify(string.format("Mistake %d/%d: Find better than %s (%s)", idx, #mistakeDrill.items, item.badSAN, item.label))
+	end
+
+	onUserMove = function(move)
 		if botThinking or clockExpiredResult then return end
+
+		if mistakeDrill and mistakeDrill.active then
+			local item = mistakeDrill.items[mistakeDrill.index]
+			if not item then return end
+			local playedUCI = Engine.toUCI(move)
+			commitMove(move)
+			local st = Engine.gameStatus(pos, repCounts)
+			local solved = (playedUCI == item.bestUCI) or (st == "checkmate")
+			if not solved then
+				local afterAna = Engine.analyze(pos, { maxDepth = 3, timeLimit = 0.14, weights = currentWeights })
+				local afterMover = -(afterAna.score or 0)
+				local wpAfter = Engine.winProbability(afterMover)
+				if wpAfter >= (item.bestWinProb - 4.0) then
+					solved = true
+				end
+			end
+			if solved then
+				mistakeDrill.fixed = mistakeDrill.fixed + 1
+				mistakeDrill.index = mistakeDrill.index + 1
+				if mistakeDrill.index > #mistakeDrill.items then
+					local total = #mistakeDrill.items
+					mistakeDrill.active = false
+					syncBoard()
+					notify(string.format("Mistake Drill Complete! Fixed %d/%d", total, total))
+				else
+					loadMistakeItem(mistakeDrill.index)
+				end
+			else
+				revertLastSingleMove()
+				syncBoard()
+				notify("Still drops advantage (like " .. item.badSAN .. ") — try again! (H for hint)")
+			end
+			return
+		end
+
+		if puzzleState and puzzleState.active then
+			if puzzleState.solved then
+				notify("Puzzle solved! Run 'Next Tactical Puzzle' (or press N)")
+				return
+			end
+			if puzzleState.busy then return end
+			local p = puzzleState.puzzle
+			local expectedUCI = p.line[puzzleState.step]
+			local playedUCI = Engine.toUCI(move)
+			commitMove(move)
+			local st = Engine.gameStatus(pos, repCounts)
+			if playedUCI == expectedUCI or st == "checkmate" then
+				puzzleState.hintStage = 0
+				boardView.clearHintHighlight()
+				puzzleState.step = puzzleState.step + 1
+				if puzzleState.step > #p.line or st == "checkmate" then
+					puzzleState.solved = true
+					if rushState and rushState.active then
+						rushState.score = rushState.score + 1
+						if rushState.score > puzzleRushBest then
+							puzzleRushBest = rushState.score
+							vault.setSetting("puzzleRushBest", puzzleRushBest)
+						end
+						rushState.index = rushState.index + 1
+						local nextP = Engine.Puzzles.get(rushState.index)
+						if nextP and loadSinglePuzzleInternal(nextP) then
+							notify(string.format("Rush +1! Score: %d (Best %d) | %d♥ left", rushState.score, puzzleRushBest, rushState.strikes))
+						else
+							syncBoard()
+						end
+					else
+						if puzzleState.mistakes == 0 then
+							puzzleRating = puzzleRating + 16
+							puzzleStreak = puzzleStreak + 1
+						else
+							puzzleRating = puzzleRating + 5
+						end
+						vault.setSetting("puzzleRating", puzzleRating)
+						vault.setSetting("puzzleStreak", puzzleStreak)
+						syncBoard()
+						notify(string.format("Puzzle Solved! Rating %d | Streak %d (N for next)", puzzleRating, puzzleStreak))
+					end
+				else
+					local replyUCI = p.line[puzzleState.step]
+					puzzleState.step = puzzleState.step + 1
+					puzzleState.busy = true
+					syncBoard()
+					spawnTask(function()
+						if type(task) == "table" and type(task.wait) == "function" then
+							waitFrame(0.22)
+						end
+						if not app.alive or not puzzleState or not puzzleState.active then return end
+						puzzleState.busy = false
+						local replyMove = Engine.matchUCI(pos, replyUCI)
+						if replyMove then
+							commitMove(replyMove)
+							notify(string.format("Good move! Find step %d/%d", math.ceil(puzzleState.step / 2), math.ceil(#p.line / 2)))
+						else
+							syncBoard()
+						end
+					end)
+				end
+			else
+				if rushState and rushState.active then
+					rushState.strikes = rushState.strikes - 1
+					revertLastSingleMove()
+					if rushState.strikes <= 0 then
+						rushState.active = false
+						puzzleState.solved = true
+						playSound("gameover")
+						syncBoard()
+						notify(string.format("Puzzle Rush Over (3 strikes)! Score: %d (Best: %d)", rushState.score, puzzleRushBest))
+					else
+						rushState.index = rushState.index + 1
+						local nextP = Engine.Puzzles.get(rushState.index)
+						if nextP and loadSinglePuzzleInternal(nextP) then
+							notify(string.format("Strike! %d♥ left — Next puzzle", rushState.strikes))
+						else
+							syncBoard()
+						end
+					end
+				else
+					if not puzzleState.penalized then
+						puzzleState.penalized = true
+						puzzleRating = math.max(400, puzzleRating - 10)
+						puzzleStreak = 0
+						vault.setSetting("puzzleRating", puzzleRating)
+						vault.setSetting("puzzleStreak", puzzleStreak)
+					end
+					puzzleState.mistakes = puzzleState.mistakes + 1
+					revertLastSingleMove()
+					syncBoard()
+					notify("Not the best move — try again! (Press H for hint)")
+				end
+			end
+			return
+		end
+
 		local san, result = commitMove(move)
 		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
@@ -5660,7 +6462,31 @@ function M.mount(context)
 		assets = context.assets,
 		track = win.track,
 		onMove = onUserMove,
+		onPremove = function(pm)
+			if pm then
+				notify(string.format("Premove queued: %s -> %s (right-click to cancel)", Engine.squareName(pm.from), Engine.squareName(pm.to)))
+			else
+				notify("Premove cleared")
+			end
+		end,
 	})
+
+	local function clearTrainingModes()
+		puzzleState = nil
+		rushState = nil
+		mistakeDrill = nil
+		endgameDrill = nil
+		if coordState then
+			coordState = nil
+		end
+		if boardView then
+			boardView.setSquareIntercept(nil)
+			boardView.clearFlash()
+			boardView.clearHintHighlight()
+			boardView.clearPremove()
+			boardView.clearAnnotations()
+		end
+	end
 
 	function app.newGame()
 		searchToken = searchToken + 1
@@ -5670,6 +6496,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		clearTrainingModes()
 		pos = Engine.initialPosition()
 		startFEN = nil
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -5699,12 +6526,17 @@ function M.mount(context)
 			searchToken = searchToken + 1
 			botThinking = false
 		end
+		if (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active) then
+			notify("Cannot undo mid-drill (start a new game or pick next drill)")
+			return
+		end
 		reviewIdx = nil
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
+		boardView.clearPremove()
 		local steps = (not analysisMode and not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
@@ -5973,6 +6805,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		clearTrainingModes()
 		pos = parsed
 		startFEN = fen
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -5997,6 +6830,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		clearTrainingModes()
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -6016,6 +6850,255 @@ function M.mount(context)
 		return true
 	end
 
+	function app.setPremovesEnabled(flag)
+		premovesEnabled = (flag == true)
+		vault.setSetting("premovesEnabled", premovesEnabled)
+		if not premovesEnabled then
+			boardView.clearPremove()
+		end
+		syncBoard()
+		notify(premovesEnabled and "Premoves ON" or "Premoves OFF")
+	end
+
+	function app.toggleBlindfold(flag)
+		local nextVal = (flag ~= nil) and (flag == true) or (not boardView.isBlindfold())
+		boardView.setBlindfold(nextVal)
+		notify(nextVal and "Blindfold Mode ON (press B to reveal)" or "Blindfold Mode OFF")
+		return nextVal
+	end
+
+	function app.startPuzzle(idOrIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Puzzle Trainer disabled during an active 2P Relay game")
+			return false
+		end
+		local p = (idOrIdx ~= nil) and Engine.Puzzles.get(idOrIdx) or Engine.Puzzles.get(puzzleCursor + 1)
+		if not p then
+			notify("Puzzle not found: " .. tostring(idOrIdx))
+			return false
+		end
+		clearTrainingModes()
+		if not loadSinglePuzzleInternal(p) then
+			return false
+		end
+		notify(string.format("Puzzle: %s (%s · %d) — Find best move!", p.title, p.theme, p.rating))
+		return true
+	end
+
+	function app.nextPuzzle()
+		puzzleCursor = (puzzleCursor % Engine.Puzzles.count()) + 1
+		vault.setSetting("puzzleCursor", puzzleCursor)
+		return app.startPuzzle(puzzleCursor)
+	end
+
+	function app.startPuzzleRush(durationSec)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Puzzle Rush disabled during an active 2P Relay game")
+			return false
+		end
+		clearTrainingModes()
+		rushState = {
+			active = true,
+			timeLeft = durationSec or 180,
+			strikes = 3,
+			score = 0,
+			index = 1,
+		}
+		local firstP = Engine.Puzzles.get(1)
+		if not firstP or not loadSinglePuzzleInternal(firstP) then
+			rushState = nil
+			return false
+		end
+		startClockLoop()
+		notify(string.format("Puzzle Rush Started! %.0fs · 3 strikes (Best %d)", rushState.timeLeft, puzzleRushBest))
+		return true
+	end
+
+	function app.startCoordDrill(durationSec, fixedSeedSq)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Coordinate Drill disabled during an active 2P Relay game")
+			return false
+		end
+		clearTrainingModes()
+		local function pickNextSq(prevSq)
+			local s = math.random(0, 63)
+			if s == prevSq then s = (s + 7) % 64 end
+			return s
+		end
+		coordState = {
+			active = true,
+			timeLeft = durationSec or 30,
+			score = 0,
+			misses = 0,
+			target = (fixedSeedSq ~= nil) and fixedSeedSq or pickNextSq(-1),
+		}
+		boardView.setSquareIntercept(function(clickedSq)
+			if not coordState or not coordState.active then return end
+			if clickedSq == coordState.target then
+				coordState.score = coordState.score + 1
+				if coordState.score > coordBest then
+					coordBest = coordState.score
+					vault.setSetting("coordBest", coordBest)
+				end
+				playSound("move")
+				boardView.flashSquare(clickedSq, { 95, 190, 95 })
+				coordState.target = pickNextSq(coordState.target)
+				updateSidebar(pos)
+			else
+				coordState.misses = coordState.misses + 1
+				playSound("check")
+				boardView.flashSquare(clickedSq, { 202, 52, 49 })
+				updateSidebar(pos)
+			end
+		end)
+		syncBoard()
+		startClockLoop()
+		notify("Coord Vision Drill: Click the named square on the board!")
+		return true
+	end
+
+	function app.stopCoordDrill()
+		if coordState then
+			coordState.active = false
+		end
+		coordState = nil
+		boardView.setSquareIntercept(nil)
+		boardView.clearFlash()
+		syncBoard()
+		notify("Stopped Coordinate Vision Drill")
+	end
+
+	function app.startEndgameDrill(idOrIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Endgame Drill disabled during an active 2P Relay game")
+			return false
+		end
+		local eg = Engine.Puzzles.getEndgame(idOrIdx or 1)
+		if not eg then
+			notify("Endgame drill not found: " .. tostring(idOrIdx))
+			return false
+		end
+		local parsed, ferr = Engine.fromFEN(eg.fen)
+		if not parsed then
+			notify("Bad endgame FEN: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+		endgameDrill = { active = true, item = eg }
+		pos = parsed
+		startFEN = eg.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		humanSide = pos.side
+		flipped = (humanSide == Engine.BLACK)
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		syncBoard()
+		startClockLoop()
+		notify(string.format("Endgame: %s (%s)", eg.title, eg.goal))
+		return true
+	end
+
+	function app.startMistakeDrills()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Mistake Drill unlocks at Game Over")
+			return false
+		end
+		if not reviewData or not reviewData.moves or #reviewData.moves == 0 then
+			notify("Run 'Analyze Game' first to collect mistakes")
+			return false
+		end
+		local items = {}
+		local walkPos = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
+		for i = 1, #historyMoves do
+			local rm = reviewData.moves[i]
+			if rm and (rm.classId == "mistake" or rm.classId == "blunder") then
+				local preMoveEval = (rm.side == Engine.WHITE) and rm.beforeWhiteCp or -rm.beforeWhiteCp
+				items[#items + 1] = {
+					ply = i,
+					preFEN = Engine.toFEN(walkPos),
+					badSAN = rm.san,
+					badUCI = rm.uci,
+					label = rm.label,
+					bestUCI = rm.bestUCI,
+					bestSAN = rm.bestSAN,
+					side = rm.side,
+					bestWinProb = Engine.winProbability(preMoveEval),
+				}
+			end
+			Engine.applyMove(walkPos, historyMoves[i])
+		end
+		if #items == 0 then
+			notify("Clean game! Zero mistakes or blunders to drill.")
+			return false
+		end
+		clearTrainingModes()
+		mistakeDrill = {
+			active = true,
+			index = 1,
+			fixed = 0,
+			items = items,
+		}
+		loadMistakeItem(1)
+		return true
+	end
+
+	function app.startOpeningPractice(uciLine, label, sideToPlay)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Opening Practice disabled during an active 2P Relay game")
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+		pos = Engine.initialPosition()
+		startFEN = nil
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		for tok in tostring(uciLine or ""):gmatch("%S+") do
+			local m = Engine.matchUCI(pos, tok)
+			if not m then break end
+			sanLog[#sanLog + 1] = Engine.toSAN(pos, m)
+			historyStates[#historyStates + 1] = Engine.applyMove(pos, m)
+			historyMoves[#historyMoves + 1] = m
+			local k = Engine.positionKey(pos)
+			repCounts[k] = (repCounts[k] or 0) + 1
+		end
+		if sideToPlay ~= nil then
+			humanSide = sideToPlay
+		else
+			humanSide = pos.side
+		end
+		flipped = (humanSide == Engine.BLACK)
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		syncBoard()
+		startClockLoop()
+		notify("Practicing: " .. tostring(label or "Opening") .. " vs " .. Engine.preset(currentPreset).label)
+		if pos.side ~= humanSide then
+			triggerBotMove()
+		end
+		return true
+	end
+
 	function app.getState()
 		return {
 			humanSide = humanSide,
@@ -6025,6 +7108,39 @@ function M.mount(context)
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
 			gameOver = isGameEnded(),
+			premovesEnabled = premovesEnabled,
+			premove = boardView and boardView.getPremove() or nil,
+			blindfold = boardView and boardView.isBlindfold() or false,
+			puzzle = puzzleState and {
+				id = puzzleState.puzzle.id,
+				title = puzzleState.puzzle.title,
+				solved = puzzleState.solved,
+				mistakes = puzzleState.mistakes,
+				step = puzzleState.step,
+				rating = puzzleRating,
+				streak = puzzleStreak,
+			} or nil,
+			rush = rushState and {
+				active = rushState.active,
+				score = rushState.score,
+				strikes = rushState.strikes,
+				best = puzzleRushBest,
+				timeLeft = rushState.timeLeft,
+			} or nil,
+			coord = coordState and {
+				active = coordState.active,
+				score = coordState.score,
+				misses = coordState.misses,
+				best = coordBest,
+				target = Engine.squareName(coordState.target),
+			} or nil,
+			mistakeDrill = mistakeDrill and {
+				active = mistakeDrill.active,
+				index = mistakeDrill.index,
+				fixed = mistakeDrill.fixed,
+				total = #mistakeDrill.items,
+			} or nil,
+			endgame = endgameDrill and endgameDrill.item or nil,
 			reviewSummary = reviewData,
 			opening = Engine.detectOpening(historyMoves, startFEN, reviewIdx),
 		}
@@ -6085,6 +7201,74 @@ function M.mount(context)
 		return sub
 	end
 
+	local function buildPuzzleSubmenu()
+		local sub = {
+			{
+				category = "Trainer",
+				label = string.format("Next Puzzle (Rating %d · Streak %d)", puzzleRating, puzzleStreak),
+				keywords = "next puzzle trainer rating",
+				run = app.nextPuzzle,
+			},
+			{
+				category = "Trainer",
+				label = string.format("Start Puzzle Rush 3:00 (Best %d)", puzzleRushBest),
+				keywords = "puzzle rush timed sprint strikes",
+				run = function() app.startPuzzleRush(180) end,
+			},
+			{
+				category = "Trainer",
+				label = string.format("Matched Puzzle (~%d Rating)", puzzleRating),
+				keywords = "matched rating puzzle",
+				run = function()
+					local p = Engine.Puzzles.byRating(puzzleRating)
+					if p then app.startPuzzle(p.id) end
+				end,
+			},
+		}
+		for idx, p in ipairs(Engine.Puzzles.list()) do
+			sub[#sub + 1] = {
+				category = p.theme,
+				label = string.format("#%d %s (%d)", idx, p.title, p.rating),
+				keywords = p.id .. " " .. p.theme .. " " .. p.title .. " " .. tostring(p.rating),
+				run = function() app.startPuzzle(p.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildEndgameSubmenu()
+		local sub = {}
+		for idx, eg in ipairs(Engine.Puzzles.listEndgames()) do
+			sub[#sub + 1] = {
+				category = eg.category,
+				label = string.format("#%d %s (%s)", idx, eg.title, eg.goal),
+				keywords = eg.id .. " " .. eg.category .. " " .. eg.title .. " endgame",
+				run = function() app.startEndgameDrill(eg.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildOpeningSubmenu()
+		local sub = {}
+		local all = Engine.listOpenings()
+		for i = 1, #all do
+			local op = all[i]
+			local playAsBlack = (op.plyCount % 2 == 1)
+			local sideLabel = playAsBlack and "Black" or "White"
+			local sideNum = playAsBlack and Engine.BLACK or Engine.WHITE
+			sub[#sub + 1] = {
+				category = op.eco,
+				label = string.format("%s · %s (Play %s)", op.eco, op.name, sideLabel),
+				keywords = op.eco .. " " .. op.name .. " " .. op.uciLine .. " opening gambit",
+				run = function()
+					app.startOpeningPractice(op.uciLine, op.eco .. " " .. op.name, sideNum)
+				end,
+			}
+		end
+		return sub
+	end
+
 	-- Review controls bar
 	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
 	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
@@ -6136,6 +7320,79 @@ function M.mount(context)
 				label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)",
 				keywords = "prev previous blunder mistake brilliant great jump review",
 				run = function() app.stepError(-1) end,
+			},
+			{
+				category = "Analysis",
+				label = "Learn From Your Mistakes (Drill Blunders & Mistakes)" .. lockTag,
+				keywords = "learn mistakes drill blunder fix trainer review",
+				run = app.startMistakeDrills,
+			},
+			{
+				category = "Puzzles",
+				label = "Next Tactical Puzzle (Matched / Sequential)" .. lockTag,
+				keywords = "puzzle tactics mate fork checkmate trainer",
+				run = app.nextPuzzle,
+			},
+			{
+				category = "Puzzles",
+				label = string.format("Start Puzzle Rush 3:00 (Best %d)%s", puzzleRushBest, lockTag),
+				keywords = "puzzle rush sprint timed 3 strikes",
+				run = function() app.startPuzzleRush(180) end,
+			},
+			{
+				category = "Puzzles",
+				label = "Browse Curated Tactical Puzzles (" .. tostring(Engine.Puzzles.count()) .. " Verified)..." .. lockTag,
+				keywords = "puzzle list theme mate fork pin skewer smothered",
+				placeholder = "Search puzzle by theme, title, or rating...",
+				submenu = buildPuzzleSubmenu,
+			},
+			{
+				category = "Endgames",
+				label = "Practice Theoretical Endgames vs Bot..." .. lockTag,
+				keywords = "endgame lucena philidor opposition rook queen pawn drill",
+				placeholder = "Choose endgame study (Lucena, Philidor, Opposition)...",
+				submenu = buildEndgameSubmenu,
+			},
+			{
+				category = "Openings",
+				label = "Practice Opening / Gambit vs Bot (" .. tostring(Engine.openingCount()) .. " Lines)..." .. lockTag,
+				keywords = "opening gambit practice eco sicilian italian fried liver stafford alien",
+				placeholder = "Search any ECO opening or gambit (e.g. Gambit, Sicilian, London)...",
+				submenu = buildOpeningSubmenu,
+			},
+			{
+				category = "Vision",
+				label = (coordState and coordState.active) and "Stop Coordinate Vision Drill" or string.format("Coordinate Vision Drill 30s (Best %d)%s", coordBest, lockTag),
+				keywords = "coordinates vision board squares speed drill trainer",
+				run = function()
+					if coordState and coordState.active then
+						app.stopCoordDrill()
+					else
+						app.startCoordDrill(30)
+					end
+				end,
+			},
+			{
+				category = "Vision",
+				label = (boardView and boardView.isBlindfold()) and "Disable Blindfold Board Mode (B)" or "Enable Blindfold Board Mode (B)",
+				keywords = "blindfold hide pieces visualization trainer",
+				run = function() app.toggleBlindfold() end,
+			},
+			{
+				category = "Game",
+				label = premovesEnabled and "Disable Move Premoves" or "Enable Move Premoves",
+				keywords = "premove queue fast blitz bullet",
+				run = function() app.setPremovesEnabled(not premovesEnabled) end,
+			},
+			{
+				category = "Game",
+				label = "Clear Board Arrows & Highlights (Esc)",
+				keywords = "clear annotations right click arrow highlight",
+				run = function()
+					boardView.clearAnnotations()
+					boardView.clearPremove()
+					notify("Cleared board annotations")
+				end,
 			},
 			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
 			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
@@ -6487,6 +7744,47 @@ function M.mount(context)
 
 	win.track(win.cmdButton.MouseButton1Click:Connect(app.palette.toggle))
 	win.track(win.closeButton.MouseButton1Click:Connect(app.unload))
+
+	-- Keyboard shortcuts (respects text boxes and open Command Palette)
+	local okUIS, UIS = pcall(function() return game and game:GetService("UserInputService") end)
+	if okUIS and UIS and Enum and Enum.KeyCode then
+		win.track(UIS.InputBegan:Connect(function(input, gameProcessed)
+			if not app.alive or gameProcessed then return end
+			if app.palette and app.palette.isOpen then return end
+			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+			local kc = input.KeyCode
+			if kc == Enum.KeyCode.Left then
+				app.stepReview(-1)
+			elseif kc == Enum.KeyCode.Right then
+				app.stepReview(1)
+			elseif kc == Enum.KeyCode.Home then
+				app.stepReview("start")
+			elseif kc == Enum.KeyCode.End then
+				app.stepReview("end")
+			elseif kc == Enum.KeyCode.F then
+				app.flipBoard()
+			elseif kc == Enum.KeyCode.Z then
+				app.undo()
+			elseif kc == Enum.KeyCode.H then
+				showHintArrow()
+			elseif kc == Enum.KeyCode.B then
+				app.toggleBlindfold()
+			elseif kc == Enum.KeyCode.N then
+				if puzzleState and puzzleState.active then
+					app.nextPuzzle()
+				else
+					app.newGame()
+				end
+			elseif kc == Enum.KeyCode.Escape then
+				if coordState and coordState.active then
+					app.stopCoordDrill()
+				else
+					boardView.clearAnnotations()
+					boardView.clearPremove()
+				end
+			end
+		end))
+	end
 
 	syncBoard()
 	startClockLoop()
@@ -6960,6 +8258,14 @@ function M.create(parent, opts)
 	end
 	local dragWidget = createPieceWidget(dragOverlay, 25)
 
+	-- Custom user multi-arrow overlay (right-drag planning arrows, ZIndex 18)
+	local userArrowLayer = Instance.new("Frame")
+	userArrowLayer.Name = "UserArrowLayer"
+	userArrowLayer.Size = UDim2.fromScale(1, 1)
+	userArrowLayer.BackgroundTransparency = 1
+	userArrowLayer.ZIndex = 18
+	userArrowLayer.Parent = gridFrame
+
 	-- Move classification badge overlay (top-right corner of destination square in review mode)
 	local moveBadgeFrame = Instance.new("Frame")
 	moveBadgeFrame.Name = "MoveBadge"
@@ -6988,16 +8294,30 @@ function M.create(parent, opts)
 
 	local squares = {}
 	local selectedSq = nil
+	local premoveFrom = nil
+	local queuedPremove = nil
+	local hintSquare = nil
+	local flashOverlaySq = nil
+	local flashOverlayColor = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
 	local activeArrow = nil
 	local activeBadge = nil
+	local userHighlights = {}
+	local userArrows = {}
+	local userArrowPool = {}
 	local flipped = opts.flipped == true
+	local blindfold = opts.blindfold == true
 	local interactive = true
+	local allowPremove = false
 	local humanSide = opts.humanSide or Engine.WHITE
+	local onPremoveCb = opts.onPremove
+	local onSquareIntercept = nil
 
 	local dragFrom = nil
+	local dragIsPremove = false
+	local rightDragFrom = nil
 	local dragStartX, dragStartY = 0, 0
 	local dragActive = false
 	local suppressNextClick = false
@@ -7125,6 +8445,97 @@ function M.create(parent, opts)
 		moveBadgeFrame.Visible = true
 	end
 
+	local function canPiecePremoveReach(piece, fromSq, toSq)
+		if piece == 0 or fromSq == toSq then return false end
+		local side = Engine.colorOf(piece)
+		local pt = Engine.typeOf(piece)
+		local f1, r1 = fromSq % 8, math.floor(fromSq / 8)
+		local f2, r2 = toSq % 8, math.floor(toSq / 8)
+		local df, dr = f2 - f1, r2 - r1
+		local af, ar = math.abs(df), math.abs(dr)
+		if pt == Engine.P_PAWN then
+			local dir = (side == Engine.WHITE) and 1 or -1
+			local startR = (side == Engine.WHITE) and 1 or 6
+			if dr == dir and af <= 1 then return true end
+			if r1 == startR and dr == 2 * dir and df == 0 then return true end
+			return false
+		elseif pt == Engine.P_KNIGHT then
+			return (af == 1 and ar == 2) or (af == 2 and ar == 1)
+		elseif pt == Engine.P_BISHOP then
+			return af == ar and af > 0
+		elseif pt == Engine.P_ROOK then
+			return (af == 0 or ar == 0) and (af + ar > 0)
+		elseif pt == Engine.P_QUEEN then
+			return af == ar or af == 0 or ar == 0
+		elseif pt == Engine.P_KING then
+			if af <= 1 and ar <= 1 then return true end
+			return dr == 0 and af == 2 and (r1 == 0 or r1 == 7) and f1 == 4
+		end
+		return false
+	end
+
+	local function getUserArrowWidget(idx)
+		local entry = userArrowPool[idx]
+		if entry then return entry end
+		local shaft = Instance.new("Frame")
+		shaft.BorderSizePixel = 0
+		shaft.BackgroundTransparency = 0.25
+		shaft.ZIndex = 18
+		shaft.Parent = userArrowLayer
+		if Vector2 and Vector2.new then shaft.AnchorPoint = Vector2.new(0.5, 0.5) end
+		local sc = Instance.new("UICorner")
+		sc.CornerRadius = UDim.new(1, 0)
+		sc.Parent = shaft
+
+		local head = Instance.new("Frame")
+		head.Size = UDim2.fromScale(0.04, 0.04)
+		head.BorderSizePixel = 0
+		head.BackgroundTransparency = 0.25
+		head.ZIndex = 18
+		head.Parent = userArrowLayer
+		if Vector2 and Vector2.new then head.AnchorPoint = Vector2.new(0.5, 0.5) end
+		local hc = Instance.new("UICorner")
+		hc.CornerRadius = UDim.new(0, 3)
+		hc.Parent = head
+
+		entry = { shaft = shaft, head = head }
+		userArrowPool[idx] = entry
+		return entry
+	end
+
+	local function renderUserArrows()
+		for i = 1, #userArrows do
+			local a = userArrows[i]
+			local c1, r1 = sqToGrid(a.from)
+			local c2, r2 = sqToGrid(a.to)
+			local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+			local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+			local dx, dy = x2 - x1, y2 - y1
+			local dist = math.sqrt(dx * dx + dy * dy)
+			local w = getUserArrowWidget(i)
+			if dist < 0.01 then
+				w.shaft.Visible = false
+				w.head.Visible = false
+			else
+				local deg = math.deg(math.atan2(dy, dx))
+				local col = Win.color3(a.color or { 78, 186, 114 })
+				w.shaft.BackgroundColor3 = col
+				w.head.BackgroundColor3 = col
+				w.shaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.022)
+				w.shaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+				w.shaft.Rotation = deg
+				w.head.Position = UDim2.fromScale(x2 - (dx / dist) * 0.022, y2 - (dy / dist) * 0.022)
+				w.head.Rotation = deg + 45
+				w.shaft.Visible = true
+				w.head.Visible = true
+			end
+		end
+		for i = #userArrows + 1, #userArrowPool do
+			userArrowPool[i].shaft.Visible = false
+			userArrowPool[i].head.Visible = false
+		end
+	end
+
 	local function renderArrow()
 		if not activeArrow then
 			arrowLayer.Visible = false
@@ -7184,18 +8595,36 @@ function M.create(parent, opts)
 			if lastMove and (lastMove.from == s or lastMove.to == s) then
 				bg = theme.lastMove
 			end
+			if queuedPremove and (queuedPremove.from == s or queuedPremove.to == s) then
+				bg = theme.premoveSq or { 194, 72, 82 }
+			end
+			if premoveFrom == s then
+				bg = { 218, 120, 126 }
+			end
+			if hintSquare == s then
+				bg = { 70, 175, 235 }
+			end
 			if selectedSq == s then
 				bg = theme.selectSq
 			end
 			if inCheck and s == kingSq then
 				bg = theme.checkSq
 			end
+			if flashOverlaySq == s and flashOverlayColor then
+				bg = flashOverlayColor
+			end
 			cell.btn.BackgroundColor3 = Win.color3(bg)
+			if userHighlights[s] then
+				cell.hlOverlay.BackgroundColor3 = Win.color3(userHighlights[s])
+				cell.hlOverlay.Visible = true
+			else
+				cell.hlOverlay.Visible = false
+			end
 
-			local p = (dragActive and dragFrom == s) and 0 or b[s]
+			local p = ((dragActive and dragFrom == s) or blindfold) and 0 or b[s]
 			renderPiece(cell.piece, p, theme, assetLoader)
 
-			local tm = targetMap[s]
+			local tm = (not blindfold) and targetMap[s] or nil
 			if tm then
 				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
 				cell.dot.Visible = not isCapture
@@ -7207,17 +8636,42 @@ function M.create(parent, opts)
 				cell.ring.Visible = false
 			end
 
-			-- Coordinate labels on outer bottom rank / left file of current view.
-			cell.rankLbl.Visible = (col == 0)
+			-- Coordinate labels on outer bottom rank / left file of current view (hidden during Coord Drill).
+			local showCoords = (onSquareIntercept == nil)
+			cell.rankLbl.Visible = showCoords and (col == 0)
 			cell.rankLbl.Text = tostring(r + 1)
 			cell.rankLbl.TextColor3 = Win.color3(isLight and theme.darkSq or theme.lightSq)
-			cell.fileLbl.Visible = (row == 7)
+			cell.fileLbl.Visible = showCoords and (row == 7)
 			cell.fileLbl.Text = FILES[f + 1]
 			cell.fileLbl.TextColor3 = Win.color3(isLight and theme.darkSq or theme.lightSq)
 		end
 
 		renderArrow()
+		renderUserArrows()
 		renderMoveBadge()
+	end
+
+	local function canMoveNormally()
+		if not interactive or not currentPos or promoOverlay.Visible then return false end
+		if humanSide ~= 0 and currentPos.side ~= humanSide then return false end
+		return true
+	end
+
+	local function canPremoveNormally()
+		if not allowPremove or not currentPos or promoOverlay.Visible then return false end
+		if humanSide == 0 then return false end
+		return (not interactive) or (currentPos.side ~= humanSide)
+	end
+
+	local function clearUserAnnotationsInternal()
+		local had = false
+		for _ in pairs(userHighlights) do had = true break end
+		if #userArrows > 0 then had = true end
+		if had then
+			userHighlights = {}
+			userArrows = {}
+			renderUserArrows()
+		end
 	end
 
 	local function tryExecuteMove(fromSq, toSq)
@@ -7232,6 +8686,7 @@ function M.create(parent, opts)
 		if #matches == 1 then
 			selectedSq = nil
 			activeArrow = nil
+			hintSquare = nil
 			view.redraw()
 			if onUserMove then onUserMove(matches[1]) end
 			return true
@@ -7244,32 +8699,70 @@ function M.create(parent, opts)
 		return false
 	end
 
+	local function tryQueuePremove(fromSq, toSq)
+		if not canPremoveNormally() then return false end
+		local p = currentPos.board[fromSq]
+		if p == 0 or Engine.colorOf(p) ~= humanSide then return false end
+		if not canPiecePremoveReach(p, fromSq, toSq) then return false end
+		queuedPremove = { from = fromSq, to = toSq, promo = Engine.P_QUEEN }
+		premoveFrom = nil
+		if onPremoveCb then onPremoveCb(queuedPremove) end
+		view.redraw()
+		return true
+	end
+
 	local function handleSquareClick(s)
 		if suppressNextClick then
 			suppressNextClick = false
 			return
 		end
-		if not interactive or not currentPos or promoOverlay.Visible then return end
-		if humanSide ~= 0 and currentPos.side ~= humanSide then return end
-
-		if selectedSq ~= nil and tryExecuteMove(selectedSq, s) then
+		clearUserAnnotationsInternal()
+		if onSquareIntercept then
+			onSquareIntercept(s)
+			return
+		end
+		if canMoveNormally() then
+			if selectedSq ~= nil and tryExecuteMove(selectedSq, s) then
+				return
+			end
+			local p = currentPos.board[s]
+			if p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] then
+				selectedSq = (selectedSq == s) and nil or s
+			else
+				selectedSq = nil
+			end
+			view.redraw()
 			return
 		end
 
-		local p = currentPos.board[s]
-		if p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] then
-			selectedSq = (selectedSq == s) and nil or s
-		else
-			selectedSq = nil
+		if canPremoveNormally() then
+			if premoveFrom ~= nil and tryQueuePremove(premoveFrom, s) then
+				return
+			end
+			local p = currentPos.board[s]
+			if p ~= 0 and Engine.colorOf(p) == humanSide then
+				premoveFrom = (premoveFrom == s) and nil or s
+			else
+				premoveFrom = nil
+				if queuedPremove then
+					queuedPremove = nil
+					if onPremoveCb then onPremoveCb(nil) end
+				end
+			end
+			view.redraw()
 		end
-		view.redraw()
 	end
 
 	local function canControlSquare(s)
-		if not interactive or not currentPos or promoOverlay.Visible then return false end
-		if humanSide ~= 0 and currentPos.side ~= humanSide then return false end
-		local p = currentPos.board[s]
-		return p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] ~= nil
+		if onSquareIntercept then return false, false end
+		if canMoveNormally() then
+			local p = currentPos.board[s]
+			return p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] ~= nil, false
+		elseif canPremoveNormally() then
+			local p = currentPos.board[s]
+			return p ~= 0 and Engine.colorOf(p) == humanSide, true
+		end
+		return false, false
 	end
 
 	for s = 0, 63 do
@@ -7282,6 +8775,15 @@ function M.create(parent, opts)
 		btn.Parent = gridFrame
 
 		local pieceWidget = createPieceWidget(btn, 3)
+
+		local hlOverlay = Instance.new("Frame")
+		hlOverlay.Name = "UserHighlight"
+		hlOverlay.Size = UDim2.fromScale(1, 1)
+		hlOverlay.BackgroundTransparency = 0.48
+		hlOverlay.BorderSizePixel = 0
+		hlOverlay.Visible = false
+		hlOverlay.ZIndex = 2
+		hlOverlay.Parent = btn
 
 		local dot = Instance.new("Frame")
 		dot.Name = "LegalDot"
@@ -7339,12 +8841,16 @@ function M.create(parent, opts)
 			btn.InputBegan:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1
 					or input.UserInputType == Enum.UserInputType.Touch then
-					if canControlSquare(s) and input.Position then
+					local okDrag, isPre = canControlSquare(s)
+					if okDrag and input.Position then
 						dragFrom = s
+						dragIsPremove = isPre
 						dragStartX = input.Position.X
 						dragStartY = input.Position.Y
 						dragActive = false
 					end
+				elseif Enum.UserInputType.MouseButton2 and input.UserInputType == Enum.UserInputType.MouseButton2 then
+					rightDragFrom = s
 				end
 			end)
 		end
@@ -7352,6 +8858,7 @@ function M.create(parent, opts)
 		squares[s] = {
 			btn = btn,
 			piece = pieceWidget,
+			hlOverlay = hlOverlay,
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
@@ -7382,7 +8889,7 @@ function M.create(parent, opts)
 			if not dragActive and (dx * dx + dy * dy) > 36 then
 				dragActive = true
 				selectedSq = dragFrom
-				renderPiece(dragWidget, currentPos.board[dragFrom], theme, assetLoader)
+				renderPiece(dragWidget, blindfold and 0 or currentPos.board[dragFrom], theme, assetLoader)
 				dragOverlay.Visible = true
 				view.redraw()
 			end
@@ -7395,14 +8902,40 @@ function M.create(parent, opts)
 		end)
 
 		local c2 = UIS.InputEnded:Connect(function(input)
+			if Enum.UserInputType.MouseButton2 and input.UserInputType == Enum.UserInputType.MouseButton2 and rightDragFrom ~= nil then
+				local fromSq = rightDragFrom
+				rightDragFrom = nil
+				if queuedPremove or premoveFrom then
+					queuedPremove = nil
+					premoveFrom = nil
+					if onPremoveCb then onPremoveCb(nil) end
+				end
+				local targetSq = fromSq
+				if input.Position then
+					local rx, ry = pointerRel(input.Position)
+					if rx and ry then
+						local col = math.floor(rx * 8)
+						local row = math.floor(ry * 8)
+						targetSq = gridToSq(col, row) or fromSq
+					end
+				end
+				if targetSq == fromSq then
+					view.toggleHighlight(fromSq)
+				else
+					view.toggleUserArrow(fromSq, targetSq)
+				end
+				return
+			end
 			if dragFrom == nil then return end
 			if input.UserInputType ~= Enum.UserInputType.MouseButton1
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
 			end
 			local fromSq = dragFrom
+			local isPre = dragIsPremove
 			local wasDragging = dragActive
 			dragFrom = nil
+			dragIsPremove = false
 			dragActive = false
 			dragOverlay.Visible = false
 			if wasDragging and input.Position then
@@ -7413,12 +8946,18 @@ function M.create(parent, opts)
 					local row = math.floor(ry * 8)
 					local targetSq = gridToSq(col, row)
 					if targetSq ~= nil and targetSq ~= fromSq then
-						if tryExecuteMove(fromSq, targetSq) then
-							return
+						if isPre then
+							if tryQueuePremove(fromSq, targetSq) then return end
+						else
+							if tryExecuteMove(fromSq, targetSq) then return end
 						end
 					end
 				end
-				selectedSq = fromSq
+				if isPre then
+					premoveFrom = fromSq
+				else
+					selectedSq = fromSq
+				end
 				view.redraw()
 			end
 		end)
@@ -7486,9 +9025,102 @@ function M.create(parent, opts)
 		renderMoveBadge()
 	end
 
-	function view.setInteractive(flag, side)
+	function view.setInteractive(flag, side, premoveFlag)
 		interactive = (flag == true)
 		if side ~= nil then humanSide = side end
+		if premoveFlag ~= nil then
+			allowPremove = (premoveFlag == true)
+			if not allowPremove then
+				premoveFrom = nil
+				queuedPremove = nil
+			end
+		end
+	end
+
+	function view.setPremove(pm)
+		queuedPremove = pm
+		premoveFrom = nil
+		view.redraw()
+	end
+
+	function view.getPremove()
+		return queuedPremove
+	end
+
+	function view.clearPremove()
+		queuedPremove = nil
+		premoveFrom = nil
+		view.redraw()
+	end
+
+	function view.setBlindfold(flag)
+		blindfold = (flag == true)
+		view.redraw()
+	end
+
+	function view.isBlindfold()
+		return blindfold
+	end
+
+	function view.setHintHighlight(sq)
+		hintSquare = sq
+		view.redraw()
+	end
+
+	function view.clearHintHighlight()
+		hintSquare = nil
+		view.redraw()
+	end
+
+	function view.setSquareIntercept(fn)
+		onSquareIntercept = fn
+		view.redraw()
+	end
+
+	function view.flashSquare(sq, color)
+		flashOverlaySq = sq
+		flashOverlayColor = color
+		view.redraw()
+	end
+
+	function view.clearFlash()
+		flashOverlaySq = nil
+		flashOverlayColor = nil
+		view.redraw()
+	end
+
+	function view.toggleHighlight(sq, color)
+		if sq == nil or sq < 0 or sq > 63 then return end
+		if userHighlights[sq] then
+			userHighlights[sq] = nil
+		else
+			userHighlights[sq] = color or { 78, 186, 114 }
+		end
+		view.redraw()
+	end
+
+	function view.toggleUserArrow(fromSq, toSq, color)
+		if fromSq == nil or toSq == nil or fromSq == toSq then return end
+		for i = 1, #userArrows do
+			if userArrows[i].from == fromSq and userArrows[i].to == toSq then
+				table.remove(userArrows, i)
+				renderUserArrows()
+				return
+			end
+		end
+		userArrows[#userArrows + 1] = { from = fromSq, to = toSq, color = color or { 78, 186, 114 } }
+		renderUserArrows()
+	end
+
+	function view.clearAnnotations()
+		userHighlights = {}
+		userArrows = {}
+		hintSquare = nil
+		view.redraw()
+	end
+
+	function view.getAnnotations()
+		return { highlights = userHighlights, arrows = userArrows }
 	end
 
 	function view.applyTheme(newTheme)
@@ -8403,6 +10035,56 @@ local function boot(explicitOpts)
 
 	function sdk.ExportPGN(game)
 		return Engine.exportPGN(game)
+	end
+
+	sdk.Puzzles = Engine.Puzzles
+	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.StartPuzzle(idOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startPuzzle(idOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.NextPuzzle()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.nextPuzzle() end
+		return false, "no-ui"
+	end
+
+	function sdk.StartPuzzleRush(durationSec)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startPuzzleRush(durationSec) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartCoordDrill(durationSec, seedSq)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startCoordDrill(durationSec, seedSq) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartEndgameDrill(idOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startEndgameDrill(idOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartMistakeDrills()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startMistakeDrills() end
+		return false, "no-ui"
+	end
+
+	function sdk.StartOpeningPractice(uciLine, label, sideToPlay)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startOpeningPractice(uciLine, label, sideToPlay) end
+		return false, "no-ui"
+	end
+
+	function sdk.ToggleBlindfold(flag)
+		if app then return app.toggleBlindfold(flag) end
+		return false
 	end
 
 	function sdk.Toggle()

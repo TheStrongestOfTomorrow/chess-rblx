@@ -1,0 +1,314 @@
+--!optimize 2
+-- src/core/puzzles.lua
+-- Curated tactical & checkmate puzzle bank + theoretical endgame drills.
+local loaderRequire = (__CHESS_REQUIRE ~= nil) and __CHESS_REQUIRE or require
+
+local B = loaderRequire("src.core.board")
+local Mv = loaderRequire("src.core.moves")
+local FEN = loaderRequire("src.core.fen")
+
+local M = {}
+
+local PUZZLES = {
+	{
+		id = "back_rank_1",
+		title = "Back-Rank Knockout",
+		theme = "Back-Rank Mate",
+		rating = 820,
+		fen = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+		line = { "d1d8" },
+	},
+	{
+		id = "scholar_finish",
+		title = "Scholar's Diagonal Strike",
+		theme = "Mate in 1",
+		rating = 850,
+		fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+		line = { "h5f7" },
+	},
+	{
+		id = "black_back_rank",
+		title = "Black Back-Rank Strike",
+		theme = "Back-Rank Mate",
+		rating = 900,
+		fen = "6k1/5ppp/8/8/8/8/3r1PPP/6K1 b - - 0 1",
+		line = { "d2d1" },
+	},
+	{
+		id = "arabian_mate",
+		title = "Arabian Knight & Rook",
+		theme = "Arabian Mate",
+		rating = 920,
+		fen = "7k/8/5N2/8/8/8/6R1/6K1 w - - 0 1",
+		line = { "g2g8" },
+	},
+	{
+		id = "epaulette_mate",
+		title = "Epaulette Checkmate",
+		theme = "Checkmate Pattern",
+		rating = 960,
+		fen = "3rkr2/8/7Q/8/8/8/8/6K1 w - - 0 1",
+		line = { "h6e6" },
+	},
+	{
+		id = "opera_mate",
+		title = "Morphy's Opera Mate",
+		theme = "Checkmate Pattern",
+		rating = 1000,
+		fen = "4kr2/4pp2/8/6B1/8/8/8/3R2K1 w - - 0 1",
+		line = { "d1d8" },
+	},
+	{
+		id = "bodens_mate",
+		title = "Boden's Criss-Cross Mate",
+		theme = "Bishop Pair Mate",
+		rating = 1040,
+		fen = "1bkr4/2pp4/8/8/8/8/8/5BK1 w - - 0 1",
+		line = { "f1a6" },
+	},
+	{
+		id = "knight_royal_fork",
+		title = "Royal Knight Fork",
+		theme = "Knight Fork",
+		rating = 1060,
+		fen = "4k3/1q6/8/8/4N3/8/8/4K3 w - - 0 1",
+		line = { "e4d6", "e8d7", "d6b7" },
+	},
+	{
+		id = "lolli_mate",
+		title = "Lolli's Corner Mate",
+		theme = "Mate in 1",
+		rating = 1100,
+		fen = "5rk1/5p1p/5PpQ/8/8/8/8/6K1 w - - 0 1",
+		line = { "h6g7" },
+	},
+	{
+		id = "black_queen_fork",
+		title = "Black Knight Royal Fork",
+		theme = "Knight Fork",
+		rating = 1140,
+		fen = "6k1/8/8/3n4/8/8/8/1K1Q4 b - - 0 1",
+		line = { "d5c3", "b1c2", "c3d1" },
+	},
+	{
+		id = "two_move_pin",
+		title = "Absolute Pin on b3",
+		theme = "Pin",
+		rating = 1190,
+		fen = "6k1/8/4q3/8/8/8/P7/3B2K1 w - - 0 1",
+		line = { "d1b3", "e6b3", "a2b3" },
+	},
+	{
+		id = "damiano_m2",
+		title = "Damiano Spearhead Mate-in-2",
+		theme = "Mate in 2",
+		rating = 1220,
+		fen = "5rk1/5p1p/5P2/8/8/8/8/3Q2K1 w - - 0 1",
+		line = { "d1g4", "g8h8", "g4g7" },
+	},
+	{
+		id = "bishop_skewer",
+		title = "Diagonal Skewer on d5",
+		theme = "Skewer",
+		rating = 1260,
+		fen = "r5k1/6pp/8/8/2B5/8/6PP/6K1 w - - 0 1",
+		line = { "c4d5", "g8f8", "d5a8" },
+	},
+	{
+		id = "queen_cage_m2",
+		title = "Queen Cage Mate-in-2",
+		theme = "Mate in 2",
+		rating = 1290,
+		fen = "7k/8/5K2/8/8/1Q6/8/8 w - - 0 1",
+		line = { "b3g3", "h8h7", "g3g7" },
+	},
+	{
+		id = "discovered_check",
+		title = "Discovered Attack Wins Queen",
+		theme = "Discovered Attack",
+		rating = 1320,
+		fen = "4k3/8/8/3q4/8/8/4N3/4R1K1 w - - 0 1",
+		line = { "e2c3", "e8d7", "c3d5" },
+	},
+	{
+		id = "anastasia_mate",
+		title = "Anastasia's Mate",
+		theme = "Checkmate Pattern",
+		rating = 1380,
+		fen = "4r2k/4N1pp/8/8/8/7Q/8/1K2R3 w - - 0 1",
+		line = { "h3h7", "h8h7", "e1h1" },
+	},
+	{
+		id = "knight_promo_mate",
+		title = "Knight Underpromotion Mate",
+		theme = "Underpromotion",
+		rating = 1440,
+		fen = "6nr/5Ppk/6pp/8/8/8/8/5K2 w - - 0 1",
+		line = { "f7f8n" },
+	},
+	{
+		id = "deflection_mate",
+		title = "Back-Rank Queen Deflection",
+		theme = "Deflection",
+		rating = 1490,
+		fen = "3r2k1/2q2ppp/8/8/3Q4/8/5PPP/3R2K1 w - - 0 1",
+		line = { "d4d8", "c7d8", "d1d8" },
+	},
+	{
+		id = "fork_sac",
+		title = "Sacred f7 Bishop Sacrifice",
+		theme = "Sacrifice & Fork",
+		rating = 1540,
+		fen = "r1b1k3/pppqpppp/8/8/2B5/5N2/PPPPQPPP/3R2K1 w - - 0 1",
+		line = { "c4f7", "e8f7", "f3e5" },
+	},
+	{
+		id = "philidor_smother",
+		title = "Philidor's Legacy",
+		theme = "Smothered Mate",
+		rating = 1650,
+		fen = "5rk1/5Npp/8/8/8/1Q6/8/6K1 w - - 0 1",
+		line = { "f7h6", "g8h8", "b3g8", "f8g8", "h6f7" },
+	},
+}
+
+local ENDGAMES = {
+	{
+		id = "lucena",
+		title = "Lucena Position (Building the Bridge)",
+		category = "Rook Endgame",
+		goal = "Win as White",
+		fen = "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+	},
+	{
+		id = "philidor",
+		title = "Philidor Defense (6th/3rd Rank Hold)",
+		category = "Rook Endgame",
+		goal = "Hold Draw as Black",
+		fen = "4k3/8/4r3/4PK2/8/8/R7/8 b - - 0 1",
+	},
+	{
+		id = "kp_opposition",
+		title = "King & Pawn Opposition",
+		category = "Pawn Endgame",
+		goal = "Promote & Win as White",
+		fen = "4k3/8/8/4P3/4K3/8/8/8 w - - 0 1",
+	},
+	{
+		id = "outside_passer",
+		title = "Outside Passed Pawn Decoy",
+		category = "Pawn Endgame",
+		goal = "Win as White",
+		fen = "8/6pp/4k3/8/P4P2/4K3/6PP/8 w - - 0 1",
+	},
+	{
+		id = "rook_behind_passer",
+		title = "Rook Behind the Passed Pawn",
+		category = "Rook Endgame",
+		goal = "Push & Win as White",
+		fen = "6k1/5p2/6p1/P7/6r1/8/5PPP/R5K1 w - - 0 1",
+	},
+	{
+		id = "queen_vs_7th",
+		title = "Queen vs Pawn on the 7th Rank",
+		category = "Queen Endgame",
+		goal = "Win Staircase as White",
+		fen = "8/8/8/8/2Q5/8/4pk2/K7 w - - 0 1",
+	},
+}
+
+function M.list()
+	return PUZZLES
+end
+
+function M.count()
+	return #PUZZLES
+end
+
+function M.get(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return PUZZLES[((idOrIdx - 1) % #PUZZLES) + 1]
+	end
+	for i = 1, #PUZZLES do
+		if PUZZLES[i].id == idOrIdx then
+			return PUZZLES[i]
+		end
+	end
+	return nil
+end
+
+function M.byRating(rating)
+	local target = rating or 1200
+	local best, bestDiff = PUZZLES[1], math.huge
+	for i = 1, #PUZZLES do
+		local d = math.abs(PUZZLES[i].rating - target)
+		if d < bestDiff then
+			best, bestDiff = PUZZLES[i], d
+		end
+	end
+	return best
+end
+
+function M.byTheme(theme)
+	local out = {}
+	local t = string.lower(tostring(theme or ""))
+	for i = 1, #PUZZLES do
+		if t == "" or string.lower(PUZZLES[i].theme):find(t, 1, true) then
+			out[#out + 1] = PUZZLES[i]
+		end
+	end
+	return out
+end
+
+function M.listEndgames()
+	return ENDGAMES
+end
+
+function M.getEndgame(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return ENDGAMES[((idOrIdx - 1) % #ENDGAMES) + 1]
+	end
+	for i = 1, #ENDGAMES do
+		if ENDGAMES[i].id == idOrIdx then
+			return ENDGAMES[i]
+		end
+	end
+	return nil
+end
+
+function M.validateAll()
+	local errs = {}
+	for i = 1, #PUZZLES do
+		local p = PUZZLES[i]
+		local pos, ferr = B.fromFEN(p.fen)
+		if not pos then
+			errs[#errs + 1] = p.id .. ": bad FEN (" .. tostring(ferr) .. ")"
+		else
+			for step, uci in ipairs(p.line) do
+				local legal = Mv.legal(pos)
+				local matched = nil
+				for j = 1, #legal do
+					if FEN.toUCI(legal[j]) == uci then
+						matched = legal[j]
+						break
+					end
+				end
+				if not matched then
+					errs[#errs + 1] = string.format("%s step %d: illegal %s", p.id, step, tostring(uci))
+					break
+				end
+				B.applyMove(pos, matched)
+			end
+		end
+	end
+	for i = 1, #ENDGAMES do
+		local eg = ENDGAMES[i]
+		local pos, ferr = B.fromFEN(eg.fen)
+		if not pos then
+			errs[#errs + 1] = "endgame " .. eg.id .. ": bad FEN (" .. tostring(ferr) .. ")"
+		end
+	end
+	return #errs == 0, errs
+end
+
+return M
