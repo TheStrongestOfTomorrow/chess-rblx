@@ -343,6 +343,36 @@ function M.mount(context)
 	moveText.Text = "(No moves yet)"
 	moveText.Parent = moveScroll
 
+	-- Post-game Review summary strip (shown after Analyze Game runs)
+	local reviewSummaryBox = Instance.new("Frame")
+	reviewSummaryBox.Name = "ReviewSummary"
+	reviewSummaryBox.Size = UDim2.new(1, 0, 0, 40)
+	reviewSummaryBox.Position = UDim2.new(0, 0, 1, -148)
+	reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+	reviewSummaryBox.BorderSizePixel = 0
+	reviewSummaryBox.Visible = false
+	reviewSummaryBox.Parent = rightPane
+	local rsc = Instance.new("UICorner")
+	rsc.CornerRadius = UDim.new(0, 6)
+	rsc.Parent = reviewSummaryBox
+	local rss = Instance.new("UIStroke")
+	rss.Color = Win.color3(currentTheme.border)
+	rss.Thickness = 1
+	rss.Parent = reviewSummaryBox
+
+	local reviewSummaryLabel = Instance.new("TextLabel")
+	reviewSummaryLabel.Size = UDim2.new(1, -10, 1, -4)
+	reviewSummaryLabel.Position = UDim2.fromOffset(5, 2)
+	reviewSummaryLabel.BackgroundTransparency = 1
+	reviewSummaryLabel.Font = Enum.Font.Code
+	reviewSummaryLabel.TextSize = 10
+	reviewSummaryLabel.TextWrapped = true
+	reviewSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
+	reviewSummaryLabel.TextYAlignment = Enum.TextYAlignment.Top
+	reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
+	reviewSummaryLabel.Text = ""
+	reviewSummaryLabel.Parent = reviewSummaryBox
+
 	-- Move review controls (|<  <  >  >|)
 	local reviewBar = Instance.new("Frame")
 	reviewBar.Name = "ReviewBar"
@@ -406,12 +436,15 @@ function M.mount(context)
 	local clockToken = 0
 	local botThinking = false
 	local reviewIdx = nil
+	local reviewData = nil
 	local clockExpiredResult = nil
+	local manualGameResult = nil
 	local tcObj = getTC(timeControlId)
 	local whiteClock = tcObj.base
 	local blackClock = tcObj.base
 	local boardView
 	local analyzeBtn
+	local hintBtn
 
 	local app = {
 		window = win,
@@ -424,6 +457,52 @@ function M.mount(context)
 		toastLabel.Text = msg
 	end
 
+	local function isGameEnded()
+		local status, ended = Engine.gameStatus(pos, repCounts)
+		local finalRes = ended or clockExpiredResult or manualGameResult
+		return (finalRes ~= nil), status, finalRes
+	end
+
+	local function isRelayFairPlayLocked()
+		if not twoPlayerMode or not relay.enabled then
+			return false
+		end
+		local over = isGameEnded()
+		return not over
+	end
+
+	app.isRelayLocked = isRelayFairPlayLocked
+
+	local function formatReviewSummaryText(data)
+		if not data then return "" end
+		local wc = data.white.counts
+		local bc = data.black.counts
+		local function sum(k) return (wc[k] or 0) + (bc[k] or 0) end
+		return string.format(
+			"Acc W %.1f%% | B %.1f%%\n!! %d  ! %d  * %d  ?! %d  ? %d  ?? %d",
+			data.white.accuracy or 100,
+			data.black.accuracy or 100,
+			sum("brilliant"),
+			sum("great"),
+			sum("best"),
+			sum("inaccuracy"),
+			sum("mistake"),
+			sum("blunder")
+		)
+	end
+
+	local function refreshReviewPanel()
+		if reviewData then
+			reviewSummaryBox.Visible = true
+			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
+			moveScroll.Size = UDim2.new(1, 0, 1, -278)
+		else
+			reviewSummaryBox.Visible = false
+			reviewSummaryLabel.Text = ""
+			moveScroll.Size = UDim2.new(1, 0, 1, -234)
+		end
+	end
+
 	local function buildPositionAt(plyIndex)
 		local p = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
 		local last = nil
@@ -434,7 +513,14 @@ function M.mount(context)
 		return p, last
 	end
 
-	local function updateEvalBar(whiteCp)
+	local function updateEvalBar(whiteCp, locked)
+		if locked then
+			evalWhiteFill.Size = UDim2.fromScale(1, 0.5)
+			evalWhiteFill.Position = UDim2.fromScale(0, 0.5)
+			evalWhiteFill.BackgroundColor3 = Color3.fromRGB(108, 114, 126)
+			return
+		end
+		evalWhiteFill.BackgroundColor3 = Color3.fromRGB(238, 242, 248)
 		local ratio
 		if math.abs(whiteCp) >= 900000 then
 			ratio = (whiteCp > 0) and 0.96 or 0.04
@@ -446,22 +532,61 @@ function M.mount(context)
 	end
 
 	local function refreshAnalyzeButtonStyle()
-		if not analyzeBtn then return end
-		if analysisMode then
-			analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
-			analyzeBtn.Text = "Analyze: ON"
-		else
-			analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-			analyzeBtn.Text = "Analyze"
+		local locked = isRelayFairPlayLocked()
+		local over = isGameEnded()
+		if analyzeBtn then
+			if locked then
+				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+				analyzeBtn.TextColor3 = Win.color3(currentTheme.mutedText)
+				analyzeBtn.Text = "Analyze [Lock]"
+			elseif analysisMode then
+				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
+				analyzeBtn.TextColor3 = Win.color3(currentTheme.text)
+				analyzeBtn.Text = "Analyze: ON"
+			else
+				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+				analyzeBtn.TextColor3 = Win.color3(currentTheme.text)
+				analyzeBtn.Text = "Analyze"
+			end
 		end
+		if hintBtn then
+			if locked then
+				hintBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+				hintBtn.TextColor3 = Win.color3(currentTheme.mutedText)
+				hintBtn.Text = "Hint [Lock]"
+			elseif over and #historyMoves > 0 then
+				hintBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
+				hintBtn.TextColor3 = Win.color3(currentTheme.text)
+				hintBtn.Text = "Analyze Game"
+			else
+				hintBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+				hintBtn.TextColor3 = Win.color3(currentTheme.text)
+				hintBtn.Text = "Hint"
+			end
+		end
+	end
+
+	local function enforceRelayFairPlay(quiet)
+		if isRelayFairPlayLocked() and analysisMode then
+			analysisMode = false
+			analysisToken = analysisToken + 1
+			analysisLineText = ""
+			lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+			if boardView then boardView.clearArrow() end
+			if not quiet then
+				notify("Fair Play: Live Analysis disabled during live 2P Relay")
+			end
+		end
+		refreshAnalyzeButtonStyle()
 	end
 
 	local function updateSidebar(displayPos)
 		local cur = displayPos or pos
+		local locked = isRelayFairPlayLocked()
 		local status, result = Engine.gameStatus(cur, (reviewIdx == nil) and repCounts or nil)
-		if reviewIdx == nil and clockExpiredResult then
-			status = "timeout"
-			result = clockExpiredResult
+		if reviewIdx == nil and (clockExpiredResult or manualGameResult) then
+			status = clockExpiredResult and "timeout" or "resign"
+			result = clockExpiredResult or manualGameResult
 		end
 
 		local sideName = (cur.side == Engine.WHITE) and "White" or "Black"
@@ -473,6 +598,8 @@ function M.mount(context)
 			statusTitle.Text = string.format("Review (%d / %d)", reviewIdx, #historyMoves)
 		elseif status == "timeout" then
 			statusTitle.Text = "Time out (" .. tostring(result) .. ")"
+		elseif status == "resign" then
+			statusTitle.Text = "Resigned (" .. tostring(result) .. ")"
 		elseif status == "checkmate" then
 			statusTitle.Text = "Checkmate (" .. tostring(result) .. ")"
 		elseif status == "stalemate" then
@@ -503,32 +630,43 @@ function M.mount(context)
 		end
 
 		local whiteEval = (cur.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
-		updateEvalBar(whiteEval)
-
-		local evalStr
-		if math.abs(whiteEval) >= 900000 then
-			local plies = math.max(1, 1000000 - math.abs(whiteEval))
-			evalStr = (whiteEval > 0 and "+M" or "-M") .. tostring(math.ceil(plies / 2))
-		else
-			evalStr = string.format("%+.2f", whiteEval / 100)
+		local activeReviewIdx = (reviewIdx ~= nil) and reviewIdx or #historyMoves
+		if not locked and reviewData and reviewData.moves[activeReviewIdx] and not analysisMode then
+			whiteEval = reviewData.moves[activeReviewIdx].afterWhiteCp or whiteEval
 		end
+		updateEvalBar(whiteEval, locked)
 
-		if analysisMode and analysisLineText ~= "" then
+		if locked then
 			metaLabel.Text = string.format(
-				"Eval %s (d%d) · %s",
-				evalStr,
-				lastTelemetry.depth or 0,
-				analysisLineText
+				"%s · Fair Play Lock\nEval & Hints unlock at Game Over",
+				modeLabel
 			)
 		else
-			metaLabel.Text = string.format(
-				"%s | %s\nEval %s | d%d (%d nodes)",
-				modeLabel,
-				currentWeights.name or currentWeights.id,
-				evalStr,
-				lastTelemetry.depth or 0,
-				lastTelemetry.nodes or 0
-			)
+			local evalStr
+			if math.abs(whiteEval) >= 900000 then
+				local plies = math.max(1, 1000000 - math.abs(whiteEval))
+				evalStr = (whiteEval > 0 and "+M" or "-M") .. tostring(math.ceil(plies / 2))
+			else
+				evalStr = string.format("%+.2f", whiteEval / 100)
+			end
+
+			if analysisMode and analysisLineText ~= "" then
+				metaLabel.Text = string.format(
+					"Eval %s (d%d) · %s",
+					evalStr,
+					lastTelemetry.depth or 0,
+					analysisLineText
+				)
+			else
+				metaLabel.Text = string.format(
+					"%s | %s\nEval %s | d%d (%d nodes)",
+					modeLabel,
+					currentWeights.name or currentWeights.id,
+					evalStr,
+					lastTelemetry.depth or 0,
+					lastTelemetry.nodes or 0
+				)
+			end
 		end
 
 		local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
@@ -562,8 +700,28 @@ function M.mount(context)
 		end
 	end
 
+	local function applyReviewBoardOverlay(idx)
+		if isRelayFairPlayLocked() or not reviewData or not idx or idx <= 0 or not reviewData.moves[idx] then
+			boardView.clearMoveBadge()
+			if not analysisMode then
+				boardView.clearArrow()
+			end
+			return
+		end
+		local info = reviewData.moves[idx]
+		local sym = (info.symbol ~= "" and info.symbol) or "+"
+		boardView.setMoveBadge(info.to, sym, info.color)
+		if not analysisMode then
+			if (info.classId == "inaccuracy" or info.classId == "mistake" or info.classId == "blunder") and info.bestMove then
+				boardView.setArrow(info.bestMove.from, info.bestMove.to, { 129, 182, 76 })
+			else
+				boardView.clearArrow()
+			end
+		end
+	end
+
 	local function runLiveAnalysis(targetPos)
-		if not analysisMode or not app.alive then return end
+		if not analysisMode or not app.alive or isRelayFairPlayLocked() then return end
 		analysisToken = analysisToken + 1
 		local myAna = analysisToken
 		local snap = Engine.clone(targetPos)
@@ -574,7 +732,7 @@ function M.mount(context)
 				weights = currentWeights,
 				repCounts = (reviewIdx == nil) and repCounts or nil,
 			})
-			if not app.alive or not analysisMode or myAna ~= analysisToken then return end
+			if not app.alive or not analysisMode or myAna ~= analysisToken or isRelayFairPlayLocked() then return end
 			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
 			if res.pvSAN and #res.pvSAN > 0 then
 				local pvList = {}
@@ -598,25 +756,28 @@ function M.mount(context)
 	end
 
 	local function syncBoard()
+		enforceRelayFairPlay(true)
+		refreshReviewPanel()
 		if reviewIdx ~= nil then
 			local rPos, rLast = buildPositionAt(reviewIdx)
 			boardView.setInteractive(false, 0)
 			boardView.setPosition(rPos, rLast, flipped)
+			applyReviewBoardOverlay(reviewIdx)
 			updateSidebar(rPos)
-			if analysisMode then
+			if analysisMode and not isRelayFairPlayLocked() then
 				runLiveAnalysis(rPos)
 			end
 			return
 		end
-		local _, ended = Engine.gameStatus(pos, repCounts)
-		local isOver = (ended ~= nil) or (clockExpiredResult ~= nil)
+		local isOver = isGameEnded()
 		local last = historyMoves[#historyMoves]
 		local allowInput = (not isOver) and (not botThinking) and (analysisMode or twoPlayerMode or pos.side == humanSide)
 		local activeSide = (analysisMode or twoPlayerMode) and 0 or humanSide
 		boardView.setInteractive(allowInput, activeSide)
 		boardView.setPosition(pos, last, flipped)
+		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
-		if analysisMode then
+		if analysisMode and not isRelayFairPlayLocked() then
 			runLiveAnalysis(pos)
 		end
 	end
@@ -636,15 +797,15 @@ function M.mount(context)
 				local now = os.clock()
 				local dt = now - lastT
 				lastT = now
-				local _, ended = Engine.gameStatus(pos, repCounts)
-				if not analysisMode and not ended and not clockExpiredResult and #historyMoves > 0 then
+				local isOver = isGameEnded()
+				if not analysisMode and not isOver and #historyMoves > 0 then
 					if pos.side == Engine.WHITE then
 						whiteClock = math.max(0, whiteClock - dt)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
 							syncBoard()
-							notify("White flagged — 0-1")
+							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Click Analyze Game" or "White flagged — 0-1")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "0-1")
 							end
@@ -656,7 +817,7 @@ function M.mount(context)
 							clockExpiredResult = "1-0"
 							playSound("gameover")
 							syncBoard()
-							notify("Black flagged — 1-0")
+							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Click Analyze Game" or "Black flagged — 1-0")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "1-0")
 							end
@@ -670,8 +831,11 @@ function M.mount(context)
 	end
 
 	local function commitMove(move)
+		local wasLocked = isRelayFairPlayLocked()
 		reviewIdx = nil
+		reviewData = nil
 		boardView.clearArrow()
+		boardView.clearMoveBadge()
 		local mover = pos.side
 		local san = Engine.toSAN(pos, move)
 		sanLog[#sanLog + 1] = san
@@ -714,6 +878,11 @@ function M.mount(context)
 			local fen = Engine.toFEN(pos)
 			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
 			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
+			if wasLocked then
+				notify(string.format("Game Over (%s) — Fair Play unlocked! Click Analyze Game", tostring(result)))
+			else
+				notify(string.format("Game Over (%s) — Click Analyze Game to review", tostring(result)))
+			end
 			if context.hooks and type(context.hooks.onGameOver) == "function" then
 				pcall(context.hooks.onGameOver, result)
 			end
@@ -723,11 +892,13 @@ function M.mount(context)
 
 	local startRelayPoller
 	local function triggerBotMove(forcePlay)
-		if not app.alive or botThinking or clockExpiredResult then return end
-		if analysisMode and not forcePlay then return end
-		if not forcePlay and (twoPlayerMode or pos.side == humanSide) then return end
-		local _, ended = Engine.gameStatus(pos, repCounts)
-		if ended then return end
+		if not app.alive or botThinking or isGameEnded() then return false end
+		if isRelayFairPlayLocked() then
+			if forcePlay then notify("Fair Play: Bot play disabled during live 2P Relay") end
+			return false
+		end
+		if analysisMode and not forcePlay then return false end
+		if not forcePlay and (twoPlayerMode or pos.side == humanSide) then return false end
 
 		searchToken = searchToken + 1
 		local myToken = searchToken
@@ -752,13 +923,21 @@ function M.mount(context)
 				syncBoard()
 			end
 		end)
+		return true
 	end
 
 	local function showHintArrow()
-		if botThinking or clockExpiredResult then return end
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Hints are locked during an active 2P Relay game")
+			return false
+		end
+		if isGameEnded() and #historyMoves > 0 then
+			return app.reviewGame()
+		end
+		if botThinking then return false end
 		local targetPos = (reviewIdx ~= nil) and select(1, buildPositionAt(reviewIdx)) or pos
 		local _, ended = Engine.gameStatus(targetPos, (reviewIdx == nil) and repCounts or nil)
-		if ended then return end
+		if ended then return false end
 		searchToken = searchToken + 1
 		local myToken = searchToken
 		botThinking = true
@@ -772,6 +951,10 @@ function M.mount(context)
 			})
 			if not app.alive or myToken ~= searchToken then return end
 			botThinking = false
+			if isRelayFairPlayLocked() then
+				syncBoard()
+				return
+			end
 			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
 			updateSidebar(targetPos)
 			if res.bestMove then
@@ -780,6 +963,7 @@ function M.mount(context)
 				notify(string.format("Hint: %s (%+d cp, d%d)", pvText, res.score or 0, res.depth or 0))
 			end
 		end)
+		return true
 	end
 
 	startRelayPoller = function()
@@ -846,7 +1030,9 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		reviewIdx = nil
+		reviewData = nil
 		clockExpiredResult = nil
+		manualGameResult = nil
 		pos = Engine.initialPosition()
 		startFEN = nil
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -855,6 +1041,7 @@ function M.mount(context)
 		analysisLineText = ""
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
+		boardView.clearMoveBadge()
 		if twoPlayerMode and relay.enabled and relay.mode == "file" then
 			relay.reset()
 		else
@@ -876,8 +1063,11 @@ function M.mount(context)
 			botThinking = false
 		end
 		reviewIdx = nil
+		reviewData = nil
 		clockExpiredResult = nil
+		manualGameResult = nil
 		boardView.clearArrow()
+		boardView.clearMoveBadge()
 		local steps = (not analysisMode and not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
@@ -896,6 +1086,44 @@ function M.mount(context)
 		end
 		syncBoard()
 		notify("Undid move")
+	end
+
+	function app.resign()
+		local over = isGameEnded()
+		if over then
+			notify("Game is already finished")
+			return false
+		end
+		local losingSide = twoPlayerMode and pos.side or humanSide
+		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
+		playSound("gameover")
+		syncBoard()
+		local msg = (twoPlayerMode and relay.enabled)
+			and string.format("Resigned (%s) — Fair Play unlocked! Click Analyze Game", manualGameResult)
+			or string.format("Game Over (%s) — Click Analyze Game to review", manualGameResult)
+		notify(msg)
+		if context.hooks and type(context.hooks.onGameOver) == "function" then
+			pcall(context.hooks.onGameOver, manualGameResult)
+		end
+		return true
+	end
+
+	function app.setTwoPlayerMode(enabled, cfg)
+		twoPlayerMode = (enabled == true)
+		if cfg then
+			relay.configure(cfg)
+		end
+		if twoPlayerMode then
+			enforceRelayFairPlay(false)
+			startRelayPoller()
+			notify(isRelayFairPlayLocked()
+				and ("2P Relay Active (" .. relay.roomId .. ") — Fair Play Lock ON")
+				or ("Mode: 2-Player (" .. relay.roomId .. ")"))
+		else
+			relayToken = relayToken + 1
+			notify("Mode: Player vs Bot")
+		end
+		syncBoard()
 	end
 
 	function app.swapSide()
@@ -933,6 +1161,10 @@ function M.mount(context)
 	end
 
 	function app.toggleAnalysis()
+		if not analysisMode and isRelayFairPlayLocked() then
+			notify("Fair Play: Live Analysis disabled during live 2P Relay (unlocks at Game Over)")
+			return false
+		end
 		analysisMode = not analysisMode
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
@@ -947,77 +1179,93 @@ function M.mount(context)
 		if not analysisMode and not twoPlayerMode and reviewIdx == nil and pos.side ~= humanSide then
 			triggerBotMove()
 		end
+		return true
 	end
 
-	function app.reviewGame()
+	function app.reviewGame(opts)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Analyze Game unlocks automatically once the Relay game ends")
+			return false
+		end
 		if #historyMoves == 0 then
 			notify("Play or import a game first to review")
-			return
+			return false
 		end
 		if botThinking then
 			searchToken = searchToken + 1
 			botThinking = false
 		end
+		opts = opts or {}
 		analysisToken = analysisToken + 1
 		local myAna = analysisToken
 		notify("Analyzing game (" .. tostring(#historyMoves) .. " plies)...")
 
+		local syncResult = nil
 		spawnTask(function()
-			local p = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
-			local wLoss, wCnt, bLoss, bCnt = 0, 0, 0, 0
-			local blunders, mistakes = 0, 0
-
-			for i = 1, #historyMoves do
-				if not app.alive or myAna ~= analysisToken then return end
-				local m = historyMoves[i]
-				local mover = p.side
-				local beforeBest, beforeScore = Engine.search(p, {
-					maxDepth = 4,
-					timeLimit = 0.25,
-					weights = currentWeights,
-					useBook = false,
-				})
-				Engine.applyMove(p, m)
-				local _, afterOppScore = Engine.search(p, {
-					maxDepth = 3,
-					timeLimit = 0.20,
-					weights = currentWeights,
-					useBook = false,
-				})
-				local playedScore = -(afterOppScore or 0)
-				local isBestMove = beforeBest and (beforeBest.from == m.from and beforeBest.to == m.to and beforeBest.promo == m.promo)
-				local loss = isBestMove and 0 or math.max(0, (beforeScore or 0) - playedScore)
-				if loss > 1000 then loss = 600 end
-
-				local tag = ""
-				if loss >= 250 then
-					tag = "??"
-					blunders = blunders + 1
-				elseif loss >= 100 then
-					tag = "?"
-					mistakes = mistakes + 1
-				elseif loss >= 45 then
-					tag = "?!"
-				end
-				sanAnnotations[i] = tag
-
-				if mover == Engine.WHITE then
-					wLoss = wLoss + loss
-					wCnt = wCnt + 1
+			local yieldFn = nil
+			if type(task) == "table" and type(task.wait) == "function" then
+				yieldFn = function() waitFrame(0) end
+			end
+			local rev = Engine.reviewGame(historyMoves, {
+				startFEN = startFEN,
+				maxDepth = opts.maxDepth or 4,
+				timeLimit = opts.timeLimit or 0.18,
+				weights = currentWeights,
+				yield = yieldFn,
+				isCancelled = function()
+					return (not app.alive) or (myAna ~= analysisToken) or isRelayFairPlayLocked()
+				end,
+				onProgress = function(i, total)
+					if app.alive and myAna == analysisToken then
+						notify(string.format("Analyzing game... %d / %d", i, total))
+					end
+				end,
+			})
+			if not rev or not app.alive or myAna ~= analysisToken or isRelayFairPlayLocked() then
+				return
+			end
+			reviewData = rev
+			syncResult = rev
+			for i = 1, #rev.moves do
+				local rm = rev.moves[i]
+				if rm.classId == "good" or rm.classId == "excellent" then
+					sanAnnotations[i] = ""
 				else
-					bLoss = bLoss + loss
-					bCnt = bCnt + 1
+					sanAnnotations[i] = rm.symbol or ""
 				end
 			end
-
-			if not app.alive or myAna ~= analysisToken then return end
-			local wAvg = (wCnt > 0) and (wLoss / wCnt) or 0
-			local bAvg = (bCnt > 0) and (bLoss / bCnt) or 0
-			local wAcc = math.max(0, math.min(100, math.floor(103 * math.exp(-0.004 * wAvg) + 0.5)))
-			local bAcc = math.max(0, math.min(100, math.floor(103 * math.exp(-0.004 * bAvg) + 0.5)))
-			updateSidebar()
-			notify(string.format("Review: W %d%% | B %d%% (%d??, %d?)", wAcc, bAcc, blunders, mistakes))
+			syncBoard()
+			local wc, bc = rev.white.counts, rev.black.counts
+			local function tot(k) return (wc[k] or 0) + (bc[k] or 0) end
+			notify(string.format(
+				"Analyze Game: W %.1f%% | B %.1f%% (!!:%d !:%d ?:%d ??:%d)",
+				rev.white.accuracy, rev.black.accuracy,
+				tot("brilliant"), tot("great"), tot("mistake"), tot("blunder")
+			))
 		end)
+		return true, syncResult
+	end
+
+	function app.stepError(dir)
+		if not reviewData or #historyMoves == 0 then
+			notify("Run 'Analyze Game' first")
+			return
+		end
+		local stepDir = (dir and dir < 0) and -1 or 1
+		local cur = (reviewIdx ~= nil) and reviewIdx or (stepDir < 0 and (#historyMoves + 1) or 0)
+		local i = cur + stepDir
+		while i >= 1 and i <= #historyMoves do
+			local info = reviewData.moves[i]
+			if info and (info.classId == "brilliant" or info.classId == "great"
+				or info.classId == "inaccuracy" or info.classId == "mistake" or info.classId == "blunder") then
+				reviewIdx = (i >= #historyMoves) and nil or i
+				syncBoard()
+				notify(string.format("#%d %s (%s %s)", i, info.san, info.label, info.symbol))
+				return
+			end
+			i = i + stepDir
+		end
+		notify("No more notable moves in that direction")
 	end
 
 	function app.setPreset(presetId)
@@ -1055,6 +1303,9 @@ function M.mount(context)
 		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
 		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		moveText.TextColor3 = Win.color3(currentTheme.text)
+		reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		rss.Color = Win.color3(currentTheme.border)
+		reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
 		for _, item in ipairs(actionButtons) do
 			item.btn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 			item.btn.TextColor3 = Win.color3(currentTheme.text)
@@ -1082,12 +1333,15 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		reviewIdx = nil
+		reviewData = nil
 		clockExpiredResult = nil
+		manualGameResult = nil
 		pos = parsed
 		startFEN = fen
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		boardView.clearArrow()
+		boardView.clearMoveBadge()
 		syncBoard()
 		notify("Imported FEN position")
 		return true
@@ -1103,12 +1357,15 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		reviewIdx = nil
+		reviewData = nil
 		clockExpiredResult = nil
+		manualGameResult = nil
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		boardView.clearArrow()
+		boardView.clearMoveBadge()
 		for i = 1, #parsed.moves do
 			local m = parsed.moves[i]
 			sanLog[#sanLog + 1] = Engine.toSAN(pos, m)
@@ -1129,6 +1386,9 @@ function M.mount(context)
 			preset = currentPreset,
 			analysisMode = analysisMode,
 			twoPlayerMode = twoPlayerMode,
+			relayLocked = isRelayFairPlayLocked(),
+			gameOver = isGameEnded(),
+			reviewSummary = reviewData,
 			opening = Engine.detectOpening(historyMoves, startFEN, reviewIdx),
 		}
 	end
@@ -1145,8 +1405,16 @@ function M.mount(context)
 			reviewIdx = (nextIdx >= #historyMoves) and nil or nextIdx
 		end
 		syncBoard()
+		local activeIdx = (reviewIdx ~= nil) and reviewIdx or #historyMoves
 		if reviewIdx ~= nil then
-			notify(string.format("Review: ply %d / %d", reviewIdx, #historyMoves))
+			local info = reviewData and reviewData.moves[activeIdx]
+			if info then
+				local bestExtra = (info.bestSAN and info.bestSAN ~= info.san and (info.classId == "inaccuracy" or info.classId == "mistake" or info.classId == "blunder"))
+					and (" · Best: " .. info.bestSAN) or ""
+				notify(string.format("#%d %s (%s%s)%s", activeIdx, info.san, info.label, info.symbol ~= "" and (" " .. info.symbol) or "", bestExtra))
+			else
+				notify(string.format("Review: ply %d / %d", reviewIdx, #historyMoves))
+			end
 		else
 			notify("Returned to live position")
 		end
@@ -1191,13 +1459,15 @@ function M.mount(context)
 	makeStyledButton(btnGrid, "Undo", app.undo)
 	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
 	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
-	makeStyledButton(btnGrid, "Hint", showHintArrow)
+	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
 	makeStyledButton(btnGrid, "Level", function()
 		app.palette.openSubmenu("Change Bot AI Difficulty", buildLevelSubmenu, "Filter bot level...")
 	end)
 	refreshAnalyzeButtonStyle()
 
 	local function buildCommands()
+		local locked = isRelayFairPlayLocked()
+		local lockTag = locked and " [LOCKED in Live Relay]" or ""
 		local cmds = {
 			{
 				category = "AI ELO",
@@ -1208,21 +1478,34 @@ function M.mount(context)
 			},
 			{
 				category = "Analysis",
-				label = analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode",
-				keywords = "analyze engine eval pv arrow stockfish",
+				label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag,
+				keywords = "analyze engine eval pv arrow stockfish fairplay",
 				run = app.toggleAnalysis,
 			},
 			{
 				category = "Analysis",
-				label = "Review Full Game (Accuracy & Blunders)",
-				keywords = "analyze game review accuracy blunder mistake",
+				label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag,
+				keywords = "analyze game review accuracy brilliant great blunder mistake book",
 				run = app.reviewGame,
+			},
+			{
+				category = "Analysis",
+				label = "Review: Jump to Next Key Move (!! / ! / ? / ??)",
+				keywords = "next blunder mistake brilliant great jump review",
+				run = function() app.stepError(1) end,
+			},
+			{
+				category = "Analysis",
+				label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)",
+				keywords = "prev previous blunder mistake brilliant great jump review",
+				run = function() app.stepError(-1) end,
 			},
 			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
 			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
-			{ category = "Game", label = "Show Hint Arrow (Best Move)", keywords = "hint best move arrow", run = showHintArrow },
+			{ category = "Game", label = "Resign Game (Unlock Post-Game Review)", keywords = "resign forfeit quit end", run = app.resign },
+			{ category = "Game", label = "Show Hint Arrow (Best Move)" .. lockTag, keywords = "hint best move arrow", run = showHintArrow },
 			{
 				category = "Game",
 				label = "Force Bot Move Now",
@@ -1427,17 +1710,9 @@ function M.mount(context)
 			{
 				category = "Relay",
 				label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode",
-				keywords = "multiplayer http network 2p",
+				keywords = "multiplayer http network 2p fairplay",
 				run = function()
-					twoPlayerMode = not twoPlayerMode
-					syncBoard()
-					if twoPlayerMode then
-						startRelayPoller()
-						notify("Mode: 2-Player Relay (" .. relay.roomId .. ")")
-					else
-						relayToken = relayToken + 1
-						notify("Mode: Player vs Bot")
-					end
+					app.setTwoPlayerMode(not twoPlayerMode)
 				end,
 			},
 			{
@@ -1451,6 +1726,8 @@ function M.mount(context)
 					submit = function(url)
 						vault.setSetting("relayUrl", url)
 						relay.configure({ baseUrl = url })
+						enforceRelayFairPlay(false)
+						syncBoard()
 						if relay.enabled and twoPlayerMode then startRelayPoller() end
 						notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)")
 					end,
@@ -1494,11 +1771,8 @@ function M.mount(context)
 				run = function()
 					local url = "file://" .. (relay.roomId or "default")
 					vault.setSetting("relayUrl", url)
-					relay.configure({ baseUrl = url })
-					twoPlayerMode = true
-					syncBoard()
-					startRelayPoller()
-					notify("Local File Relay active: " .. url)
+					app.setTwoPlayerMode(true, { baseUrl = url })
+					notify("Local File Relay active (Fair Play Lock ON): " .. url)
 				end,
 			},
 			{

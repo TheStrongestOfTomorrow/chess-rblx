@@ -290,6 +290,7 @@ local function search(pos, opts)
 	local timeLimit = opts.timeLimit or 1.0
 	local maxDepth = opts.maxDepth or 6
 	local maxNodes = opts.maxNodes
+	local excludeKey = opts.excludeMoveKey
 	local yieldFn = opts.yield or defaultYield
 	local getTime = opts.clock or os.clock
 	local weights = opts.weights
@@ -598,11 +599,20 @@ local function search(pos, opts)
 	end
 
 	local first = Mv.legal(pos)
+	if excludeKey then
+		local filtered = {}
+		for i = 1, #first do
+			if moveKey(first[i]) ~= excludeKey then
+				filtered[#filtered + 1] = first[i]
+			end
+		end
+		first = filtered
+	end
 	if #first == 0 then
 		local inCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
 		return nil, inCheck and -MATE or 0, 0, 0, {}
 	end
-	if #first == 1 then
+	if #first == 1 and not excludeKey and not opts.exact then
 		return first[1], (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights), 1, 1, { first[1] }
 	end
 
@@ -617,6 +627,15 @@ local function search(pos, opts)
 		end
 
 		local moves = Mv.legal(pos)
+		if excludeKey then
+			local filtered = {}
+			for i = 1, #moves do
+				if moveKey(moves[i]) ~= excludeKey then
+					filtered[#filtered + 1] = moves[i]
+				end
+			end
+			moves = filtered
+		end
 		if #moves == 0 then break end
 		scoreMoves(moves, bestMove and moveKey(bestMove) or -1, 0, ctx.killers, ctx.history, -1, pos.board, VALUES, false)
 		local nRoot = #moves

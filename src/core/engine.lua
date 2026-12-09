@@ -60,6 +60,19 @@ M.lookupOpening = Openings.lookupPosition
 M.validateOpenings = Openings.validateAll
 M.openingCount = Openings.count
 M.see = SR.seeCapture
+M.moveKey = SR.moveKey
+
+M.CLASSIFICATIONS = {
+	brilliant  = { id = "brilliant",  label = "Brilliant",  symbol = "!!", color = { 27, 172, 166 },  order = 1 },
+	great      = { id = "great",      label = "Great",      symbol = "!",  color = { 92, 139, 176 },  order = 2 },
+	best       = { id = "best",       label = "Best",       symbol = "★",  color = { 129, 182, 76 },  order = 3 },
+	excellent  = { id = "excellent",  label = "Excellent",  symbol = "✓",  color = { 150, 188, 75 },  order = 4 },
+	good       = { id = "good",       label = "Good",       symbol = "",   color = { 127, 166, 80 },  order = 5 },
+	book       = { id = "book",       label = "Book",       symbol = "BK", color = { 168, 136, 101 }, order = 6 },
+	inaccuracy = { id = "inaccuracy", label = "Inaccuracy", symbol = "?!", color = { 247, 192, 69 },  order = 7 },
+	mistake    = { id = "mistake",    label = "Mistake",    symbol = "?",  color = { 229, 143, 42 },  order = 8 },
+	blunder    = { id = "blunder",    label = "Blunder",    symbol = "??", color = { 202, 52, 49 },   order = 9 },
+}
 
 M.PRESETS = {
 	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 125, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
@@ -159,6 +172,7 @@ function M.search(pos, opts)
 		timeLimit = opts.timeLimit or p.time,
 		maxDepth = opts.maxDepth or p.depth,
 		maxNodes = opts.maxNodes,
+		excludeMoveKey = opts.excludeMoveKey,
 		yield = opts.yield,
 		clock = opts.clock,
 		weights = opts.weights,
@@ -185,6 +199,8 @@ function M.analyze(pos, opts)
 	local best, score, nodes, depth, pv = M.search(pos, {
 		timeLimit = opts.timeLimit or 1.2,
 		maxDepth = opts.maxDepth or 6,
+		maxNodes = opts.maxNodes,
+		excludeMoveKey = opts.excludeMoveKey,
 		weights = opts.weights,
 		repCounts = opts.repCounts,
 		yield = opts.yield,
@@ -246,6 +262,279 @@ function M.divide(pos, depth)
 	end
 	table.sort(lines)
 	return total, lines
+end
+
+local PIECE_MAT = {
+	[B.P_PAWN] = 100,
+	[B.P_KNIGHT] = 320,
+	[B.P_BISHOP] = 330,
+	[B.P_ROOK] = 500,
+	[B.P_QUEEN] = 900,
+	[B.P_KING] = 0,
+}
+
+local function staticMaterialBalance(pos, side)
+	local diff = 0
+	for s = 0, 63 do
+		local p = pos.board[s]
+		if p ~= 0 then
+			local v = PIECE_MAT[B.typeOf(p)] or 0
+			if B.colorOf(p) == side then
+				diff = diff + v
+			else
+				diff = diff - v
+			end
+		end
+	end
+	return diff
+end
+
+local function normalizeScoreForWin(cp)
+	if not cp then return 0 end
+	if cp >= 900000 then return 2000 end
+	if cp <= -900000 then return -2000 end
+	if cp > 2000 then return 2000 end
+	if cp < -2000 then return -2000 end
+	return cp
+end
+
+function M.winProbability(cp)
+	local norm = normalizeScoreForWin(cp)
+	return 100.0 / (1.0 + math.exp(-0.00368208 * norm))
+end
+
+local function moveAccuracyPct(winLoss)
+	local acc = 103.1668 * math.exp(-0.04354 * math.max(0, winLoss)) - 3.1669
+	return math.max(0, math.min(100, acc))
+end
+
+local function maxOppSeeOnMoveDest(posBefore, posAfter, move, values)
+	local matVals = values or PIECE_MAT
+	local oppMoves = Mv.legal(posAfter)
+	local bestDestSee = 0
+	local bestOtherSee = 0
+	for i = 1, #oppMoves do
+		local om = oppMoves[i]
+		if om.cap ~= 0 or om.flag == "e" then
+			local sc = SR.seeCapture(posAfter.board, om, matVals)
+			if om.to == move.to and sc > bestDestSee then
+				bestDestSee = sc
+			elseif om.to ~= move.to and sc >= 250 and not B.isSquareAttacked(posBefore.board, om.to, -posBefore.side) and sc > bestOtherSee then
+				bestOtherSee = sc
+			end
+		end
+	end
+	return math.max(bestDestSee, bestOtherSee), bestDestSee
+end
+
+local function emptyClassCounts()
+	local counts = {}
+	for k in pairs(M.CLASSIFICATIONS) do
+		counts[k] = 0
+	end
+	return counts
+end
+
+function M.reviewGame(moves, opts)
+	opts = opts or {}
+	local n = moves and #moves or 0
+	local depth = opts.maxDepth or 4
+	local timePerPos = opts.timeLimit or 0.22
+	local weights = opts.weights
+	local yieldFn = opts.yield
+	local isCancelled = opts.isCancelled
+	local onProgress = opts.onProgress
+
+	local startPos = opts.startFEN and assert(B.fromFEN(opts.startFEN)) or B.initialPosition()
+	local positions = { [0] = startPos }
+	local evalsWhite = {}
+	local bestMoves = {}
+	local bestSANs = {}
+	local moveSANs = {}
+
+	for i = 1, n do
+		local p = B.clone(positions[i - 1])
+		moveSANs[i] = FEN.toSAN(p, moves[i])
+		B.applyMove(p, moves[i])
+		positions[i] = p
+	end
+
+	-- Single pass N + 1 analyses: each state i provides both "after move i" and "before move i+1".
+	local runRep = { [Zob.id(startPos.key)] = 1 }
+	for i = 0, n do
+		if isCancelled and isCancelled() then return nil, "cancelled" end
+		local cur = positions[i]
+		if i > 0 then
+			local k = Zob.id(cur.key)
+			runRep[k] = (runRep[k] or 0) + 1
+		end
+		local st, resStr = M.gameStatus(cur, runRep)
+		if resStr then
+			if st == "checkmate" then
+				evalsWhite[i] = (cur.side == B.WHITE) and -SR.MATE or SR.MATE
+			else
+				evalsWhite[i] = 0
+			end
+		else
+			local ana = M.analyze(cur, {
+				maxDepth = depth,
+				timeLimit = timePerPos,
+				weights = weights,
+				repCounts = runRep,
+				yield = yieldFn,
+			})
+			evalsWhite[i] = ana.whiteScore or 0
+			bestMoves[i] = ana.bestMove
+			bestSANs[i] = ana.bestSAN
+		end
+		if onProgress then
+			pcall(onProgress, i, n)
+		end
+		if yieldFn then yieldFn() end
+	end
+
+	local reviewed = {}
+	local whiteAccSum, whiteAccCnt, whiteCpSum = 0, 0, 0
+	local blackAccSum, blackAccCnt, blackCpSum = 0, 0, 0
+	local whiteCounts = emptyClassCounts()
+	local blackCounts = emptyClassCounts()
+
+	for i = 1, n do
+		if isCancelled and isCancelled() then return nil, "cancelled" end
+		local posBefore = positions[i - 1]
+		local posAfter = positions[i]
+		local m = moves[i]
+		local mover = posBefore.side
+		local bestM = bestMoves[i - 1]
+
+		local beforeMover = (mover == B.WHITE) and evalsWhite[i - 1] or -evalsWhite[i - 1]
+		local afterMover = (mover == B.WHITE) and evalsWhite[i] or -evalsWhite[i]
+		local isBestMove = bestM and (bestM.from == m.from and bestM.to == m.to and bestM.promo == m.promo)
+
+		local winBefore = M.winProbability(beforeMover)
+		local winAfter = M.winProbability(afterMover)
+		local rawCpLoss = isBestMove and 0 or math.max(0, beforeMover - afterMover)
+		local winLoss = isBestMove and 0 or math.max(0, winBefore - winAfter)
+		local cpLoss = math.min(1200, rawCpLoss)
+
+		local legalBefore = Mv.legal(posBefore)
+		local onlyOneLegal = (#legalBefore == 1)
+
+		-- Check opening book membership up to move 10 (20 plies)
+		local inBook = (not onlyOneLegal) and (i <= 20) and (Openings.lookupPosition(posAfter) ~= nil) and (winLoss <= 2.2)
+
+		-- Check sound sacrifice ("Brilliant !!")
+		local matVals = (weights and weights.values) or (M.DEFAULT_WEIGHTS and M.DEFAULT_WEIGHTS.values) or PIECE_MAT
+		local matBefore = staticMaterialBalance(posBefore, mover)
+		local oppSeeGain, oppDestSee = maxOppSeeOnMoveDest(posBefore, posAfter, m, matVals)
+		local isSoundOutcome = ((afterMover >= -80) and (winLoss <= 2.2)) or ((afterMover >= 150) and (winLoss <= 4.5))
+		local isNormalSac = (matBefore <= 550) and (oppSeeGain >= 150) and isSoundOutcome and (beforeMover < 850)
+		local isMateSac = (afterMover >= 900000) and (oppDestSee >= 250) and isSoundOutcome
+		local isBrilliant = (not onlyOneLegal) and (not inBook) and (isNormalSac or isMateSac)
+
+		-- Check single saving / winning only-move ("Great !")
+		local isGreat = false
+		if (not onlyOneLegal) and (not inBook) and (not isBrilliant) and isBestMove then
+			if #legalBefore > 1 and bestM then
+				local _, secScore = M.search(posBefore, {
+					maxDepth = math.max(2, depth - 1),
+					timeLimit = math.min(0.14, timePerPos * 0.7),
+					weights = weights,
+					exact = true,
+					useBook = false,
+					excludeMoveKey = SR.moveKey(bestM),
+					yield = yieldFn,
+				})
+				if secScore ~= nil then
+					local cmpScore = math.min(afterMover, beforeMover)
+					local cmpWin = M.winProbability(cmpScore)
+					local secWin = M.winProbability(secScore)
+					local winGap = cmpWin - secWin
+					local cpGap = normalizeScoreForWin(cmpScore) - normalizeScoreForWin(secScore)
+					if (winGap >= 9.0 or cpGap >= 120) and afterMover >= -120 and beforeMover < 850 then
+						isGreat = true
+					end
+				end
+			end
+		end
+
+		-- Classify outcome
+		local classId
+		if isBrilliant then
+			classId = "brilliant"
+		elseif onlyOneLegal then
+			classId = "best"
+		elseif inBook then
+			classId = "book"
+		elseif isGreat then
+			classId = "great"
+		elseif beforeMover > -900000 and afterMover <= -900000 then
+			classId = "blunder"
+		elseif beforeMover >= 900000 and afterMover < 250 then
+			classId = "blunder"
+		elseif isBestMove or winLoss <= 0.8 then
+			classId = "best"
+		elseif winLoss <= 2.5 then
+			classId = "excellent"
+		elseif winLoss <= 5.5 then
+			classId = "good"
+		elseif winLoss <= 11.0 then
+			classId = "inaccuracy"
+		elseif winLoss <= 22.0 then
+			classId = "mistake"
+		else
+			classId = "blunder"
+		end
+
+		local cls = M.CLASSIFICATIONS[classId]
+		local acc = (classId == "book") and 100 or moveAccuracyPct(winLoss)
+		reviewed[i] = {
+			ply = i,
+			side = mover,
+			san = moveSANs[i],
+			uci = FEN.toUCI(m),
+			from = m.from,
+			to = m.to,
+			bestMove = bestM,
+			bestUCI = bestM and FEN.toUCI(bestM) or nil,
+			bestSAN = bestSANs[i - 1],
+			beforeWhiteCp = evalsWhite[i - 1],
+			afterWhiteCp = evalsWhite[i],
+			cpLoss = cpLoss,
+			winLoss = winLoss,
+			accuracy = acc,
+			classId = classId,
+			label = cls.label,
+			symbol = cls.symbol,
+			color = cls.color,
+		}
+
+		if mover == B.WHITE then
+			whiteCounts[classId] = whiteCounts[classId] + 1
+			whiteAccSum = whiteAccSum + acc
+			whiteAccCnt = whiteAccCnt + 1
+			whiteCpSum = whiteCpSum + cpLoss
+		else
+			blackCounts[classId] = blackCounts[classId] + 1
+			blackAccSum = blackAccSum + acc
+			blackAccCnt = blackAccCnt + 1
+			blackCpSum = blackCpSum + cpLoss
+		end
+	end
+
+	return {
+		moves = reviewed,
+		white = {
+			accuracy = (whiteAccCnt > 0) and (math.floor((whiteAccSum / whiteAccCnt) * 10 + 0.5) / 10) or 100,
+			avgCpLoss = (whiteAccCnt > 0) and math.floor(whiteCpSum / whiteAccCnt + 0.5) or 0,
+			counts = whiteCounts,
+		},
+		black = {
+			accuracy = (blackAccCnt > 0) and (math.floor((blackAccSum / blackAccCnt) * 10 + 0.5) / 10) or 100,
+			avgCpLoss = (blackAccCnt > 0) and math.floor(blackCpSum / blackAccCnt + 0.5) or 0,
+			counts = blackCounts,
+		},
+	}
 end
 
 return M

@@ -238,12 +238,39 @@ function M.create(parent, opts)
 	end
 	local dragWidget = createPieceWidget(dragOverlay, 25)
 
+	-- Move classification badge overlay (top-right corner of destination square in review mode)
+	local moveBadgeFrame = Instance.new("Frame")
+	moveBadgeFrame.Name = "MoveBadge"
+	moveBadgeFrame.Size = UDim2.fromScale(0.052, 0.052)
+	moveBadgeFrame.BackgroundColor3 = Color3.fromRGB(27, 172, 166)
+	moveBadgeFrame.BorderSizePixel = 0
+	moveBadgeFrame.Visible = false
+	moveBadgeFrame.ZIndex = 24
+	moveBadgeFrame.Parent = gridFrame
+	local badgeCorner = Instance.new("UICorner")
+	badgeCorner.CornerRadius = UDim.new(1, 0)
+	badgeCorner.Parent = moveBadgeFrame
+	local badgeStroke = Instance.new("UIStroke")
+	badgeStroke.Color = Color3.fromRGB(22, 24, 28)
+	badgeStroke.Thickness = 1.5
+	badgeStroke.Parent = moveBadgeFrame
+	local badgeLabel = Instance.new("TextLabel")
+	badgeLabel.Size = UDim2.fromScale(1, 1)
+	badgeLabel.BackgroundTransparency = 1
+	badgeLabel.Text = ""
+	badgeLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	badgeLabel.TextScaled = true
+	badgeLabel.Font = Enum.Font.GothamBold
+	badgeLabel.ZIndex = 24
+	badgeLabel.Parent = moveBadgeFrame
+
 	local squares = {}
 	local selectedSq = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
 	local activeArrow = nil
+	local activeBadge = nil
 	local flipped = opts.flipped == true
 	local interactive = true
 	local humanSide = opts.humanSide or Engine.WHITE
@@ -364,6 +391,18 @@ function M.create(parent, opts)
 		return r * 8 + f
 	end
 
+	local function renderMoveBadge()
+		if not activeBadge or activeBadge.sq == nil or not activeBadge.symbol or activeBadge.symbol == "" then
+			moveBadgeFrame.Visible = false
+			return
+		end
+		local col, row = sqToGrid(activeBadge.sq)
+		moveBadgeFrame.Position = UDim2.fromScale((col + 0.62) / 8, (row + 0.02) / 8)
+		moveBadgeFrame.BackgroundColor3 = Win.color3(activeBadge.color or theme.accent)
+		badgeLabel.Text = tostring(activeBadge.symbol)
+		moveBadgeFrame.Visible = true
+	end
+
 	local function renderArrow()
 		if not activeArrow then
 			arrowLayer.Visible = false
@@ -456,6 +495,7 @@ function M.create(parent, opts)
 		end
 
 		renderArrow()
+		renderMoveBadge()
 	end
 
 	local function tryExecuteMove(fromSq, toSq)
@@ -708,6 +748,20 @@ function M.create(parent, opts)
 	function view.clearArrow()
 		activeArrow = nil
 		renderArrow()
+	end
+
+	function view.setMoveBadge(sq, symbol, color)
+		if sq == nil or not symbol or symbol == "" then
+			activeBadge = nil
+		else
+			activeBadge = { sq = sq, symbol = symbol, color = color }
+		end
+		renderMoveBadge()
+	end
+
+	function view.clearMoveBadge()
+		activeBadge = nil
+		renderMoveBadge()
 	end
 
 	function view.setInteractive(flag, side)
