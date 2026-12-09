@@ -196,7 +196,80 @@ local function boot(explicitOpts)
 	sdk.Puzzles = Engine.Puzzles
 	sdk.Lessons = Engine.Lessons
 	sdk.Repertoire = Engine.Repertoire
+	sdk.Bots = Engine.Bots
+	sdk.Coaches = Engine.Coaches
 	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.SetCoach(coachIdOrIdx)
+		if app and app.setCoach then return app.setCoach(coachIdOrIdx) end
+		local c = Engine.Coaches.get(coachIdOrIdx)
+		vault.setSetting("coachId", c.id)
+		return c
+	end
+
+	function sdk.SetCoachName(customName)
+		if app and app.setCoachName then return app.setCoachName(customName) end
+		return false
+	end
+
+	function sdk.GetCoachChat()
+		if app and app.getState then
+			local st = app.getState()
+			return st.coach
+		end
+		return nil
+	end
+
+	function sdk.AskCoach(questionText)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.askCoach then return app.askCoach(questionText) end
+		return false, "no-ui"
+	end
+
+	function sdk.SetBot(botIdOrIdx)
+		if app and app.setBot then return app.setBot(botIdOrIdx) end
+		local b = Engine.Bots.get(botIdOrIdx)
+		vault.setSetting("botId", b.id)
+		vault.setSetting("preset", b.preset)
+		return b
+	end
+
+	function sdk.SetBotName(customName)
+		if app and app.setBotName then return app.setBotName(customName) end
+		return false
+	end
+
+	function sdk.GetBotChat()
+		if app and app.getState then
+			local st = app.getState()
+			return st.bot
+		end
+		return nil
+	end
+
+	function sdk.ToggleBotChat(flag)
+		if app and app.toggleBotChat then return app.toggleBotChat(flag) end
+		local nextMuted = (flag ~= nil) and (flag == true) or (not vault.getSetting("botChatMuted", false))
+		vault.setSetting("botChatMuted", nextMuted)
+		return not nextMuted
+	end
+
+	function sdk.SendChat(text, quickId)
+		if app and app.sendChat then return app.sendChat(text, quickId) end
+		if relay and relay.enabled then return relay.sendChat(text, { quickId = quickId }) end
+		return false, "no-ui-or-relay"
+	end
+
+	function sdk.PollChat()
+		if app and app.pollChatNow then return app.pollChatNow() end
+		if relay and relay.enabled then return relay.pollChat() end
+		return {}
+	end
+
+	function sdk.GetChatHistory()
+		if app and app.getChatHistory then return app.getChatHistory() end
+		return {}
+	end
 
 	function sdk.ShowWelcome()
 		if app then app.showWelcome(); return true end
@@ -270,6 +343,11 @@ local function boot(explicitOpts)
 
 	function sdk.ToggleBlindfold(flag)
 		if app then return app.toggleBlindfold(flag) end
+		return false
+	end
+
+	function sdk.ToggleFullscreen(flag)
+		if app and app.toggleFullscreen then return app.toggleFullscreen(flag) end
 		return false
 	end
 

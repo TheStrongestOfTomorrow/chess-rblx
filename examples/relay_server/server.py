@@ -22,6 +22,7 @@ import urllib.parse
 
 ROOMS_LOCK = threading.Lock()
 ROOMS: dict[str, list[dict]] = {}
+CHAT_ROOMS: dict[str, list[dict]] = {}
 
 
 class RelayHandler(BaseHTTPRequestHandler):
@@ -73,6 +74,25 @@ class RelayHandler(BaseHTTPRequestHandler):
             self._send_json(200, {})
             return
 
+        if len(parts) == 3 and parts[0] == "rooms" and parts[2] == "chat":
+            room_id = urllib.parse.unquote(parts[1])
+            qs = urllib.parse.parse_qs(parsed.query)
+            try:
+                after = int((qs.get("after") or ["0"])[0])
+            except ValueError:
+                after = 0
+            player = (qs.get("player") or [""])[0]
+
+            with ROOMS_LOCK:
+                chats = list(CHAT_ROOMS.get(room_id, []))
+
+            unread = [
+                c for c in chats
+                if int(c.get("id", 0)) > after and (not player or not c.get("playerId") or str(c.get("playerId")) != player)
+            ]
+            self._send_json(200, {"messages": unread})
+            return
+
         self._send_json(404, {"error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -83,7 +103,50 @@ class RelayHandler(BaseHTTPRequestHandler):
             room_id = urllib.parse.unquote(parts[1])
             with ROOMS_LOCK:
                 ROOMS[room_id] = []
+                CHAT_ROOMS[room_id] = []
             self._send_json(200, {"ok": True, "roomId": room_id})
+            return
+
+        if len(parts) == 3 and parts[0] == "rooms" and parts[2] == "chat":
+            room_id = urllib.parse.unquote(parts[1])
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self._send_json(400, {"error": f"invalid json: {exc}"})
+                return
+
+            text = str(data.get("text", "") or "").strip()
+            if not text:
+                self._send_json(400, {"error": "missing 'text' field"})
+                return
+            text = text[:240]
+
+            with ROOMS_LOCK:
+                room_chats = CHAT_ROOMS.setdefault(room_id, [])
+                next_id = (int(room_chats[-1]["id"]) + 1) if room_chats else 1
+                msg = {
+                    "id": next_id,
+                    "roomId": room_id,
+                    "playerId": str(data.get("playerId", "")),
+                    "text": text,
+                    "quickId": str(data.get("quickId", "")),
+                    "ts": round(time.time(), 3),
+                }
+                room_chats.append(msg)
+                if len(room_chats) > 200:
+                    CHAT_ROOMS[room_id] = room_chats[-200:]
+
+            print(
+                f"[{time.strftime('%H:%M:%S')}] room={room_id} chat#{next_id} "
+                f"player={msg['playerId'] or '-'}: {text}",
+                flush=True,
+            )
+            self._send_json(200, {"ok": True, "id": next_id, "message": msg})
             return
 
         if len(parts) == 3 and parts[0] == "rooms" and parts[2] == "moves":
@@ -145,6 +208,7 @@ class RelayHandler(BaseHTTPRequestHandler):
             room_id = urllib.parse.unquote(parts[1])
             with ROOMS_LOCK:
                 ROOMS.pop(room_id, None)
+                CHAT_ROOMS.pop(room_id, None)
             self._send_json(200, {"ok": True})
             return
         self._send_json(404, {"error": "not found"})

@@ -84,6 +84,7 @@ function M.create(opts)
 		roomId = roomId,
 		playerId = playerId,
 		lastPly = 0,
+		lastChatId = 0,
 		fs = fs,
 	}
 
@@ -128,9 +129,10 @@ function M.create(opts)
 
 	function adapter.reset()
 		adapter.lastPly = 0
+		adapter.lastChatId = 0
 		if not adapter.enabled then return false end
 		if adapter.mode == "file" then
-			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {} }))
+			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {}, chats = {} }))
 		end
 		return true
 	end
@@ -149,12 +151,13 @@ function M.create(opts)
 		}
 		if adapter.mode == "file" then
 			local path = roomFilePath()
-			local state = { roomId = roomId, moves = {} }
+			local state = { roomId = roomId, moves = {}, chats = {} }
 			local existing = fs.readText(path)
 			if existing then
 				local parsed = Storage.decodeJSON(existing)
-				if type(parsed) == "table" and type(parsed.moves) == "table" then
-					state.moves = parsed.moves
+				if type(parsed) == "table" then
+					if type(parsed.moves) == "table" then state.moves = parsed.moves end
+					if type(parsed.chats) == "table" then state.chats = parsed.chats end
 				end
 			end
 			local replaced = false
@@ -243,6 +246,126 @@ function M.create(opts)
 			end
 		end
 		return nil
+	end
+
+	function adapter.sendChat(text, extra)
+		if not adapter.enabled then
+			return false, "relay not configured"
+		end
+		local clean = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 240)
+		if clean == "" then
+			return false, "empty chat message"
+		end
+		extra = extra or {}
+
+		if adapter.mode == "file" then
+			local path = roomFilePath()
+			local state = { roomId = roomId, moves = {}, chats = {} }
+			local existing = fs.readText(path)
+			if existing then
+				local parsed = Storage.decodeJSON(existing)
+				if type(parsed) == "table" then
+					if type(parsed.moves) == "table" then state.moves = parsed.moves end
+					if type(parsed.chats) == "table" then state.chats = parsed.chats end
+				end
+			end
+			local prevId = (#state.chats > 0 and tonumber(state.chats[#state.chats].id)) or 0
+			local nextId = prevId + 1
+			local msg = {
+				id = nextId,
+				roomId = roomId,
+				playerId = playerId,
+				text = clean,
+				quickId = extra.quickId or "",
+			}
+			state.chats[#state.chats + 1] = msg
+			if #state.chats > 200 then
+				local trimmed = {}
+				for i = #state.chats - 199, #state.chats do
+					trimmed[#trimmed + 1] = state.chats[i]
+				end
+				state.chats = trimmed
+			end
+			local ok, err = fs.writeText(path, Storage.encodeJSON(state))
+			if ok and nextId > adapter.lastChatId then
+				adapter.lastChatId = nextId
+			end
+			return ok, ok and msg or err
+		end
+
+		local body = Storage.encodeJSON({
+			roomId = roomId,
+			playerId = playerId,
+			text = clean,
+			quickId = extra.quickId or "",
+		})
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/rooms/" .. roomId .. "/chat",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = body,
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local decoded = Storage.decodeJSON(resBody)
+		if type(decoded) == "table" and tonumber(decoded.id) and tonumber(decoded.id) > adapter.lastChatId then
+			adapter.lastChatId = tonumber(decoded.id)
+		end
+		return true, decoded or resBody
+	end
+
+	function adapter.pollChat(afterId)
+		if not adapter.enabled then
+			return nil, "relay not configured"
+		end
+		local since = afterId or adapter.lastChatId
+
+		if adapter.mode == "file" then
+			local raw = fs.readText(roomFilePath())
+			if not raw then return {} end
+			local data = Storage.decodeJSON(raw)
+			if type(data) ~= "table" or type(data.chats) ~= "table" then return {} end
+			local out = {}
+			for i = 1, #data.chats do
+				local msg = data.chats[i]
+				local mid = tonumber(msg.id) or 0
+				if mid > since then
+					if mid > adapter.lastChatId then adapter.lastChatId = mid end
+					if not msg.playerId or msg.playerId ~= playerId then
+						out[#out + 1] = msg
+					end
+				end
+			end
+			return out
+		end
+
+		local url = string.format("%s/rooms/%s/chat?after=%d&player=%s", baseUrl, roomId, since, playerId)
+		local ok, status, resBody = httpTransport({
+			url = url,
+			method = "GET",
+			headers = { ["Accept"] = "application/json" },
+		})
+		if not ok then
+			return nil, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local data, err = Storage.decodeJSON(resBody)
+		if not data then
+			return nil, err or "invalid JSON"
+		end
+		local list = (type(data) == "table" and type(data.messages) == "table") and data.messages or (type(data) == "table" and data) or {}
+		local out = {}
+		for i = 1, #list do
+			local msg = list[i]
+			if type(msg) == "table" and msg.text then
+				local mid = tonumber(msg.id) or 0
+				if mid > adapter.lastChatId then adapter.lastChatId = mid end
+				if (not msg.playerId or msg.playerId ~= playerId) and mid > since then
+					out[#out + 1] = msg
+				end
+			end
+		end
+		return out
 	end
 
 	return adapter
