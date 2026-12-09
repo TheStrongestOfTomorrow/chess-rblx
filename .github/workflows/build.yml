@@ -37,8 +37,13 @@ jobs:
 
       - name: Install LuaJIT
         run: |
-          sudo apt-get update
-          sudo apt-get install -y luajit
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --fix-missing luajit; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 100
+            sleep 5
+          done
 
       - name: Run Perft, rules, storage, relay, and UI tests
         run: luajit test/run.lua

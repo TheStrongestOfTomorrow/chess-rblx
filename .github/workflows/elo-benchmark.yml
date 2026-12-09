@@ -45,8 +45,13 @@ jobs:
 
       - name: Install LuaJIT, Stockfish, Fastchess, and NumPy
         run: |
-          sudo apt-get update
-          sudo apt-get install -y luajit stockfish python3-numpy curl tar
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --fix-missing luajit stockfish python3-numpy curl tar; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 100
+            sleep 5
+          done
           if curl -fsSL -o /tmp/fastchess.tar https://github.com/Disservin/fastchess/releases/download/v1.8.3-alpha/fastchess-linux-x86-64.tar; then
             tar -xf /tmp/fastchess.tar -C /tmp
             FC_BIN="$(find /tmp -maxdepth 3 -type f -name fastchess | head -n 1)"
