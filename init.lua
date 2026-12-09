@@ -194,7 +194,37 @@ local function boot(explicitOpts)
 	end
 
 	sdk.Puzzles = Engine.Puzzles
+	sdk.Lessons = Engine.Lessons
+	sdk.Repertoire = Engine.Repertoire
 	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.ShowWelcome()
+		if app then app.showWelcome(); return true end
+		return false
+	end
+
+	function sdk.SetTab(tabId)
+		if app then return app.setTab(tabId) end
+		return false
+	end
+
+	function sdk.StartLesson(idOrIdx, stepIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startLesson(idOrIdx, stepIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartOpeningCourse(idOrIdx, mode, lineId)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startOpeningCourse(idOrIdx, mode, lineId) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartNextDueOpening()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startNextDueOpening() end
+		return false, "no-ui"
+	end
 
 	function sdk.StartPuzzle(idOrIdx)
 		if sdk.IsRelayLocked() then return false, "fair-play-lock" end

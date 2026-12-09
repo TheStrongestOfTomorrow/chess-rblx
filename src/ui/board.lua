@@ -246,6 +246,14 @@ function M.create(parent, opts)
 	userArrowLayer.ZIndex = 18
 	userArrowLayer.Parent = gridFrame
 
+	-- Lesson / Blueprint strategic arrows overlay (ZIndex 11, separate from Hint & User arrows)
+	local planArrowLayer = Instance.new("Frame")
+	planArrowLayer.Name = "PlanArrowLayer"
+	planArrowLayer.Size = UDim2.fromScale(1, 1)
+	planArrowLayer.BackgroundTransparency = 1
+	planArrowLayer.ZIndex = 11
+	planArrowLayer.Parent = gridFrame
+
 	-- Move classification badge overlay (top-right corner of destination square in review mode)
 	local moveBadgeFrame = Instance.new("Frame")
 	moveBadgeFrame.Name = "MoveBadge"
@@ -284,6 +292,10 @@ function M.create(parent, opts)
 	local lastMove = nil
 	local activeArrow = nil
 	local activeBadge = nil
+	local targetSquares = {}
+	local cueSquares = {}
+	local planArrows = {}
+	local planArrowPool = {}
 	local userHighlights = {}
 	local userArrows = {}
 	local userArrowPool = {}
@@ -516,6 +528,64 @@ function M.create(parent, opts)
 		end
 	end
 
+	local function renderPlanArrows()
+		for i = 1, #planArrows do
+			local a = planArrows[i]
+			local c1, r1 = sqToGrid(a.from)
+			local c2, r2 = sqToGrid(a.to)
+			local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+			local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+			local dx, dy = x2 - x1, y2 - y1
+			local dist = math.sqrt(dx * dx + dy * dy)
+			local w = planArrowPool[i]
+			if not w then
+				local shaft = Instance.new("Frame")
+				shaft.BorderSizePixel = 0
+				shaft.BackgroundTransparency = 0.34
+				shaft.ZIndex = 11
+				shaft.Parent = planArrowLayer
+				if Vector2 and Vector2.new then shaft.AnchorPoint = Vector2.new(0.5, 0.5) end
+				local sc = Instance.new("UICorner")
+				sc.CornerRadius = UDim.new(1, 0)
+				sc.Parent = shaft
+
+				local head = Instance.new("Frame")
+				head.Size = UDim2.fromScale(0.038, 0.038)
+				head.BorderSizePixel = 0
+				head.BackgroundTransparency = 0.28
+				head.ZIndex = 11
+				head.Parent = planArrowLayer
+				if Vector2 and Vector2.new then head.AnchorPoint = Vector2.new(0.5, 0.5) end
+				local hc = Instance.new("UICorner")
+				hc.CornerRadius = UDim.new(0, 3)
+				hc.Parent = head
+
+				w = { shaft = shaft, head = head }
+				planArrowPool[i] = w
+			end
+			if dist < 0.01 then
+				w.shaft.Visible = false
+				w.head.Visible = false
+			else
+				local deg = math.deg(math.atan2(dy, dx))
+				local col = Win.color3(a.color or { 240, 178, 52 })
+				w.shaft.BackgroundColor3 = col
+				w.head.BackgroundColor3 = col
+				w.shaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.018)
+				w.shaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+				w.shaft.Rotation = deg
+				w.head.Position = UDim2.fromScale(x2 - (dx / dist) * 0.02, y2 - (dy / dist) * 0.02)
+				w.head.Rotation = deg + 45
+				w.shaft.Visible = true
+				w.head.Visible = true
+			end
+		end
+		for i = #planArrows + 1, #planArrowPool do
+			planArrowPool[i].shaft.Visible = false
+			planArrowPool[i].head.Visible = false
+		end
+	end
+
 	local function renderArrow()
 		if not activeArrow then
 			arrowLayer.Visible = false
@@ -597,8 +667,14 @@ function M.create(parent, opts)
 			if userHighlights[s] then
 				cell.hlOverlay.BackgroundColor3 = Win.color3(userHighlights[s])
 				cell.hlOverlay.Visible = true
+			elseif cueSquares[s] then
+				cell.hlOverlay.BackgroundColor3 = Win.color3(cueSquares[s])
+				cell.hlOverlay.Visible = true
 			else
 				cell.hlOverlay.Visible = false
+			end
+			if cell.targetStar then
+				cell.targetStar.Visible = (targetSquares[s] == true)
 			end
 
 			local p = ((dragActive and dragFrom == s) or blindfold) and 0 or b[s]
@@ -627,6 +703,7 @@ function M.create(parent, opts)
 		end
 
 		renderArrow()
+		renderPlanArrows()
 		renderUserArrows()
 		renderMoveBadge()
 	end
@@ -765,6 +842,24 @@ function M.create(parent, opts)
 		hlOverlay.ZIndex = 2
 		hlOverlay.Parent = btn
 
+		local targetStar = Instance.new("TextLabel")
+		targetStar.Name = "TargetStar"
+		targetStar.Size = UDim2.fromScale(0.56, 0.56)
+		targetStar.Position = UDim2.fromScale(0.22, 0.22)
+		targetStar.BackgroundColor3 = Color3.fromRGB(246, 188, 52)
+		targetStar.BackgroundTransparency = 0.12
+		targetStar.BorderSizePixel = 0
+		targetStar.Font = Enum.Font.GothamBlack
+		targetStar.TextScaled = true
+		targetStar.TextColor3 = Color3.fromRGB(22, 24, 30)
+		targetStar.Text = "★"
+		targetStar.Visible = false
+		targetStar.ZIndex = 4
+		targetStar.Parent = btn
+		local tsc = Instance.new("UICorner")
+		tsc.CornerRadius = UDim.new(1, 0)
+		tsc.Parent = targetStar
+
 		local dot = Instance.new("Frame")
 		dot.Name = "LegalDot"
 		dot.Size = UDim2.fromScale(0.28, 0.28)
@@ -839,6 +934,7 @@ function M.create(parent, opts)
 			btn = btn,
 			piece = pieceWidget,
 			hlOverlay = hlOverlay,
+			targetStar = targetStar,
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
@@ -1090,6 +1186,66 @@ function M.create(parent, opts)
 		end
 		userArrows[#userArrows + 1] = { from = fromSq, to = toSq, color = color or { 78, 186, 114 } }
 		renderUserArrows()
+	end
+
+	function view.setTargets(sqList)
+		targetSquares = {}
+		if type(sqList) == "table" then
+			for _, sqVal in ipairs(sqList) do
+				local sIdx = (type(sqVal) == "string") and Engine.parseSquare(sqVal) or sqVal
+				if sIdx ~= nil and sIdx >= 0 and sIdx <= 63 then
+					targetSquares[sIdx] = true
+				end
+			end
+		end
+		view.redraw()
+	end
+
+	function view.clearTargets()
+		targetSquares = {}
+		view.redraw()
+	end
+
+	function view.setCueSquares(sqList, color)
+		cueSquares = {}
+		local c = color or { 242, 184, 62 }
+		if type(sqList) == "table" then
+			for _, sqVal in ipairs(sqList) do
+				local sIdx = (type(sqVal) == "string") and Engine.parseSquare(sqVal) or sqVal
+				if sIdx ~= nil and sIdx >= 0 and sIdx <= 63 then
+					cueSquares[sIdx] = c
+				end
+			end
+		end
+		view.redraw()
+	end
+
+	function view.clearCueSquares()
+		cueSquares = {}
+		view.redraw()
+	end
+
+	function view.setPlanArrows(list)
+		planArrows = {}
+		if type(list) == "table" then
+			for _, item in ipairs(list) do
+				if type(item) == "string" and #item >= 4 then
+					local f = Engine.parseSquare(item:sub(1, 2))
+					local t = Engine.parseSquare(item:sub(3, 4))
+					if f and t then
+						planArrows[#planArrows + 1] = { from = f, to = t }
+					end
+				elseif type(item) == "table" and item.from ~= nil and item.to ~= nil then
+					planArrows[#planArrows + 1] = item
+				end
+			end
+		end
+		renderPlanArrows()
+	end
+
+	function view.clearPlanArrows()
+		planArrows = {}
+		renderPlanArrows()
 	end
 
 	function view.clearAnnotations()

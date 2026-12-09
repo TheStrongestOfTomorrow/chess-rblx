@@ -595,6 +595,20 @@ do
 	local pOk, pErrs = Engine.Puzzles.validateAll()
 	check("All 20 curated puzzles + 6 endgames have valid FENs & move lines",
 		pOk and Engine.Puzzles.count() >= 20 and #Engine.Puzzles.listEndgames() >= 6, pErrs and table.concat(pErrs, "; ") or nil)
+	local lOk, lErrs = Engine.Lessons.validateAll()
+	check("All 16 Learn Chess stages & 33 steps validate cleanly",
+		lOk and Engine.Lessons.count() == 16, lErrs and table.concat(lErrs, "; ") or nil)
+	local soloRook = Engine.fromFEN("8/8/8/8/8/8/4R3/8 w - - 0 1")
+	checkEq("Kingless board generates 14 legal Rook moves safely", #Engine.legalMoves(soloRook), 14)
+
+	local rOk, rErrs = Engine.Repertoire.validateAll()
+	check("All 10 anti-rote opening courses & 30 branches validate cleanly",
+		rOk and #Engine.Repertoire.list() == 10, rErrs and table.concat(rErrs, "; ") or nil)
+	local srsTest = {}
+	local cPass = Engine.Repertoire.recordResult(srsTest, "italian_giuoco", true, 1000)
+	check("Opening SRS clean solve promotes level & sets dueAt", cPass.level == 1 and cPass.streak == 1 and cPass.dueAt > 1000)
+	local cFail = Engine.Repertoire.recordResult(srsTest, "italian_giuoco", false, 20000)
+	check("Opening SRS mistake resets streak & keeps line due immediately", cFail.streak == 0 and cFail.dueAt == 20000 and cFail.lapses == 1)
 	local openList = Engine.listOpenings()
 	check("Engine.listOpenings exposes full 250+ ECO catalog", #openList >= 250 and openList[1].eco ~= nil and openList[1].uciLine ~= nil)
 	local mpv = Engine.analyze(Engine.fromFEN("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"), { maxDepth = 3, timeLimit = 0.25, multiPV = 3 })
@@ -631,6 +645,23 @@ do
 	viewA.clearAnnotations()
 	check("clearAnnotations removes highlights and custom arrows",
 		d4CellA:FindFirstChild("UserHighlight").Visible == false and #viewA.getAnnotations().arrows == 0)
+
+	-- Learn Chess target stars + Opening Blueprint cue highlights & plan arrows
+	viewA.setTargets({ "e4", "a1" })
+	local e4Star = gridA:FindFirstChild("e4"):FindFirstChild("TargetStar")
+	local a1Star = gridA:FindFirstChild("a1"):FindFirstChild("TargetStar")
+	check("BoardUI setTargets renders golden TargetStar markers on lesson squares",
+		e4Star ~= nil and e4Star.Visible == true and a1Star ~= nil and a1Star.Visible == true)
+	viewA.clearTargets()
+	check("BoardUI clearTargets hides TargetStar markers", e4Star.Visible == false)
+
+	viewA.setCueSquares({ "f7" })
+	viewA.setPlanArrows({ "c4f7" })
+	check("BoardUI setCueSquares & setPlanArrows render separate Blueprint layers",
+		gridA:FindFirstChild("f7"):FindFirstChild("UserHighlight").Visible == true
+		and #gridA:FindFirstChild("PlanArrowLayer"):GetChildren() >= 2)
+	viewA.clearCueSquares()
+	viewA.clearPlanArrows()
 
 	-- Full ScreenGui App mount + executor PNG caching + review stepping + keyboard shortcuts
 	local guiContainer = makeInst("Folder")
@@ -855,7 +886,75 @@ do
 	check("Starting new 2P Relay game re-engages Fair Play Lock",
 		app.getState().relayLocked == true and app.getState().reviewSummary == nil)
 
-	-- Resigning also ends game & unlocks Fair Play + SDK wrappers enforce lock
+	-- First-load Welcome modal + 5-Tab Nav + Interactive Learn Chess + Anti-Rote Opening Repertoire UI
+	app.setTwoPlayerMode(false)
+	app.newGame()
+	local nav = app.window.body:FindFirstChild("TopNav")
+	check("TopNav mounts all 5 workspace tabs + ? Guide button",
+		nav ~= nil and nav:FindFirstChild("TabStrip"):FindFirstChild("Tab_learn") ~= nil
+		and nav:FindFirstChild("TabStrip"):FindFirstChild("Tab_openings") ~= nil
+		and nav:FindFirstChild("WelcomeGuideButton") ~= nil)
+	app.showWelcome()
+	checkEq("Welcome modal opens on showWelcome()", app.getState().welcomeVisible, true)
+	app.dismissWelcome(true)
+	check("dismissWelcome(true) closes modal and persists onboardingSeen in Vault",
+		app.getState().welcomeVisible == false and app.getState().onboardingSeen == true)
+
+	-- Interactive Learn Chess: target stars, chain solo moves, safe-check trap coaching
+	check("startLesson('rook') opens Learn tab with 1 target star",
+		app.startLesson("rook") == true and app.getState().activeTab == "learn" and app.getState().lesson.targetsLeft == 1)
+	gridApp:FindFirstChild("e2").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("e7").MouseButton1Click:Fire()
+	checkEq("Collecting target star e7 solves Rook step 1", app.getState().lesson.stepSolved, true)
+	app.nextLessonStep()
+	gridApp:FindFirstChild("c7").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("c5").MouseButton1Click:Fire()
+	check("Rook collects c5 star & retains White turn to collect second star",
+		app.getState().lesson.targetsLeft == 1 and app.getState().lesson.stepSolved == false)
+	gridApp:FindFirstChild("c5").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("g5").MouseButton1Click:Fire()
+	checkEq("Completing all steps marks Rook stage mastered", app.getState().lesson.completed, true)
+
+	-- Learn Chess Safe Check & Trap rollback test (Ra8+? hangs to Bc6!)
+	app.startLesson("check")
+	gridApp:FindFirstChild("a1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("a8").MouseButton1Click:Fire()
+	check("Unsafe check Ra8+? into Bc6 rolls back with coach trap feedback",
+		app.getState().lesson.stepSolved == false and app.getState().lesson.feedback:find("captures", 1, true) ~= nil)
+	gridApp:FindFirstChild("a1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("e1").MouseButton1Click:Fire()
+	checkEq("Safe check Re1+ passes check lesson step 1", app.getState().lesson.stepSolved, true)
+
+	-- Anti-Rote Opening Repertoire: Blueprint arrows -> Concept Drill -> Trap feedback -> Hints -> SRS
+	check("startOpeningCourse('italian', 'blueprint') opens Blueprint tabiya & arrows",
+		app.startOpeningCourse("italian", "blueprint") == true and app.getState().activeTab == "openings"
+		and #gridApp:FindFirstChild("PlanArrowLayer"):GetChildren() >= 2)
+	check("startOpeningCourse('italian', 'drill') launches Italian concept drill",
+		app.startOpeningCourse("italian", "drill", "italian_giuoco") == true and app.getState().repertoire.mode == "drill")
+	-- 1. e4 (auto 1...e5)
+	gridApp:FindFirstChild("e2").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("e4").MouseButton1Click:Fire()
+	checkEq("Italian drill accepts 1. e4 and auto-plays Black 1...e5 (plyIdx=3)", app.getState().repertoire.plyIdx, 3)
+	-- Wrong trap move 2. Qh5? triggers off-plan/engine warning & marks cleanSolve=false
+	gridApp:FindFirstChild("d1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("h5").MouseButton1Click:Fire()
+	check("Off-plan move 2. Qh5 triggers coach warning & cleanSolve=false",
+		app.getState().repertoire.cleanSolve == false and #app.getState().repertoire.feedback > 10)
+	-- 3-Tier Hint progression (Concept -> Square -> Arrow)
+	app.showOpeningHint()
+	checkEq("Opening Hint Tier 1 gives concept clue without revealing move", app.getState().repertoire.hintTier, 1)
+	app.showOpeningHint()
+	checkEq("Opening Hint Tier 2 highlights piece square", app.getState().repertoire.hintTier, 2)
+	-- Finish Italian line: 2. Nf3 (auto Nc6), 3. Bc4 (auto Bc5), 4. c3 (auto Nf6), 5. d3 (auto d6), 6. O-O!
+	gridApp:FindFirstChild("g1").MouseButton1Click:Fire(); gridApp:FindFirstChild("f3").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("f1").MouseButton1Click:Fire(); gridApp:FindFirstChild("c4").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("c2").MouseButton1Click:Fire(); gridApp:FindFirstChild("c3").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("d2").MouseButton1Click:Fire(); gridApp:FindFirstChild("d3").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("e1").MouseButton1Click:Fire(); gridApp:FindFirstChild("g1").MouseButton1Click:Fire()
+	check("Completing Italian Giuoco branch finishes drill & updates SRS Vault card",
+		app.getState().repertoire.finished == true and app.getState().repertoire.srs["italian_giuoco"] ~= nil)
+
+	-- Unload UI cleanly
 	app.unload()
 	check("App.unload destroys ScreenGui cleanly", app.alive == false)
 
@@ -913,8 +1012,11 @@ do
 				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
 				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
 				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
-				check("Bundled dist/chess.lua exposes 20 puzzles, 6 endgames & 250+ openings",
-					bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 20 and #bSdk.Puzzles.listEndgames() >= 6 and #bSdk.ListOpenings() >= 250)
+				check("Bundled dist/chess.lua exposes 20 puzzles, 6 endgames, 16 lessons, 10 repertoire courses & 250+ openings",
+					bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 20 and #bSdk.Puzzles.listEndgames() >= 6
+					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 16
+					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 10
+					and #bSdk.ListOpenings() >= 250)
 				bSdk.Unload()
 			end
 		end

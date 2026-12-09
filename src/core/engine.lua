@@ -11,6 +11,8 @@ local Zob = require("src.core.zobrist")
 local Book = require("src.core.book")
 local Openings = require("src.core.openings")
 local Puzzles = require("src.core.puzzles")
+local Lessons = require("src.core.lessons")
+local Repertoire = require("src.core.repertoire")
 
 local M = {}
 
@@ -62,6 +64,8 @@ M.validateOpenings = Openings.validateAll
 M.openingCount = Openings.count
 M.listOpenings = Openings.list
 M.Puzzles = Puzzles
+M.Lessons = Lessons
+M.Repertoire = Repertoire
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 

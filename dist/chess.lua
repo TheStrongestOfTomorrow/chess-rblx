@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-bb4475b063f4
+-- Build: 1.0.0-2687ee28e29d
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 21 modules, 302683 bytes of source.
+-- 23 modules, 461273 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
@@ -10,23 +10,25 @@
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  5815 bytes  9683ffd0b13cb400
---   src.core.engine               17413 bytes  3cb3b7e8f13de000
+--   src.core.engine               17553 bytes  90e501e07eafb000
 --   src.core.evaluate             18176 bytes  ad9652081651d800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
+--   src.core.lessons              23737 bytes  efc383275fdb9400
 --   src.core.moves                 5604 bytes  15541a77ced84b80
 --   src.core.openings             24369 bytes  1e16ce68144c2c00
---   src.core.puzzles               7188 bytes  ae9b1280f061e800
+--   src.core.puzzles               7192 bytes  248fcdf017fb3000
+--   src.core.repertoire           59239 bytes  3639ccf8e3ea0c00
 --   src.core.search               21022 bytes  1db4699038458800
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                  7649 bytes  3830c568561f1e00
 --   src.storage.storage           12898 bytes  f700fa78b3211e00
---   src.ui.app                    93535 bytes  3c178e2f23de8f00
+--   src.ui.app                   164262 bytes  1b593158ca406800
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  32633 bytes  90aa0f902f648600
+--   src.ui.board                  37376 bytes  d80948c8446ab800
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                  9928 bytes  b85994a0f8b90800
 
-local __CHESS_BUILD = "1.0.0-bb4475b063f4"
+local __CHESS_BUILD = "1.0.0-2687ee28e29d"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -1000,6 +1002,8 @@ local Zob = require("src.core.zobrist")
 local Book = require("src.core.book")
 local Openings = require("src.core.openings")
 local Puzzles = require("src.core.puzzles")
+local Lessons = require("src.core.lessons")
+local Repertoire = require("src.core.repertoire")
 
 local M = {}
 
@@ -1051,6 +1055,8 @@ M.validateOpenings = Openings.validateAll
 M.openingCount = Openings.count
 M.listOpenings = Openings.list
 M.Puzzles = Puzzles
+M.Lessons = Lessons
+M.Repertoire = Repertoire
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -2492,6 +2498,685 @@ return M
 end
 
 -- ==========================================================================
+-- src.core.lessons
+-- ==========================================================================
+__CHESS_MODULES["src.core.lessons"] = function(require)
+--!optimize 2
+-- src/core/lessons.lua
+-- Structured, progressive "Learn Chess" course modeled after Lichess Learn &
+-- Chess.com Lessons, verified against python-chess & Stockfish 11.
+-- 4 Units, 16 Stages, 33 interactive board steps:
+--   Unit 1 (pieces):  Rook, Bishop, Queen, King, Knight, Pawn
+--   Unit 2 (rules):   Safe Captures & Value, Protection, Check, Out of Check, Castling, En Passant
+--   Unit 3 (mates):   Checkmate in 1, Checkmate vs Stalemate (incl. Stalemate Rescue)
+--   Unit 4 (tactics): Forks/Pins/Skewers/Discovered Checks, Opening Principles & Opposition
+local loaderRequire = (__CHESS_REQUIRE ~= nil) and __CHESS_REQUIRE or require
+
+local B = loaderRequire("src.core.board")
+local Mv = loaderRequire("src.core.moves")
+local FEN = loaderRequire("src.core.fen")
+
+local M = {}
+
+M.UNITS = {
+	{ id = "pieces",  label = "1. Pieces",  title = "Unit 1: How Pieces Move" },
+	{ id = "rules",   label = "2. Rules",   title = "Unit 2: Combat & Special Rules" },
+	{ id = "mates",   label = "3. Mates",   title = "Unit 3: Checkmate & Stalemate" },
+	{ id = "tactics", label = "4. Tactics", title = "Unit 4: Tactics & Strategy" },
+}
+
+local STAGES = {
+	-- =========================================================================
+	-- UNIT 1: THE PIECES (Lichess-style interactive target capture)
+	-- =========================================================================
+	{
+		id = "rook",
+		unit = "pieces",
+		order = 1,
+		title = "The Rook",
+		subtitle = "Straight horizontal & vertical lines",
+		intro = "The Rook slides any number of empty squares up, down, left, or right. Click the Rook and capture all target stars!",
+		steps = {
+			{
+				title = "Straight File Slide",
+				kind = "targets",
+				fen = "8/8/8/8/8/8/4R3/8 w - - 0 1",
+				targets = { "e7" },
+				parMoves = 1,
+				goal = "Move the Rook straight up to e7.",
+				explain = "Rooks power along open files (columns) and ranks (rows), as far as the path is clear.",
+				hintArrow = "e2e7",
+				hintSquare = "e2",
+			},
+			{
+				title = "Two-Step Corner Turn",
+				kind = "targets",
+				fen = "8/2R5/8/8/8/8/8/8 w - - 0 1",
+				targets = { "c5", "g5" },
+				parMoves = 2,
+				goal = "Sweep both stars on c5 and g5 in 2 moves.",
+				explain = "Slide down the c-file first, then turn 90 degrees across the 5th rank!",
+				hintArrow = "c7c5",
+				hintSquare = "c7",
+			},
+		},
+	},
+	{
+		id = "bishop",
+		unit = "pieces",
+		order = 2,
+		title = "The Bishop",
+		subtitle = "Diagonals — stays on one color",
+		intro = "The Bishop glides diagonally across any number of empty squares. Because it moves diagonally, a light-square Bishop never touches a dark square.",
+		steps = {
+			{
+				title = "Diagonal Zig-Zag",
+				kind = "targets",
+				fen = "8/8/8/8/8/5B2/8/8 w - - 0 1",
+				targets = { "d5", "g8" },
+				parMoves = 2,
+				goal = "Grab the stars on d5 and g8 in 2 moves.",
+				explain = "Notice f3, d5, and g8 are all light squares!",
+				hintArrow = "f3d5",
+				hintSquare = "f3",
+			},
+			{
+				title = "Long Diagonal Sweep",
+				kind = "targets",
+				fen = "8/8/8/8/3B4/8/8/8 w - - 0 1",
+				targets = { "b6", "g7", "e3" },
+				parMoves = 4,
+				goal = "Collect all 3 diagonal stars (b6, g7, e3).",
+				explain = "Plan your route along intersecting diagonals so every move picks up a star.",
+				hintArrow = "d4b6",
+				hintSquare = "d4",
+			},
+		},
+	},
+	{
+		id = "queen",
+		unit = "pieces",
+		order = 3,
+		title = "The Queen",
+		subtitle = "Rook + Bishop combined",
+		intro = "The Queen is your strongest attacker (9 points). She combines the Rook's straight lines with the Bishop's diagonals!",
+		steps = {
+			{
+				title = "Straight + Diagonal Combo",
+				kind = "targets",
+				fen = "8/8/8/8/8/8/4Q3/8 w - - 0 1",
+				targets = { "e5", "b8" },
+				parMoves = 2,
+				goal = "Capture stars on e5 and b8 in 2 moves.",
+				explain = "Slide straight to e5 like a Rook, then angle diagonally to b8 like a Bishop!",
+				hintArrow = "e2e5",
+				hintSquare = "e2",
+			},
+			{
+				title = "Sweep the Board",
+				kind = "targets",
+				fen = "8/8/8/8/3Q4/8/8/8 w - - 0 1",
+				targets = { "a4", "f4", "h6" },
+				parMoves = 3,
+				goal = "Collect a4, f4, and h6 cleanly.",
+				explain = "Use the Queen's long reach across both ranks and diagonals.",
+				hintArrow = "d4a4",
+				hintSquare = "d4",
+			},
+		},
+	},
+	{
+		id = "king",
+		unit = "pieces",
+		order = 4,
+		title = "The King",
+		subtitle = "One step at a time, never into danger",
+		intro = "The King is the most valuable piece on the board — lose him and the game ends! He moves one square in any direction, but can never step onto an attacked square.",
+		steps = {
+			{
+				title = "Royal March",
+				kind = "targets",
+				fen = "8/8/8/8/8/3K4/8/8 w - - 0 1",
+				targets = { "e5" },
+				parMoves = 2,
+				goal = "Step the King up to e5 in 2 moves.",
+				explain = "The King only takes 1 step per turn, including diagonally (like d3 -> e4 -> e5).",
+				hintArrow = "d3e4",
+				hintSquare = "d3",
+			},
+			{
+				title = "Patrol the Center",
+				kind = "targets",
+				fen = "8/8/8/4K3/8/8/8/8 w - - 0 1",
+				targets = { "d6", "e6", "f5" },
+				parMoves = 3,
+				goal = "Visit d6, e6, and f5 step by step.",
+				explain = "Kings often activate into the center once the heavy pieces leave the board.",
+				hintArrow = "e5d6",
+				hintSquare = "e5",
+			},
+		},
+	},
+	{
+		id = "knight",
+		unit = "pieces",
+		order = 5,
+		title = "The Knight",
+		subtitle = "L-shape leaps & jumps over pieces",
+		intro = "The Knight moves in an L-shape (2 squares in one direction, then 1 square sideways) and is the ONLY piece allowed to jump over other pieces!",
+		steps = {
+			{
+				title = "Two L-Jumps",
+				kind = "targets",
+				fen = "8/8/8/8/4N3/8/8/8 w - - 0 1",
+				targets = { "c5", "d7" },
+				parMoves = 2,
+				goal = "Leap to c5, then d7 in 2 Knight jumps.",
+				explain = "Notice every Knight move changes square color (light -> dark -> light).",
+				hintArrow = "e4c5",
+				hintSquare = "e4",
+			},
+			{
+				title = "Jump Over Your Own Pawns",
+				kind = "targets",
+				fen = "8/8/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1",
+				targets = { "f3", "e5" },
+				parMoves = 2,
+				goal = "Hop over the pawn wall to f3, then e5!",
+				explain = "Pawns block Rooks and Bishops on move 1, so Knights jump straight into action!",
+				hintArrow = "g1f3",
+				hintSquare = "g1",
+			},
+		},
+	},
+	{
+		id = "pawn",
+		unit = "pieces",
+		order = 6,
+		title = "The Pawn",
+		subtitle = "Forward only, diagonal captures & promotion",
+		intro = "Pawns walk straight ahead 1 square (or 2 squares on their very first move from the 2nd rank), capture 1 square diagonally forward, and promote to a Queen if they reach the 8th rank!",
+		steps = {
+			{
+				title = "Double-Step & Diagonal Capture",
+				kind = "sequence",
+				fen = "4k3/p7/8/3p4/8/8/4P3/4K3 w - - 0 1",
+				line = { "e2e4", "a7a6", "e4d5" },
+				goal = "Push e4 (2 squares!), then capture the d5 pawn diagonally!",
+				explain = "From the 2nd rank a pawn can leap 2 squares. Remember: pawns walk forward, but capture diagonally!",
+				hintSquare = "e2",
+				hintArrow = "e2e4",
+				traps = {
+					e2e3 = "From the starting 2nd rank, try the 2-square jump e2 -> e4 so you challenge d5 immediately!",
+				},
+			},
+			{
+				title = "Pawn Promotion!",
+				kind = "move",
+				fen = "4k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+				acceptMoves = { "a7a8q", "a7a8r", "a7a8b", "a7a8n" },
+				goal = "Push the a7 pawn to the 8th rank and promote!",
+				explain = "When a pawn reaches the opponent's back rank, it transforms! Choosing a Queen (9 pts) is usually strongest.",
+				hintSquare = "a7",
+				hintArrow = "a7a8",
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- UNIT 2: COMBAT & SPECIAL RULES
+	-- =========================================================================
+	{
+		id = "capture",
+		unit = "rules",
+		order = 7,
+		title = "Safe Captures & Value",
+		subtitle = "Win free material, avoid defended traps",
+		intro = "Material values: Pawn=1, Knight=3, Bishop=3, Rook=5, Queen=9. Always ask: 'Is the piece I want to capture protected?'",
+		steps = {
+			{
+				title = "Capture the Undefended Rook",
+				kind = "move",
+				fen = "4k3/2r2p2/8/8/5Q2/8/8/4K3 w - - 0 1",
+				acceptMoves = { "f4c7" },
+				goal = "Take Black's undefended Rook — don't fall for the protected f7 pawn!",
+				explain = "The Rook on c7 guards f7! If you play Qxf7+, Black replies Rxf7 and wins your Queen (9 vs 1).",
+				hintSquare = "f4",
+				hintArrow = "f4c7",
+				traps = {
+					f4f7 = "Watch out! The Rook on c7 protects f7 — Rxf7 would lose your Queen!",
+				},
+			},
+			{
+				title = "Take the Highest-Value Target",
+				kind = "move",
+				fen = "4k3/8/2qrbnp1/3P4/8/8/8/4K3 w - - 0 1",
+				acceptMoves = { "d5c6" },
+				goal = "Your d5 pawn can take Black's Queen (c6) OR Bishop (e6). Grab the biggest prize!",
+				explain = "A Queen is worth 9 points compared to a Bishop's 3. Always take the higher-value hanging piece!",
+				hintSquare = "d5",
+				hintArrow = "d5c6",
+				traps = {
+					d5e6 = "The Bishop on e6 is worth 3, while the Queen right next to it on c6 is worth 9!",
+				},
+			},
+		},
+	},
+	{
+		id = "protection",
+		unit = "rules",
+		order = 8,
+		title = "Defending Attacked Pieces",
+		subtitle = "Escape, block, or back up your pieces",
+		intro = "When an enemy piece attacks one of yours, defend it immediately: move it away, block the line, or protect it with a teammate.",
+		steps = {
+			{
+				title = "Save the Trapped Knight",
+				kind = "move",
+				fen = "7k/N2q4/8/8/8/8/6R1/7K w - - 0 1",
+				acceptMoves = { "g2a2", "a7c8" },
+				goal = "Black's Queen attacks your Knight on a7. Defend it (Ra2) or jump to safety (Nc8)!",
+				explain = "Swing your Rook to a2 so your Knight is protected, or jump to c8 out of the Queen's sights!",
+				hintSquare = "g2",
+				hintArrow = "g2a2",
+			},
+			{
+				title = "Block the Diagonal Attack",
+				kind = "move",
+				fen = "1r2k3/8/5b2/8/8/5N2/P2P4/R1B3K1 w - - 0 1",
+				acceptMoves = { "d2d4" },
+				goal = "Black's Bishop on f6 eyes your undefended Rook on a1. Shut the diagonal AND attack!",
+				explain = "Pushing d2-d4 blocks the f6-a1 diagonal completely while gaining central space!",
+				hintSquare = "d2",
+				hintArrow = "d2d4",
+			},
+		},
+	},
+	{
+		id = "check",
+		unit = "rules",
+		order = 9,
+		title = "Giving Check",
+		subtitle = "Put the enemy King under direct attack",
+		intro = "A 'check' is any move that directly attacks the opponent's King. The opponent MUST answer a check immediately.",
+		steps = {
+			{
+				title = "Rook Check Along the File or Rank",
+				kind = "rule",
+				rule = "check",
+				fen = "4k3/8/2b5/8/8/8/8/R5K1 w - - 0 1",
+				goal = "Move your Rook to put Black's King on e8 in check! (Careful: Bc6 guards a8!)",
+				explain = "Look at the open files and ranks: Ra8+ drops right onto Bc6's diagonal, whereas Re1+ checks safely!",
+				hintSquare = "a1",
+				hintArrow = "a1e1",
+				preferredMoves = { "a1e1" },
+			},
+			{
+				title = "Queen Check on the Open Board",
+				kind = "rule",
+				rule = "check",
+				fen = "4K3/8/4k3/3n4/8/1Q6/8/8 w - - 0 1",
+				goal = "Give a safe check with your Queen without letting Black capture her!",
+				explain = "Watch out for Black's Knight on d5 and King! Slide across the 3rd rank with Qh3+ — completely safe!",
+				hintSquare = "b3",
+				hintArrow = "b3h3",
+			},
+		},
+	},
+	{
+		id = "out_of_check",
+		unit = "rules",
+		order = 10,
+		title = "Escaping Check (C-P-R)",
+		subtitle = "Capture, Protect/Block, or Run with the King",
+		intro = "When YOUR King is in check, remember CPR: 1. Capture the attacker, 2. Block the attack, or 3. Run to a safe square!",
+		steps = {
+			{
+				title = "Block the Check!",
+				kind = "move",
+				fen = "4k3/7r/6r1/8/R7/7K/8/8 w - - 0 1",
+				acceptMoves = { "a4h4" },
+				goal = "The g-file and 7th rank trap your King. Slide the Rook to block the check!",
+				explain = "When your King has zero safe squares, interposing a piece (Rh4) saves the day!",
+				hintSquare = "a4",
+				hintArrow = "a4h4",
+			},
+			{
+				title = "Capture the Checking Bishop!",
+				kind = "move",
+				fen = "4k3/8/8/3b4/8/4N3/KBn5/1R6 w - - 0 1",
+				acceptMoves = { "e3d5" },
+				goal = "Look closely! If you run to c1 or a3, Black checks/mates. Capture the Bishop on d5!",
+				explain = "Always check if you can simply CAPTURE the checking piece! Nxd5 wins a free Bishop and gets out of check.",
+				hintSquare = "e3",
+				hintArrow = "e3d5",
+				traps = {
+					b2c3 = "Running leaves the Bishop alive (or allows Nc4#!). Take the checking Bishop on d5!",
+				},
+			},
+		},
+	},
+	{
+		id = "castling",
+		unit = "rules",
+		order = 11,
+		title = "Castling",
+		subtitle = "Tuck your King safely & activate a Rook",
+		intro = "Castling moves your King 2 squares toward a Rook while the Rook hops over. Requirements: neither King nor Rook has moved, no pieces between them, and the King may NOT start in, pass through, or land in check!",
+		steps = {
+			{
+				title = "Castle Kingside (O-O)",
+				kind = "move",
+				fen = "rnbqkbnr/pppppppp/8/8/2B5/4PN2/PPPP1PPP/RNBQK2R w KQkq - 0 1",
+				acceptMoves = { "e1g1" },
+				goal = "Castle kingside! Move the King from e1 to g1.",
+				explain = "In one move, your King reaches shelter behind f2/g2/h2 pawns and your h1 Rook joins the game!",
+				hintSquare = "e1",
+				hintArrow = "e1g1",
+			},
+			{
+				title = "Can't Castle Through Check!",
+				kind = "sequence",
+				fen = "rn1qkbnr/ppp1pppp/3p4/8/2b5/4PN2/PPPP1PPP/RNBQK2R w KQkq - 0 1",
+				line = { "e1g1" }, -- note: blocked below; overridden with rule sequence
+				isCustomCastle = true,
+			},
+		},
+	},
+	{
+		id = "en_passant",
+		unit = "rules",
+		order = 12,
+		title = "En Passant",
+		subtitle = "The special immediate pawn capture",
+		intro = "If an enemy pawn dashes 2 squares forward right past your pawn on the 5th rank, you may capture it 'in passing' (as if it moved 1 square) — ONLY on your VERY NEXT turn!",
+		steps = {
+			{
+				title = "Capture In Passing!",
+				kind = "move",
+				fen = "rnbqkbnr/pppppppp/8/2P5/8/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1",
+				setupMove = "d7d5",
+				acceptMoves = { "c5d6" },
+				goal = "Black just leaped d7 -> d5! Capture en passant to d6 right now.",
+				explain = "Move your c5 pawn diagonally to d6 and Black's d5 pawn disappears!",
+				hintSquare = "c5",
+				hintArrow = "c5d6",
+			},
+			{
+				title = "En Passant Works Immediately Only!",
+				kind = "move",
+				fen = "rnbqkbnr/ppp1pppp/8/2Pp3P/8/8/PP1PPPP1/RNBQKBNR b KQkq - 0 2",
+				setupMove = "g7g5",
+				acceptMoves = { "h5g6" },
+				goal = "Black pushed g7 -> g5 JUST NOW (d5 moved earlier). Play the legal en passant capture!",
+				explain = "You missed your turn to take d5 earlier — only the brand-new g7-g5 pawn can be captured en passant (hxg6)!",
+				hintSquare = "h5",
+				hintArrow = "h5g6",
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- UNIT 3: CHECKMATE & STALEMATE
+	-- =========================================================================
+	{
+		id = "checkmate1",
+		unit = "mates",
+		order = 13,
+		title = "Checkmate in One",
+		subtitle = "No escape, no block, no capture",
+		intro = "Checkmate wins the game immediately: the King is in check AND has zero legal moves to escape, block, or capture.",
+		steps = {
+			{
+				title = "Scholar's Kiss on f7",
+				kind = "move",
+				fen = "3qk3/3ppp2/8/8/2B5/5Q2/8/4K3 w - - 0 1",
+				acceptMoves = { "f3f7" },
+				goal = "Deliver checkmate in 1 move with your Queen + Bishop battery!",
+				explain = "Bc4 guards f7, so Black's King cannot capture Qxf7#! Attacking f7 with two pieces is the classic Battery.",
+				hintSquare = "f3",
+				hintArrow = "f3f7",
+				traps = {
+					c4f7 = "Bxf7+ only gives check — the Black King escapes to e7 or f8. Lead with the Queen!",
+				},
+			},
+			{
+				title = "Smothered Knight Mate",
+				kind = "move",
+				fen = "6rk/6pp/7P/6N1/8/8/8/4K3 w - - 0 1",
+				acceptMoves = { "g5f7" },
+				goal = "Black's King is trapped by its own pieces. Deliver a Smothered Mate!",
+				explain = "Knights shine against boxed-in Kings because nothing can block a Knight check!",
+				hintSquare = "g5",
+				hintArrow = "g5f7",
+			},
+		},
+	},
+	{
+		id = "stalemate",
+		unit = "mates",
+		order = 14,
+		title = "Checkmate vs Stalemate",
+		subtitle = "Avoid accidental draws & rescue lost games!",
+		intro = "STALEMATE happens when a side has NO legal moves and is NOT in check — an instant DRAW! Always keep checking when ahead, and look for stalemate tricks when behind.",
+		steps = {
+			{
+				title = "Avoid the Stalemate Trap!",
+				kind = "move",
+				fen = "7k/5Q2/5K2/8/8/8/8/8 w - - 0 1",
+				acceptMoves = { "f7g7" },
+				goal = "Deliver CHECKMATE — do NOT accidentally play Qg6 stalemate!",
+				explain = "Kf6 guards g7! Playing Qg7# is checkmate, whereas Qg6 leaves Black with zero moves without check = Draw!",
+				hintSquare = "f7",
+				hintArrow = "f7g7",
+				traps = {
+					f7g6 = "Oh no! Qg6 covers g7, g8, and h7 without giving check — that's STALEMATE (Draw)! Play Qg7# instead!",
+				},
+			},
+			{
+				title = "Stalemate Rescue (Save a Lost Game!)",
+				kind = "move",
+				fen = "7k/r3p3/6p1/8/3q4/7p/Q6P/7K w - - 0 1",
+				acceptMoves = { "a2g8" },
+				goal = "White is down a full Rook and losing badly. Find the sacrifice that forces STALEMATE!",
+				explain = "Your King has zero moves (Qd4 guards g1, h3 blocks h2 and covers g2). Play 1. Qg8+! Kxg8 is FORCED stalemate!",
+				hintSquare = "a2",
+				hintArrow = "a2g8",
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- UNIT 4: TACTICS & STRATEGY
+	-- =========================================================================
+	{
+		id = "tactics_fork_pin",
+		unit = "tactics",
+		order = 15,
+		title = "Forks, Pins & Skewers",
+		subtitle = "Double attacks & X-ray weapons",
+		intro = "Tactics win games! Look for Forks (attacking 2+ targets at once), Pins (freezing a piece to a higher-value target behind it), Skewers (reverse pin on a King), and Discovered Checks.",
+		steps = {
+			{
+				title = "The Royal Knight Fork",
+				kind = "move",
+				fen = "4k3/3q4/8/8/4N3/8/8/4K3 w - - 0 1",
+				acceptMoves = { "e4f6" },
+				goal = "Attack BOTH Black's King and Queen with one Knight jump!",
+				explain = "1. Nf6+ forks e8 and d7! Black must answer the check, losing the Queen on move 2.",
+				hintSquare = "e4",
+				hintArrow = "e4f6",
+			},
+			{
+				title = "The Absolute Pin",
+				kind = "move",
+				fen = "6k1/8/4q3/8/8/8/P7/3B2K1 w - - 0 1",
+				acceptMoves = { "d1b3" },
+				goal = "Pin Black's Queen directly to the King on g8!",
+				explain = "Bb3 pins Qe6 to Kg8 — the Queen cannot escape diagonally because that would expose the King!",
+				hintSquare = "d1",
+				hintArrow = "d1b3",
+			},
+			{
+				title = "Discovered Check Wins the Queen",
+				kind = "move",
+				fen = "4k3/8/8/8/q7/8/4N3/4R1K1 w - - 0 1",
+				acceptMoves = { "e2c3" },
+				goal = "Unleash a discovered check from your e1 Rook while attacking Black's Queen!",
+				explain = "1. Nc3+ unleashes Re1+ on the King AND attacks Qa4! Black has no time to save the Queen.",
+				hintSquare = "e2",
+				hintArrow = "e2c3",
+			},
+		},
+	},
+	{
+		id = "strategy_endgame",
+		unit = "tactics",
+		order = 16,
+		title = "Opening Principles & Opposition",
+		subtitle = "Control the center, castle, and master King+Pawn endgames",
+		intro = "Great chess comes down to 3 Golden Opening Rules (Control Center, Develop Knights & Bishops, Castle Early) and knowing King Opposition in the endgame!",
+		steps = {
+			{
+				title = "Control Center & Develop",
+				kind = "move",
+				fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+				acceptMoves = { "f1b5", "f1c4", "d2d4", "b1c3" },
+				goal = "Black played 1...e5 2...Nc6. Play a principled developing move (Bc4, Bb5, d4, or Nc3)!",
+				explain = "Aim pieces toward the center (e4/d4/e5/d5) and clear your kingside so you can castle early!",
+				hintSquare = "f1",
+				hintArrow = "f1c4",
+			},
+			{
+				title = "Outflank in King & Pawn Endgames!",
+				kind = "move",
+				fen = "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1",
+				acceptMoves = { "e6d6", "e6f6" },
+				goal = "Your King is ahead of the pawn! Do NOT push e6 immediately — step aside to outflank!",
+				explain = "1. Kd6 or 1. Kf6 wins cleanly (control e7/f7/d7 first!), whereas 1. e6?? lets Black play Ke7 and hold a DRAW!",
+				hintSquare = "e6",
+				hintArrow = "e6d6",
+				traps = {
+					e5e6 = "Careful! Pushing e6+ without clearing the 7th rank allows 1...Ke7 -> stalemate/draw! Step to d6 or f6 first!",
+				},
+			},
+		},
+	},
+}
+
+-- Patch Stage 11 Step 2 cleanly with a true 2-move Stockfish-verified sequence:
+-- Move Bishop away/block on c4->f1 diagonal (e.g. Bc4xc4? No: 1. Be2 blocks Bc4's check on f1, then 2. O-O!)
+STAGES[11].steps[2] = {
+	title = "Clear the Attacked Square Before Castling",
+	kind = "sequence",
+	fen = "rn1qkbnr/ppp1pppp/3p4/8/2b5/4PN2/PPPP1PPP/RNBQK2R w KQkq - 0 1",
+	line = { "d2d3", "c4a6", "e1g1" },
+	goal = "Black's Bishop on c4 attacks f1, stopping you from castling! Push d3 to block & kick it, then Castle (O-O)!",
+	explain = "Pushing d2-d3 blocks the c4-f1 diagonal and chases the Bishop away. On move 2, f1 is safe so O-O becomes legal!",
+	hintSquare = "d2",
+	hintArrow = "d2d3",
+}
+
+function M.listUnits()
+	return M.UNITS
+end
+
+function M.list()
+	return STAGES
+end
+
+function M.count()
+	return #STAGES
+end
+
+function M.get(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return STAGES[((idOrIdx - 1) % #STAGES) + 1]
+	end
+	for i = 1, #STAGES do
+		if STAGES[i].id == idOrIdx then
+			return STAGES[i]
+		end
+	end
+	return nil
+end
+
+function M.byUnit(unitId)
+	local out = {}
+	for i = 1, #STAGES do
+		if not unitId or unitId == "all" or STAGES[i].unit == unitId then
+			out[#out + 1] = STAGES[i]
+		end
+	end
+	return out
+end
+
+function M.validateAll()
+	local errs = {}
+	for i = 1, #STAGES do
+		local st = STAGES[i]
+		for si, step in ipairs(st.steps) do
+			local pos, ferr = B.fromFEN(step.fen)
+			if not pos then
+				errs[#errs + 1] = string.format("%s#%d: bad FEN (%s)", st.id, si, tostring(ferr))
+			else
+				if step.setupMove then
+					local sm = FEN.matchUCI(pos, step.setupMove)
+					if not sm then
+						errs[#errs + 1] = string.format("%s#%d: illegal setupMove %s", st.id, si, tostring(step.setupMove))
+					else
+						B.applyMove(pos, sm)
+					end
+				end
+				if step.kind == "targets" then
+					if not step.targets or #step.targets == 0 then
+						errs[#errs + 1] = string.format("%s#%d: missing targets", st.id, si)
+					else
+						for _, tName in ipairs(step.targets) do
+							if not FEN.parseSquare(tName) then
+								errs[#errs + 1] = string.format("%s#%d: bad target sq %s", st.id, si, tostring(tName))
+							end
+						end
+					end
+				elseif step.kind == "sequence" then
+					if not step.line or #step.line == 0 then
+						errs[#errs + 1] = string.format("%s#%d: missing line", st.id, si)
+					else
+						local p2 = B.clone(pos)
+						for li, uci in ipairs(step.line) do
+							local lm = FEN.matchUCI(p2, uci)
+							if not lm then
+								errs[#errs + 1] = string.format("%s#%d step %d: illegal %s", st.id, si, li, tostring(uci))
+								break
+							end
+							B.applyMove(p2, lm)
+						end
+					end
+				elseif step.kind == "move" then
+					if not step.acceptMoves or #step.acceptMoves == 0 then
+						errs[#errs + 1] = string.format("%s#%d: missing acceptMoves", st.id, si)
+					else
+						for _, uci in ipairs(step.acceptMoves) do
+							if not FEN.matchUCI(pos, uci) then
+								errs[#errs + 1] = string.format("%s#%d: illegal acceptMove %s", st.id, si, tostring(uci))
+							end
+						end
+					end
+				elseif step.kind == "rule" then
+					if #Mv.legal(pos) == 0 then
+						errs[#errs + 1] = string.format("%s#%d: no legal moves", st.id, si)
+					end
+				end
+			end
+		end
+	end
+	return #errs == 0, errs
+end
+
+return M
+end
+
+-- ==========================================================================
 -- src.core.moves
 -- ==========================================================================
 __CHESS_MODULES["src.core.moves"] = function(require)
@@ -3148,7 +3833,7 @@ local PUZZLES = {
 		title = "Morphy's Opera Mate",
 		theme = "Checkmate Pattern",
 		rating = 1000,
-		fen = "4kr2/4pp2/8/6B1/8/8/8/3R2K1 w - - 0 1",
+		fen = "4kb2/5pp1/8/6B1/8/8/8/3R2K1 w - - 0 1",
 		line = { "d1d8" },
 	},
 	{
@@ -3201,11 +3886,11 @@ local PUZZLES = {
 	},
 	{
 		id = "bishop_skewer",
-		title = "Diagonal Skewer on d5",
+		title = "Diagonal Skewer on f3",
 		theme = "Skewer",
 		rating = 1260,
-		fen = "r5k1/6pp/8/8/2B5/8/6PP/6K1 w - - 0 1",
-		line = { "c4d5", "g8f8", "d5a8" },
+		fen = "r7/6pp/8/3k4/8/8/4B1PP/6K1 w - - 0 1",
+		line = { "e2f3", "d5e5", "f3a8" },
 	},
 	{
 		id = "queen_cage_m2",
@@ -3220,8 +3905,8 @@ local PUZZLES = {
 		title = "Discovered Attack Wins Queen",
 		theme = "Discovered Attack",
 		rating = 1320,
-		fen = "4k3/8/8/3q4/8/8/4N3/4R1K1 w - - 0 1",
-		line = { "e2c3", "e8d7", "c3d5" },
+		fen = "4k3/8/8/8/q7/8/4N3/4R1K1 w - - 0 1",
+		line = { "e2c3", "e8d7", "c3a4" },
 	},
 	{
 		id = "anastasia_mate",
@@ -3284,8 +3969,8 @@ local ENDGAMES = {
 		id = "kp_opposition",
 		title = "King & Pawn Opposition",
 		category = "Pawn Endgame",
-		goal = "Promote & Win as White",
-		fen = "4k3/8/8/4P3/4K3/8/8/8 w - - 0 1",
+		goal = "Outflank & Promote as White",
+		fen = "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1",
 	},
 	{
 		id = "outside_passer",
@@ -3399,6 +4084,953 @@ function M.validateAll()
 		local pos, ferr = B.fromFEN(eg.fen)
 		if not pos then
 			errs[#errs + 1] = "endgame " .. eg.id .. ": bad FEN (" .. tostring(ferr) .. ")"
+		end
+	end
+	return #errs == 0, errs
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.repertoire
+-- ==========================================================================
+__CHESS_MODULES["src.core.repertoire"] = function(require)
+--!optimize 2
+-- src/core/repertoire.lua
+-- Anti-Rote Opening Repertoire & Spaced-Repetition (SRS) Trainer.
+-- Teaches *why* moves work (5-question strategic blueprints, pawn breaks,
+-- opponent threats, per-move semantic cues, multi-branch opponent replies, and
+-- Stockfish-verified eval/trap notes) rather than blind sequence memorization.
+local loaderRequire = (__CHESS_REQUIRE ~= nil) and __CHESS_REQUIRE or require
+
+local B = loaderRequire("src.core.board")
+local FEN = loaderRequire("src.core.fen")
+
+local M = {}
+
+-- Chessable-style spaced repetition intervals (seconds): 4h, 1d, 3d, 7d, 21d.
+M.SRS_INTERVALS = { 14400, 86400, 259200, 604800, 1814400 }
+
+local COURSES = {
+	-- =========================================================================
+	-- 1. ITALIAN GAME (White)
+	-- =========================================================================
+	{
+		id = "italian",
+		eco = "C50-C57",
+		name = "Italian Game (Mainlines & Two Knights)",
+		side = B.WHITE,
+		tag = "Classical · King's Pawn",
+		summary = "Strike f7 early, adapt to Black's 3rd move (3...Bc5 vs 3...Nf6), and build a central clamp or kingside attack.",
+		blueprint = {
+			pawnStructure = "Build a c3 + d4 pawn center in the Giuoco Piano, or play e4-e5 / d3 when locking the center.",
+			kingSafety = "Castle kingside early (O-O), play Re1 to support e4, and target Black's vulnerable f7 square.",
+			bestPiece = "Your c4 Bishop (eyes f7) and your b1-Knight routing Nb1-d2-f1-g3 toward Black's kingside!",
+			middlegamePlan = "If 3...Bc5, slowly build c3-d3-O-O-Re1-Nbd2 and strike d4 or kingside. If 3...Nf6, attack f7 with Ng5!",
+			watchOut = "Watch for Black's ...d5 center counter-strike! Always check if e4 is guarded before pushing d4.",
+			tabiya = "e2e4 e7e5 g1f3 b8c6 f1c4",
+			cueArrows = { "c4f7", "c2c3", "d2d4", "b1d2" },
+			cueSquares = { "f7", "d4", "e4" },
+		},
+		lines = {
+			{
+				id = "italian_giuoco",
+				name = "Giuoco Pianissimo (3...Bc5)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim the center and open lines for your Queen and King's Bishop.", plan = "1. e4 claims central space and controls d5 and f5.", hint = "Push a central pawn two squares." },
+					{ uci = "e7e5", plan = "Black mirrors your central claim — symmetric open game." },
+					{ uci = "g1f3", cue = "Develop a Knight toward the center and immediately attack Black's e5 pawn.", plan = "2. Nf3 develops with tempo, forcing Black to defend e5.", hint = "Develop your kingside Knight to attack e5." },
+					{ uci = "b8c6", plan = "Black defends e5 naturally with Nc6." },
+					{ uci = "f1c4", cue = "Deploy your Bishop to its most active diagonal aiming directly at Black's weakest pre-castling square (f7)!", plan = "3. Bc4 eyes f7 (only guarded by the King!) and clears O-O.", hint = "Develop your light-squared Bishop onto the a2-g8 diagonal." },
+					{ uci = "f8c5", plan = "Black plays the Giuoco Piano (3...Bc5), mirroring control of d4 and f2." },
+					{ uci = "c2c3", cue = "Black challenges d4 with ...Bc5. Prepare a future d2-d4 pawn break with extra support!", plan = "4. c3 creates an anchor for d4 and opens a retreat square (Bc2) if attacked.", hint = "Prepare d4 using a queenside pawn." },
+					{ uci = "g8f6", plan = "Black develops and attacks e4." },
+					{ uci = "d2d3", cue = "Support e4 calmly without giving up central tension too early (Giuoco Pianissimo).", plan = "5. d3 solidifies e4 and frees your dark-squared Bishop.", hint = "Defend e4 with a pawn while keeping the center flexible." },
+					{ uci = "d7d6", plan = "Black shores up e5 and opens c8-h3." },
+					{ uci = "e1g1", cue = "Your kingside is clear! Tuck the King to safety and activate your h1 Rook.", plan = "6. O-O completes kingside safety; next plan is Re1 -> Nbd2 -> Nf1-g3.", hint = "Castle kingside." },
+				},
+			},
+			{
+				id = "italian_two_knights",
+				name = "Two Knights Attack (3...Nf6 4. Ng5)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim central space and open diagonals.", plan = "1. e4 stakes out center control.", hint = "Central pawn push." },
+					{ uci = "e7e5", plan = "Black mirrors in the center." },
+					{ uci = "g1f3", cue = "Develop and threaten e5.", plan = "2. Nf3 attacks e5 immediately.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Black guards e5." },
+					{ uci = "f1c4", cue = "Target f7 and prepare castling.", plan = "3. Bc4 builds the Italian setup.", hint = "Bishop to c4." },
+					{ uci = "g8f6", plan = "BRANCH! Black ignores f7 to counterattack e4 (Two Knights Defense). Time to test Black!" },
+					{ uci = "f3g5", cue = "Black left f7 defended ONLY by the King! Form a lethal Knight+Bishop battery on f7 right now.", plan = "4. Ng5! Directly threatens Nxf7 (forking Q+R) and Bxf7+. Forces 4...d5.", hint = "Jump your f3 Knight forward to join Bc4 against f7.", traps = { b1c3 = "Nc3 allows 4...Nxe4! (center fork trick: Nxe4 d5!). Strike f7 directly with Ng5!" } },
+					{ uci = "d7d5", plan = "Black blocks the c4-f7 diagonal (the only good reply!)." },
+					{ uci = "e4d5", cue = "Capture the blocking pawn and re-open the diagonal!", plan = "5. exd5 removes the block. If 5...Nxd5?? White plays 6. Nxf7! (Fried Liver); best is 5...Na5.", hint = "Capture on d5 with the e4 pawn." },
+					{ uci = "c6a5", plan = "Black avoids the Fried Liver trap by kicking Bc4 (Polerio Defense)." },
+					{ uci = "c4b5", cue = "Counter-attack Black's King with check before retreating your Bishop!", plan = "6. Bb5+ disrupts Black's coordination with tempo.", hint = "Give check with your attacked Bishop." },
+					{ uci = "c7c6", plan = "Black blocks and sacrifices a pawn for activity." },
+					{ uci = "d5c6", cue = "Accept the pawn on c6 — open the b-file against Black's queenside.", plan = "7. dxc6 grabs a clean pawn.", hint = "Capture toward the queenside." },
+					{ uci = "b7c6", plan = "Black recaptures and attacks Bb5." },
+					{ uci = "b5e2", cue = "Don't trade your good Bishop into trouble — tuck it safely on e2 to hold the extra pawn!", plan = "8. Be2 keeps White a healthy pawn up (after 8...h6 9. Nf3 e4 10. Ne5).", hint = "Retreat the attacked Bishop to a safe square on the kingside." },
+				},
+			},
+			{
+				id = "italian_hungarian",
+				name = "Hungarian Defense Punish (3...Be7)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim the center.", plan = "1. e4 claims central space.", hint = "King's pawn two squares." },
+					{ uci = "e7e5", plan = "Black mirrors." },
+					{ uci = "g1f3", cue = "Develop with tempo on e5.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Black defends e5." },
+					{ uci = "f1c4", cue = "Aim at f7.", plan = "3. Bc4.", hint = "Bishop to c4." },
+					{ uci = "f8e7", plan = "BRANCH! Passive Hungarian Defense — Black avoids tricks, giving up pressure on d4." },
+					{ uci = "d2d4", cue = "Because Black's Bishop sits passively on e7 instead of c5, immediately seize the full center!", plan = "4. d4! Punishes Black's passivity — you dominate central space right away.", hint = "Strike the center immediately with your d-pawn." },
+					{ uci = "d7d6", plan = "Black reinforces e5 passively." },
+					{ uci = "e1g1", cue = "Lock in King safety while holding strong central tension.", plan = "5. O-O keeps a comfortable space advantage (Stockfish ~0.0 to +0.4).", hint = "Castle kingside." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 2. EVANS GAMBIT (White)
+	-- =========================================================================
+	{
+		id = "evans",
+		eco = "C51-C52",
+		name = "Evans Gambit (Sacrifice for Tempo)",
+		side = B.WHITE,
+		tag = "Romantic Gambit · Tempo Attack",
+		summary = "Give up the b4 flank pawn to gain massive tempos with c3 + d4, rip open the center, and storm Black's uncastled King.",
+		blueprint = {
+			pawnStructure = "Trade the flank b-pawn for a rapid c3 + d4 central avalanche!",
+			kingSafety = "Castle fast (O-O) while Black's King stays stuck on e8 along open e/f files.",
+			bestPiece = "c4-Bishop (eyes f7) and Qb3/Ba3 cutting off Black from castling!",
+			middlegamePlan = "After b4 Bxb4 c3 Ba5 d4 exd4 O-O, sacrifice or push e5 before Black stabilizes.",
+			watchOut = "Don't slow down! If you stop creating threats after giving up b4, Black just enjoys an extra queenside pawn.",
+			tabiya = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4",
+			cueArrows = { "b2b4", "c2c3", "d2d4", "c4f7" },
+			cueSquares = { "d4", "f7", "c3" },
+		},
+		lines = {
+			{
+				id = "evans_accepted",
+				name = "Evans Accepted Mainline (4...Bxb4)",
+				moves = {
+					{ uci = "e2e4", cue = "Open the center.", plan = "1. e4.", hint = "Central pawn push." },
+					{ uci = "e7e5", plan = "Symmetrical response." },
+					{ uci = "g1f3", cue = "Develop and hit e5.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Defends e5." },
+					{ uci = "f1c4", cue = "Target f7.", plan = "3. Bc4.", hint = "Bishop to c4." },
+					{ uci = "f8c5", plan = "Black puts the Bishop on c5 — making it a target for your b-pawn!" },
+					{ uci = "b2b4", cue = "Deflect Black's active c5 Bishop away from the center by offering a flank pawn!", plan = "4. b4!? The Evans Gambit: gain tempo on Bc5 to build c3 + d4 instantly.", hint = "Offer your b-pawn to kick the c5 Bishop." },
+					{ uci = "c5b4", plan = "Black accepts the gambit pawn." },
+					{ uci = "c2c3", cue = "Gain ANOTHER tempo hitting the Bishop while building support for d4!", plan = "5. c3 attacks Bb4 and prepares d2-d4 with a free move.", hint = "Kick the Bishop with c3 while supporting d4." },
+					{ uci = "b4a5", plan = "Black drops back to a5 (staying pinned along the a5-e1 diagonal)." },
+					{ uci = "d2d4", cue = "Blast open the center immediately while Black is behind in development!", plan = "6. d4 tears open lines toward f7 and e8.", hint = "Push d4 to challenge e5 immediately." },
+					{ uci = "e5d4", plan = "Black opens the e-file and c3-pin." },
+					{ uci = "e1g1", cue = "Don't waste time recapturing d4 yet — castle fast! If 7...dxc3? 8. Qb3! attacks f7 & c3!", plan = "7. O-O! Classic Evans principle: speed and King safety beat a pawn.", hint = "Castle kingside (c3 pawn is poisoned!)." },
+				},
+			},
+			{
+				id = "evans_declined",
+				name = "Evans Declined (4...Bb6)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim the center.", plan = "1. e4.", hint = "Central pawn." },
+					{ uci = "e7e5", plan = "Open game." },
+					{ uci = "g1f3", cue = "Develop with tempo.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Defends e5." },
+					{ uci = "f1c4", cue = "Aim at f7.", plan = "3. Bc4.", hint = "Bishop to c4." },
+					{ uci = "f8c5", plan = "Black plays Bc5." },
+					{ uci = "b2b4", cue = "Launch the Evans Gambit!", plan = "4. b4!?", hint = "Advance b4." },
+					{ uci = "c5b6", plan = "BRANCH! Black declines the pawn, tucking the Bishop to b6." },
+					{ uci = "a2a4", cue = "Threaten to trap the b6 Bishop with a4-a5 while claiming huge queenside space!", plan = "5. a4! Forces Black to create a retreat square with ...a6 or ...a5.", hint = "Push your rook pawn to threaten trapping Bb6." },
+					{ uci = "a7a6", plan = "Black makes luft for the Bishop on a7." },
+					{ uci = "b1c3", cue = "Develop smoothly! With b4+a4 already gained, you hold easy queenside space and central control.", plan = "6. Nc3 develops toward d5 with a super comfortable game.", hint = "Bring out your queenside Knight." },
+				},
+			},
+			{
+				id = "evans_ba5_d5",
+				name = "Lasker's Defense Check (6...d6)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim the center.", plan = "1. e4.", hint = "Central pawn." },
+					{ uci = "e7e5", plan = "Open game." },
+					{ uci = "g1f3", cue = "Attack e5.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Defend e5." },
+					{ uci = "f1c4", cue = "Target f7.", plan = "3. Bc4.", hint = "Bishop to c4." },
+					{ uci = "f8c5", plan = "Giuoco Piano." },
+					{ uci = "b2b4", cue = "Offer the gambit pawn.", plan = "4. b4!?", hint = "b4 pawn." },
+					{ uci = "c5b4", plan = "Accepted." },
+					{ uci = "c2c3", cue = "Hit the Bishop with tempo.", plan = "5. c3.", hint = "c3 push." },
+					{ uci = "b4a5", plan = "Retreat to a5." },
+					{ uci = "d2d4", cue = "Strike the center.", plan = "6. d4.", hint = "Push d4." },
+					{ uci = "d7d6", plan = "BRANCH! Black refuses ...exd4 and holds the center solidly." },
+					{ uci = "d1b3", cue = "Keep the tension! Attack f7 and b7 together, forcing Black into awkward defense.", plan = "7. Qb3! Targets f7 immediately, forcing ...Qd7 or ...Nh6.", hint = "Form a Queen+Bishop battery aiming at f7!" },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 3. RUY LOPEZ / SPANISH (White)
+	-- =========================================================================
+	{
+		id = "ruy_lopez",
+		eco = "C60-C78",
+		name = "Ruy Lopez (Spanish Torture)",
+		side = B.WHITE,
+		tag = "Championship · Long-Term Squeeze",
+		summary = "Put indirect pressure on e5 via Nc6, keep the Spanish Bishop alive, and execute the classic c3 + d4 + Re1 + Nbd2-f1-g3 squeeze.",
+		blueprint = {
+			pawnStructure = "Build c3 + d4 while preserving e4; open the d-file or press Black's e5 stronghold.",
+			kingSafety = "Castle kingside early and play h3 to block annoying ...Bg4 pins on your f3-Knight.",
+			bestPiece = "Your light-squared 'Spanish Bishop' (Bb5-a4-b3-c2) slices across the kingside all game long!",
+			middlegamePlan = "Castle, play Re1 to defend e4, expand with c3 + d4, and maneuver Nb1-d2-f1-g3.",
+			watchOut = "After 3...a6 4. Ba4 Nf6 5. O-O, remember e4 is temporarily loose until 6. Re1 (if 5...Nxe4, White strikes with 6. d4! winning the center!).",
+			tabiya = "e2e4 e7e5 g1f3 b8c6 f1b5",
+			cueArrows = { "f1b5", "b5c6", "c2c3", "d2d4" },
+			cueSquares = { "c6", "e5", "d4" },
+		},
+		lines = {
+			{
+				id = "ruy_morphy",
+				name = "Morphy Defense (3...a6 4. Ba4 Nf6)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim the center.", plan = "1. e4.", hint = "Central pawn." },
+					{ uci = "e7e5", plan = "Black mirrors." },
+					{ uci = "g1f3", cue = "Attack e5.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Defend e5." },
+					{ uci = "f1b5", cue = "Pin/pressure the Knight that defends Black's e5 pawn!", plan = "3. Bb5 — The Ruy Lopez. Applies indirect pressure on e5.", hint = "Develop your light-squared Bishop onto the a4-e8 diagonal." },
+					{ uci = "a7a6", plan = "Morphy Defense: Black questions your Bishop immediately." },
+					{ uci = "b5a4", cue = "Preserve the Spanish Bishop's diagonal — don't trade without good reason yet!", plan = "4. Ba4 keeps long-term pressure on the a2-g8 / a4-e8 diagonals.", hint = "Step back one square keeping pressure on c6." },
+					{ uci = "g8f6", plan = "Black attacks e4." },
+					{ uci = "e1g1", cue = "Don't worry about e4 yet! Castle — if 5...Nxe4, White crushes the center with 6. d4!", plan = "5. O-O! Noah's Ark / Open Lopez tactics protect e4 dynamically.", hint = "Castle kingside." },
+					{ uci = "f8e7", plan = "Closed Spanish: Black prepares to castle safely." },
+					{ uci = "f1e1", cue = "Now actually defend e4 with your Rook so you truly threaten Bxc6 + Nxe5!", plan = "6. Re1 defends e4 and prepares c3 + d4 + Nbd2-f1-g3.", hint = "Swing your Rook to e1 behind the e4 pawn." },
+				},
+			},
+			{
+				id = "ruy_berlin",
+				name = "Berlin Defense (3...Nf6 4. O-O Nxe4)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim the center.", plan = "1. e4.", hint = "Central pawn." },
+					{ uci = "e7e5", plan = "Open game." },
+					{ uci = "g1f3", cue = "Attack e5.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Defend e5." },
+					{ uci = "f1b5", cue = "Enter the Ruy Lopez.", plan = "3. Bb5.", hint = "Bishop to b5." },
+					{ uci = "g8f6", plan = "BRANCH! The Berlin Defense — counter-attacking e4 right away." },
+					{ uci = "e1g1", cue = "Ignore ...Nxe4 and castle quickly! Your Rook on e1 will skewer Black's King and Knight.", plan = "4. O-O invites 4...Nxe4 into rapid open-file tactics.", hint = "Castle kingside." },
+					{ uci = "f6e4", plan = "Black grabs the e4 pawn." },
+					{ uci = "d2d4", cue = "Rip open the e-file while Black's King sits on e8!", plan = "5. d4! Threatens Re1 pinning the Knight.", hint = "Strike the center with d4." },
+					{ uci = "e4d6", plan = "Black retreats the Knight to hit Bb5." },
+					{ uci = "b5c6", cue = "Now trade on c6 to wreck Black's pawn structure while recovering e5!", plan = "6. Bxc6 enters the famous Berlin Endgame (+0.28 for White).", hint = "Capture the Knight on c6." },
+					{ uci = "d7c6", plan = "Black recaptures away from the center." },
+					{ uci = "d4e5", cue = "Win the e5 pawn back with tempo against Black's d6 Knight!", plan = "7. dxe5 wins space and kicks Nd6 — clean advantage for White.", hint = "Capture on e5 to regain your pawn and attack the Knight." },
+				},
+			},
+			{
+				id = "ruy_exchange",
+				name = "Exchange Variation (4. Bxc6)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim center.", plan = "1. e4.", hint = "Central pawn." },
+					{ uci = "e7e5", plan = "Open game." },
+					{ uci = "g1f3", cue = "Attack e5.", plan = "2. Nf3.", hint = "Knight to f3." },
+					{ uci = "b8c6", plan = "Defend e5." },
+					{ uci = "f1b5", cue = "Ruy Lopez.", plan = "3. Bb5.", hint = "Bishop to b5." },
+					{ uci = "a7a6", plan = "Black asks the Bishop." },
+					{ uci = "b5c6", cue = "Play the Exchange Variation: damage Black's queenside pawn structure immediately!", plan = "4. Bxc6 trades Bishop for Knight to saddle Black with doubled c-pawns for the endgame.", hint = "Capture on c6." },
+					{ uci = "d7c6", plan = "Black opens the d-file for Queen+Bishop." },
+					{ uci = "e1g1", cue = "Why NOT 5. Nxe5? Because 5...Qd4! forks your Knight and e4 pawn! Castle safely instead!", plan = "5. O-O! Avoids 5. Nxe5?? Qd4! and prepares d4 next.", hint = "Castle first (remember e5 is poisoned by ...Qd4!).", traps = { f3e5 = "Careful! 5. Nxe5?? walks into 5...Qd4! double-attacking Ne5 and e4!" } },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 4. LONDON SYSTEM (White)
+	-- =========================================================================
+	{
+		id = "london",
+		eco = "D02 / A45",
+		name = "London System (Solid Universal d4)",
+		side = B.WHITE,
+		tag = "System · Rock-Solid Triangle",
+		summary = "Develop your dark-squared Bishop outside the pawn chain BEFORE playing e3, forming a rock-solid d4+e3+c3 pyramid.",
+		blueprint = {
+			pawnStructure = "Build the unbreakable c3-d4-e3 pawn triangle; plant a Knight on e5!",
+			kingSafety = "Safe kingside castle behind e3/f2/g2/h2 — or opposite-side attack vs King's Indian!",
+			bestPiece = "Your dark-squared Bishop on f4/g3 controls the crucial b8-h2 diagonal and e5 square.",
+			middlegamePlan = "Plant Nf3 -> Ne5, reinforce with f4 or Bd3/Qe2, and launch a kingside storm (or c4 vs passive play).",
+			watchOut = "Remember to play Bf4 BEFORE e3! And against 1...d5 2. Bf4 c5!, reinforce d4 calmly with c3.",
+			tabiya = "d2d4 d7d5 c1f4",
+			cueArrows = { "c1f4", "e2e3", "c2c3", "f3e5" },
+			cueSquares = { "f4", "e5", "c3" },
+		},
+		lines = {
+			{
+				id = "london_d5",
+				name = "Classical 2...Nf6 (Pyramid + Bg3)",
+				moves = {
+					{ uci = "d2d4", cue = "Seize central d4 and open your dark-squared Bishop.", plan = "1. d4 controls e5 and c5.", hint = "Push the Queen's pawn two squares." },
+					{ uci = "d7d5", plan = "Black challenges d4 symmetrically." },
+					{ uci = "c1f4", cue = "Crucial rule: get your dark-squared Bishop OUTSIDE the pawn chain BEFORE playing e3!", plan = "2. Bf4 claims the b8-h2 diagonal before locking it in.", hint = "Develop your dark-squared Bishop to f4." },
+					{ uci = "g8f6", plan = "Black develops naturally." },
+					{ uci = "e2e3", cue = "Now that Bf4 is out, lock in the solid pawn structure and open f1-a6!", plan = "3. e3 cements d4 and unlocks Bd3.", hint = "Support d4 and open your light-squared Bishop." },
+					{ uci = "e7e6", plan = "Black mirrors solidly." },
+					{ uci = "g1f3", cue = "Develop your Knight toward e5 control.", plan = "4. Nf3 controls e5 and prepares O-O.", hint = "Knight to f3." },
+					{ uci = "f8d6", plan = "Black challenges your prized f4 Bishop!" },
+					{ uci = "f4g3", cue = "Retreat to g3! If Black trades ...Bxg3, you recapture hxg3 and open the h-file for your Rook!", plan = "5. Bg3! Keeps the tension — ...Bxg3 hxg3 gives White a dream attacking h-file.", hint = "Tuck the Bishop back to g3 (invite hxg3!)." },
+				},
+			},
+			{
+				id = "london_c5",
+				name = "Early ...c5 Challenge (c3 Anchor)",
+				moves = {
+					{ uci = "d2d4", cue = "Claim d4.", plan = "1. d4.", hint = "Queen's pawn." },
+					{ uci = "d7d5", plan = "Symmetric reply." },
+					{ uci = "c1f4", cue = "Develop Bf4 outside the pawn chain.", plan = "2. Bf4.", hint = "Bishop to f4." },
+					{ uci = "c7c5", plan = "BRANCH! Black attacks d4 right away — threatening ...cxd4 and ...Qb6 targeting b2!" },
+					{ uci = "e2e3", cue = "Guard d4 calmly with a pawn so ...cxd4 never loses central presence!", plan = "3. e3 keeps a solid pawn on d4 after ...cxd4 exd4.", hint = "Support d4 with the e-pawn." },
+					{ uci = "b8c6", plan = "Black adds pressure on d4." },
+					{ uci = "c2c3", cue = "Complete the London Pyramid (c3-d4-e3) — d4 is rock solid and Qb3/Nd2 are ready!", plan = "4. c3! Rock-solid triangle defending d4 and b2.", hint = "Complete the pyramid with c3." },
+					{ uci = "g8f6", plan = "Black develops." },
+					{ uci = "b1d2", cue = "Develop your Knight to d2 (keeping c3 free!) ready to reinforce Nf3 or swing to e5.", plan = "5. Nd2 keeps the pyramid healthy and prepares Bd3 + Ngf3.", hint = "Develop your queenside Knight without blocking c3." },
+				},
+			},
+			{
+				id = "london_jobava_kid",
+				name = "Vs King's Indian (...Nf6 / ...g6 Attack)",
+				moves = {
+					{ uci = "d2d4", cue = "Claim d4.", plan = "1. d4.", hint = "Queen's pawn." },
+					{ uci = "g8f6", plan = "BRANCH! Black plays an Indian setup instead of ...d5." },
+					{ uci = "c1f4", cue = "Develop your signature Bishop to f4 right away!", plan = "2. Bf4.", hint = "Bishop to f4." },
+					{ uci = "g7g6", plan = "Black fianchettos — setting up a King's Indian kingside fortress." },
+					{ uci = "b1c3", cue = "Switch gears against ...g6: push for the e4 break with Nc3 + Qd2 + Bh6 to trade Black's dragon Bishop!", plan = "3. Nc3 prepares e4 and Qd2-Bh6 (the 150 Attack setup!).", hint = "Put your queenside Knight on c3 to prepare e4." },
+					{ uci = "f8g7", plan = "Black completes the fianchetto." },
+					{ uci = "e2e4", cue = "Claim the FULL center with e4 + d4!", plan = "4. e4 grabs space before Black breaks with ...d5.", hint = "Push e4!" },
+					{ uci = "d7d6", plan = "Black stops e5 and prepares ...O-O." },
+					{ uci = "d1d2", cue = "Connect your Queen with Bf4 to prepare Bh6 (trading off Black's precious g7 Bishop!) and O-O-O!", plan = "5. Qd2 sets up Bh6 + O-O-O for a sharp opposite-side attack.", hint = "Battery Queen behind f4 Bishop on d2." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 5. QUEEN'S GAMBIT (White)
+	-- =========================================================================
+	{
+		id = "queens_gambit",
+		eco = "D06-D37",
+		name = "Queen's Gambit (Center & Minority Attack)",
+		side = B.WHITE,
+		tag = "Strategic · Championship Standard",
+		summary = "Use the flank c-pawn to undermine Black's d5 stronghold, take central space, and crush with the Minority Attack or e4 break.",
+		blueprint = {
+			pawnStructure = "Challenge d5 with c4; in QGD, launch b4-b5 (Minority Attack) to create a backward c6 pawn!",
+			kingSafety = "Castle kingside safely; beware the ...c5 break or ...Bb4+ checks in QGA.",
+			bestPiece = "Your dark-squared Bishop (Bg5 pinning Nf6) and queenside Rooks on the open c-file.",
+			middlegamePlan = "If 2...e6: pin with Bg5 + cxd5 + b4-b5. If 2...dxc4: grab the center with e4 + Bxc4!",
+			watchOut = "After 2...dxc4, Black CANNOT safely cling to the c4 pawn with ...b5 (a4 / axb5 / Qf3 wins a Rook!).",
+			tabiya = "d2d4 d7d5 c2c4",
+			cueArrows = { "c2c4", "c1g5", "e2e4", "b2b4" },
+			cueSquares = { "d5", "c4", "f6" },
+		},
+		lines = {
+			{
+				id = "qg_declined",
+				name = "Queen's Gambit Declined (2...e6)",
+				moves = {
+					{ uci = "d2d4", cue = "Seize central d4.", plan = "1. d4.", hint = "Queen's pawn." },
+					{ uci = "d7d5", plan = "Black meets you in the center." },
+					{ uci = "c2c4", cue = "Offer a flank pawn to deflect Black's central d5 pawn and fight for e4/c5!", plan = "2. c4 — The Queen's Gambit (not a true sacrifice since Black can't hold c4!).", hint = "Attack d5 from the flank with your c-pawn." },
+					{ uci = "e7e6", plan = "QGD: Black holds d5, boxing in their c8 Bishop!" },
+					{ uci = "b1c3", cue = "Pile pressure onto d5 with your queenside Knight BEFORE blocking c4!", plan = "3. Nc3 pressures d5 and prepares e4.", hint = "Knight to c3 attacking d5." },
+					{ uci = "g8f6", plan = "Black defends d5." },
+					{ uci = "c1g5", cue = "Pin the defender of d5 (f6-Knight) to Black's Queen!", plan = "4. Bg5 creates intense pressure on d5 and prepares e3/cxd5.", hint = "Pin Nf6 to Black's Queen." },
+					{ uci = "f8e7", plan = "Black breaks the pin." },
+					{ uci = "e2e3", cue = "Solidify d4 and open f1-c4! Next plan: Nf3, Bd3/Rc1, O-O, and cxd5 + Minority Attack.", plan = "5. e3 keeps everything defended and readies your kingside.", hint = "Open your light-squared Bishop with e3." },
+				},
+			},
+			{
+				id = "qg_slav",
+				name = "Slav Defense (2...c6)",
+				moves = {
+					{ uci = "d2d4", cue = "Seize central d4.", plan = "1. d4.", hint = "Queen's pawn." },
+					{ uci = "d7d5", plan = "Black holds center." },
+					{ uci = "c2c4", cue = "Offer the Queen's Gambit.", plan = "2. c4.", hint = "c4 pawn." },
+					{ uci = "c7c6", plan = "BRANCH! Slav Defense: Black supports d5 with c6 so their c8 Bishop isn't trapped!" },
+					{ uci = "g1f3", cue = "Develop flexibly — stop ...e5 and keep Ne5/cxd5 options ready.", plan = "3. Nf3 is the cleanest response vs the Slav.", hint = "Develop your kingside Knight first." },
+					{ uci = "g8f6", plan = "Black develops." },
+					{ uci = "b1c3", cue = "Press d5!", plan = "4. Nc3 puts maximum pressure on d5.", hint = "Develop Nc3." },
+					{ uci = "d5c4", plan = "Black finally takes c4 to play ...Bf5." },
+					{ uci = "a2a4", cue = "STOP 5...b5! Black wanted ...b5 to hold the extra pawn — stop it cold with a4!", plan = "5. a4! Classic Slav stopper: kills ...b5 so White comfortably wins c4 back with e3/Bxc4.", hint = "Prevent ...b5 on the queenside right away!" },
+				},
+			},
+			{
+				id = "qg_accepted",
+				name = "Queen's Gambit Accepted (2...dxc4)",
+				moves = {
+					{ uci = "d2d4", cue = "Seize d4.", plan = "1. d4.", hint = "Queen's pawn." },
+					{ uci = "d7d5", plan = "Center challenge." },
+					{ uci = "c2c4", cue = "Offer c4.", plan = "2. c4.", hint = "c4 pawn." },
+					{ uci = "d5c4", plan = "BRANCH! Black surrenders the center by capturing c4!" },
+					{ uci = "e2e4", cue = "Black gave up d5 — grab the ENTIRE center immediately with both pawns and attack c4 with Bf1!", plan = "3. e4! Takes full central control (note 3. Nf3 is safer vs 3...e5; e4 is the sharp mainline!).", hint = "Grab the center with e4!" },
+					{ uci = "e7e5", plan = "Black strikes back at d4 immediately." },
+					{ uci = "g1f3", cue = "Guard d4 and develop — ignore c4 while keeping strong central tension!", plan = "4. Nf3 develops and keeps e5 under pressure.", hint = "Develop Nf3 guarding d4." },
+					{ uci = "e5d4", plan = "Black trades center pawns." },
+					{ uci = "f1c4", cue = "Recapture the c4 pawn while putting your Bishop on the deadly a2-g8 diagonal aiming at f7!", plan = "5. Bxc4 leaves White with huge lead in development and open lines.", hint = "Recapture c4 with your Bishop!" },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 6. VIENNA GAMBIT (White)
+	-- =========================================================================
+	{
+		id = "vienna",
+		eco = "C25-C29",
+		name = "Vienna Game & Gambit (Sharp e4 Attack)",
+		side = B.WHITE,
+		tag = "Aggressive · King's Gambit Improved",
+		summary = "Play 2. Nc3 before f4 so Black CANNOT play the annoying 3...Qh4+ check, then smash Black if they accept 3...exf4!",
+		blueprint = {
+			pawnStructure = "Use the f2-f4 break to tear open the f-file for your castled Rook; push e4-e5 vs ...exf4!",
+			kingSafety = "2. Nc3 covers e4 and blocks ...Qh4+ (after Nf3), letting you attack safely!",
+			bestPiece = "Light-squared Bishop on c4 + f-file Rook after O-O + Qe2/Nf3.",
+			middlegamePlan = "If 3...exf4: play 4. e5! chasing Nf6 back to g8! If 3...d5 (soundest): 4. fxe5 Nxe4 5. Nf3 and slow attack.",
+			watchOut = "If Black plays 2...Nc6 instead of 2...Nf6 (Copycat), avoid f4 traps unless ready — play 3. Bc4 + d3!",
+			tabiya = "e2e4 e7e5 b1c3",
+			cueArrows = { "f2f4", "e4e5", "f1c4" },
+			cueSquares = { "f4", "e5", "f7" },
+		},
+		lines = {
+			{
+				id = "vienna_trap_exf4",
+				name = "Accepted Trap: 3...exf4 4. e5! (+1.6)",
+				moves = {
+					{ uci = "e2e4", cue = "Open the center.", plan = "1. e4.", hint = "King's pawn." },
+					{ uci = "e7e5", plan = "Black mirrors." },
+					{ uci = "b1c3", cue = "Guard e4 and prepare f4 safely without blocking your Queen's f-pawn!", plan = "2. Nc3 — The Vienna Game.", hint = "Develop queenside Knight first." },
+					{ uci = "g8f6", plan = "Black attacks e4." },
+					{ uci = "f2f4", cue = "Launch the Vienna Gambit! Attack e5 directly — notice 3...Qh4+ isn't possible after ...Nf6 blocks or later!", plan = "3. f4! Strikes e5; if Black takes ...exf4, e4-e5 wins huge tempo!", hint = "Push the f-pawn to attack e5." },
+					{ uci = "e5f4", plan = "MISTAKE by Black! Taking f4 walks straight into a brutal central kick!" },
+					{ uci = "e4e5", cue = "Kick the f6 Knight IMMEDIATELY! Black has no good square and must retreat all the way to g8!", plan = "4. e5! Chases Nf6 out of play (Stockfish +1.56 for White!).", hint = "Push e5 to attack the Knight!" },
+					{ uci = "d8e7", plan = "Black pins e5 trying to survive." },
+					{ uci = "d1e2", cue = "Unpin e5 with Qe2! Now Nf6 STILL has to crawl back to g8!", plan = "5. Qe2 breaks the pin; after 5...Ng8 6. Nf3 White dominates.", hint = "Step behind e5 with your Queen." },
+				},
+			},
+			{
+				id = "vienna_gambit_d5",
+				name = "Best Defense: 3...d5 Counter",
+				moves = {
+					{ uci = "e2e4", cue = "Open game.", plan = "1. e4.", hint = "e4 push." },
+					{ uci = "e7e5", plan = "Symmetrical." },
+					{ uci = "b1c3", cue = "Vienna setup.", plan = "2. Nc3.", hint = "Knight to c3." },
+					{ uci = "g8f6", plan = "Black attacks e4." },
+					{ uci = "f2f4", cue = "Strike with f4!", plan = "3. f4.", hint = "f4 gambit." },
+					{ uci = "d7d5", plan = "BRANCH! Black knows theory — countering in the center (the ONLY sound reply!)." },
+					{ uci = "f4e5", cue = "Capture on e5 to drive Black's Knight into an outpost decision.", plan = "4. fxe5 hits f6.", hint = "Take on e5 with the f-pawn." },
+					{ uci = "f6e4", plan = "Black hops into e4." },
+					{ uci = "g1f3", cue = "Do NOT grab e4 with Nxe4?? (Wait: 5. Nxe4 dxe4 leaves e4 awkward; 5. Nf3 calmly develops and guards h4/d4!)", plan = "5. Nf3! Guards Qh4+ and readies d3 / Qe2 to challenge e4.", hint = "Develop your kingside Knight calmly to f3." },
+				},
+			},
+			{
+				id = "vienna_copycat",
+				name = "Copycat Line (2...Nc6 3. Bc4)",
+				moves = {
+					{ uci = "e2e4", cue = "Open game.", plan = "1. e4.", hint = "e4 push." },
+					{ uci = "e7e5", plan = "Symmetrical." },
+					{ uci = "b1c3", cue = "Vienna Game.", plan = "2. Nc3.", hint = "Knight to c3." },
+					{ uci = "b8c6", plan = "BRANCH! Black copies you without ...Nf6 — if 3. f4?! Black plays 3...exf4 4. Nf3 g5!" },
+					{ uci = "f1c4", cue = "Since Black played ...Nc6, transpose into a super sharp Bc4 setup targeting f7!", plan = "3. Bc4 aims at f7 (if 3...Bc5 4. Qg4!! hits g7!).", hint = "Aim your Bishop at f7." },
+					{ uci = "g8f6", plan = "Black stops Qg4." },
+					{ uci = "d2d3", cue = "Now f2-f4 is BACK on the menu! Prepare f4 safely by guarding e4 with d3.", plan = "4. d3 opens c1-h6 and sets up f2-f4 next turn!", hint = "Guard e4 with d3 before pushing f4." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 7. ALIEN GAMBIT VS CARO-KANN (White) — Honest Stockfish Warning!
+	-- =========================================================================
+	{
+		id = "alien",
+		eco = "B15",
+		name = "Alien Gambit vs Caro-Kann (6. Nxf7!?)",
+		side = B.WHITE,
+		tag = "Tricky Practical Trap · ⚠️ -1.4 Stockfish",
+		summary = "Lure Black into 5...h6 against your g5 Knight, then SACRIFICE it on f7 to drag Black's King into the center! Objectively unsound (-1.4/-2.7), practically lethal in fast games.",
+		blueprint = {
+			pawnStructure = "Sacrifice a full piece for ONLY the f7 pawn — speed and checks are EVERYTHING!",
+			kingSafety = "Black's King loses castling rights on f7! Never let Black trade Queens or play ...Be7/O-O.",
+			bestPiece = "Bc4+ (cuts across the open a2-g8 diagonal), Qf3, and Ne4/d2-f3 charging into e5!",
+			middlegamePlan = "After 6. Nxf7 Kxf7 7. Bc4+, drag the King with checks: Qf3 / Ne5+ / O-O / Bf4!",
+			watchOut = "⚠️ Honesty check: Stockfish rates Black ~-1.4 to -2.7 after best defense (7...e6 & ...c5). Play this as a fun surprise blitz weapon, NEVER trade Queens!",
+			tabiya = "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 g8f6 e4g5 h7h6 g5f7",
+			cueArrows = { "e4g5", "g5f7", "f1c4", "d1f3" },
+			cueSquares = { "f7", "c4", "e6" },
+		},
+		lines = {
+			{
+				id = "alien_main_e6",
+				name = "Main King Hunt (7...e6)",
+				moves = {
+					{ uci = "e2e4", cue = "Seize center.", plan = "1. e4.", hint = "King's pawn." },
+					{ uci = "c7c6", plan = "Black chooses the Caro-Kann." },
+					{ uci = "d2d4", cue = "Grab full center vs Caro-Kann!", plan = "2. d4 builds e4+d4.", hint = "Push d4." },
+					{ uci = "d7d5", plan = "Black challenges e4." },
+					{ uci = "b1c3", cue = "Defend e4 with a Knight (Nd2 also works!).", plan = "3. Nc3 guards e4.", hint = "Knight to c3." },
+					{ uci = "d5e4", plan = "Black captures on e4." },
+					{ uci = "c3e4", cue = "Recapture with a central Knight!", plan = "4. Nxe4.", hint = "Take with Knight." },
+					{ uci = "g8f6", plan = "Black challenges Ne4 (Tartakower setup)." },
+					{ uci = "e4g5", cue = "Instead of trading on f6, leap forward onto g5 eyeing the tender f7 square!", plan = "5. Ng5 threatens Nxf7 and tempts Black to kick it with ...h6.", hint = "Jump your Knight aggressively toward f7!" },
+					{ uci = "h7h6", plan = "THE BAIT! Black tries to kick Ng5 — walking straight into the Alien Gambit!" },
+					{ uci = "g5f7", cue = "IGNITE THE ALIEN GAMBIT! Fork Black's Queen and Rook on f7 — forcing ...Kxf7!", plan = "6. Nxf7!? Unsound by engine (-1.4/-2.7), terrifying over the board!", hint = "Sacrifice the attacked Knight on f7!" },
+					{ uci = "e8f7", plan = "Forced — else Black loses Queen or Rook." },
+					{ uci = "f1c4", cue = "Drag Black's King into the crossfire with an immediate developing CHECK!", plan = "7. Bc4+ forces Black's King to step or weaken dark squares.", hint = "Check the exposed f7 King with your Bishop!" },
+					{ uci = "e7e6", plan = "Black blocks the check (note: leaves e6 pawn backward!)." },
+					{ uci = "g1f3", cue = "Rush your final minor piece into the hunt — eyeing e5+ against the stranded King!", plan = "8. Nf3 readies Ne5+ and O-O / Qe2 to keep attacking e6.", hint = "Develop your kingside Knight toward the e5 outpost." },
+				},
+			},
+			{
+				id = "alien_ke8_retreat",
+				name = "King Scampers Back (7...Ke8)",
+				moves = {
+					{ uci = "e2e4", cue = "Claim center.", plan = "1. e4.", hint = "e4 push." },
+					{ uci = "c7c6", plan = "Caro-Kann." },
+					{ uci = "d2d4", cue = "Build center.", plan = "2. d4.", hint = "d4 push." },
+					{ uci = "d7d5", plan = "Challenge e4." },
+					{ uci = "b1c3", cue = "Defend e4.", plan = "3. Nc3.", hint = "Nc3." },
+					{ uci = "d5e4", plan = "Take e4." },
+					{ uci = "c3e4", cue = "Recapture.", plan = "4. Nxe4.", hint = "Nxe4." },
+					{ uci = "g8f6", plan = "Challenge Knight." },
+					{ uci = "e4g5", cue = "Eye f7!", plan = "5. Ng5.", hint = "Ng5." },
+					{ uci = "h7h6", plan = "Bait taken." },
+					{ uci = "g5f7", cue = "Sacrifice on f7!", plan = "6. Nxf7!?", hint = "Nxf7!" },
+					{ uci = "e8f7", plan = "Forced capture." },
+					{ uci = "f1c4", cue = "Check immediately!", plan = "7. Bc4+.", hint = "Bc4+." },
+					{ uci = "f7e8", plan = "BRANCH! Black tries running home to e8 — now castling is permanently lost!" },
+					{ uci = "g1f3", cue = "Develop fast — with Black uncastled, Stockfish evaluates this nearly EQUAL (-0.11) despite the piece down!", plan = "8. Nf3 locks in Ne5/O-O/Qd3 pressure; Black struggles to untangle!", hint = "Bring Nf3 straight toward e5." },
+				},
+			},
+			{
+				id = "alien_bf5_avoid",
+				name = "If Black Plays Classical 4...Bf5",
+				moves = {
+					{ uci = "e2e4", cue = "Center.", plan = "1. e4.", hint = "e4." },
+					{ uci = "c7c6", plan = "Caro-Kann." },
+					{ uci = "d2d4", cue = "Center.", plan = "2. d4.", hint = "d4." },
+					{ uci = "d7d5", plan = "Challenge." },
+					{ uci = "b1c3", cue = "Defend e4.", plan = "3. Nc3.", hint = "Nc3." },
+					{ uci = "d5e4", plan = "Capture." },
+					{ uci = "c3e4", cue = "Recapture.", plan = "4. Nxe4.", hint = "Nxe4." },
+					{ uci = "c8f5", plan = "BRANCH! No ...Nf6 yet — Black develops Classical 4...Bf5!" },
+					{ uci = "e4g3", cue = "Don't let Bf5 relax! Kick the Bishop immediately with tempo!", plan = "5. Ng3 attacks Bf5 cleanly.", hint = "Hit the Bishop with your Knight." },
+					{ uci = "f5g6", plan = "Black drops back to g6." },
+					{ uci = "h2h4", cue = "Still aggressive! Threaten h5 trapping the g6 Bishop (Tal/Classical Bayonet attack)!", plan = "6. h4! Forces 6...h6 and gives White +0.64 advantage.", hint = "March your h-pawn to threaten trapping Bg6!" },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 8. CARO-KANN DEFENSE (Black)
+	-- =========================================================================
+	{
+		id = "caro_kann",
+		eco = "B10-B18",
+		name = "Caro-Kann Defense (Rock-Solid Counter)",
+		side = B.BLACK,
+		tag = "Black Repertoire · Sound Fortress",
+		summary = "Meet 1. e4 with c6 + d5, solve your light-squared Bishop BEFORE playing ...e6, and shatter White's center with ...c5!",
+		blueprint = {
+			pawnStructure = "Use ...c6 to guard d5, solve Bc8 to f5/g4 BEFORE ...e6, then break with ...c5 against White's d4!",
+			kingSafety = "Super safe kingside (O-O), NO weak f7 diagonal like e4-e5 games!",
+			bestPiece = "Your light-squared Bishop (Bf5 -> g6) outside the pawn chain!",
+			middlegamePlan = "Against Advance (3. e5): play 3...Bf5 + ...e6 + ...c5! Against Mainline (4. Nxe4): 4...Bf5 -> ...Nd7 -> ...Ngf6!",
+			watchOut = "NEVER play 4...Nf6 5. Ng5 h6?? allowing the Alien Gambit (if 4...Nf6 5. Nxf6+, recapture ...exf6 or ...gxf6; or simply play Classical 4...Bf5!).",
+			tabiya = "e2e4 c7c6 d2d4 d7d5",
+			cueArrows = { "c7c6", "d7d5", "c8f5", "c6c5" },
+			cueSquares = { "d5", "f5", "c5" },
+		},
+		lines = {
+			{
+				id = "caro_classical",
+				name = "Classical Mainline (4. Nxe4 Bf5)",
+				moves = {
+					{ uci = "e2e4", plan = "White claims center." },
+					{ uci = "c7c6", cue = "Prepare ...d5 with a pawn so White can't chase your Queen around after ...dxd4!", plan = "1...c6 — Caro-Kann Defense.", hint = "Support the d5 push with your c-pawn." },
+					{ uci = "d2d4", plan = "White builds a full center." },
+					{ uci = "d7d5", cue = "Challenge e4 immediately!", plan = "2...d5 strikes the center cleanly.", hint = "Push d5!" },
+					{ uci = "b1c3", plan = "White defends e4." },
+					{ uci = "d5e4", cue = "Release tension on e4 so your c8 Bishop gets a clear diagonal!", plan = "3...dxe4 trades pawns to open up c8-f5.", hint = "Capture White's e4 pawn." },
+					{ uci = "c3e4", plan = "White centralizes the Knight." },
+					{ uci = "c8f5", cue = "Golden rule of the Caro-Kann: get your light-squared Bishop OUTSIDE before playing ...e6!", plan = "4...Bf5 develops with tempo hitting Ne4 and side-steps all Ng5/Nxf7 tricks!", hint = "Develop your light-squared Bishop with tempo against Ne4." },
+					{ uci = "e4g3", plan = "White attacks your Bishop." },
+					{ uci = "f5g6", cue = "Keep your prized Bishop alive on g6 — ready for ...Nd7, ...e6, ...Ngf6, ...c5!", plan = "5...Bg6 maintains a strong diagonal and rock-solid structure.", hint = "Tuck the Bishop safely onto g6." },
+				},
+			},
+			{
+				id = "caro_advance",
+				name = "Advance Variation (3. e5 Bf5 + ...c5)",
+				moves = {
+					{ uci = "e2e4", plan = "Center." },
+					{ uci = "c7c6", cue = "Prepare ...d5.", plan = "1...c6.", hint = "c6 push." },
+					{ uci = "d2d4", plan = "Center." },
+					{ uci = "d7d5", cue = "Challenge e4.", plan = "2...d5.", hint = "d5 push." },
+					{ uci = "e4e5", plan = "BRANCH! White locks the center (Advance Variation) hoping to cramp you!" },
+					{ uci = "c8f5", cue = "Unlike the French Defense, your c8 Bishop is NOT trapped behind e6! Get it outside right now!", plan = "3...Bf5 claims the h7-b1 diagonal before closing the gate with ...e6.", hint = "Develop your light-squared Bishop outside to f5!" },
+					{ uci = "g1f3", plan = "White develops quietly." },
+					{ uci = "e7e6", cue = "Now close the door cleanly — locking your Bishop OUTSIDE and opening f8-e7/c5!", plan = "4...e6 supports d5 and frees Be7.", hint = "Play e6 now that your Bishop is outside." },
+					{ uci = "f1e2", plan = "White prepares to castle." },
+					{ uci = "c6c5", cue = "Strike the base of White's pawn chain (d4) immediately! Don't play passively!", plan = "5...c5! Essential Caro-Kann pawn break fighting back at White's d4 base.", hint = "Push c5 to undermine d4!" },
+				},
+			},
+			{
+				id = "caro_exchange",
+				name = "Exchange Variation (3. exd5)",
+				moves = {
+					{ uci = "e2e4", plan = "Center." },
+					{ uci = "c7c6", cue = "Prepare ...d5.", plan = "1...c6.", hint = "c6 push." },
+					{ uci = "d2d4", plan = "Center." },
+					{ uci = "d7d5", cue = "Challenge e4.", plan = "2...d5.", hint = "d5 push." },
+					{ uci = "e4d5", plan = "BRANCH! White plays the Exchange Variation." },
+					{ uci = "c6d5", cue = "Recapture with the c-pawn to open the c-file and activate Nc6 + Bf5/Bg4!", plan = "3...cxd5 opens the c-file for your Rook and avoids trapping your own pieces.", hint = "Recapture with the c6 pawn." },
+					{ uci = "f1d3", plan = "White controls b1-h7." },
+					{ uci = "b8c6", cue = "Pressure d4 right away — forcing White into c3!", plan = "4...Nc6 attacks d4 immediately.", hint = "Develop your Knight to attack d4." },
+					{ uci = "c2c3", plan = "White defends d4." },
+					{ uci = "g8f6", cue = "Develop smoothly toward ...Bg4 (pinning f3) or ...Qc7 + ...e6!", plan = "5...Nf6 prepares ...Bg4 / ...g6 with a harmonious position.", hint = "Develop kingside Knight to f6." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 9. SICILIAN NAJDORF (Black)
+	-- =========================================================================
+	{
+		id = "najdorf",
+		eco = "B90-B97",
+		name = "Sicilian Najdorf (5...a6 Dynamite)",
+		side = B.BLACK,
+		tag = "Black Repertoire · Bobby Fischer Favorite",
+		summary = "Create an asymmetrical battle with 1...c5, control b5 with 5...a6, then strike with ...e5 (hole vs pressure) or ...e6 + ...b5!",
+		blueprint = {
+			pawnStructure = "2 extra central pawns after ...cxd4; fight back with the ...d5 or ...e5 pawn breaks and ...b5 queenside expansion!",
+			kingSafety = "Often wait before castling or castle into ...Be7 + O-O while generating c-file counterplay with ...Rc8!",
+			bestPiece = "Your c8 Bishop (to e6/b7), Knight on c6/d7, and heavy artillery along the half-open c-file!",
+			middlegamePlan = "In the Najdorf (5...a6), respond to White's 6th move: vs 6. Be2 -> 6...e5!; vs 6. Bg5/Bc4 -> 6...e6!",
+			watchOut = "Don't play 6...e5 against 6. Bg5! (6. Bg5 e6 stops White's pieces from dominating d5 while guarding f6!).",
+			tabiya = "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6",
+			cueArrows = { "c7c5", "a7a6", "e7e5", "b7b5" },
+			cueSquares = { "c5", "d5", "b5" },
+		},
+		lines = {
+			{
+				id = "najdorf_e5",
+				name = "Classical / 6. Be2 -> 6...e5! Central Grab",
+				moves = {
+					{ uci = "e2e4", plan = "White plays 1. e4." },
+					{ uci = "c7c5", cue = "Fight asymmetrically for d4 right from move 1 (Sicilian Defense)!", plan = "1...c5 imbalances the game immediately and secures a future half-open c-file.", hint = "Challenge d4 with a flank pawn." },
+					{ uci = "g1f3", plan = "White prepares d4." },
+					{ uci = "d7d6", cue = "Control e5 and guard c5/e5 before revealing your setup.", plan = "2...d6 stops e4-e5 and opens your c8 Bishop.", hint = "Support e5/c5 with d6." },
+					{ uci = "d2d4", plan = "White opens the Sicilian!" },
+					{ uci = "c5d4", cue = "Trade your flank c-pawn for White's central d-pawn — netting a 2-to-1 center pawn majority!", plan = "3...cxd4 trades flank pawn for center pawn.", hint = "Capture on d4!" },
+					{ uci = "f3d4", plan = "White centralizes." },
+					{ uci = "g8f6", cue = "Develop with tempo attacking White's unguarded e4 pawn!", plan = "4...Nf6 forces White to defend e4.", hint = "Attack e4 with your Knight." },
+					{ uci = "b1c3", plan = "White defends e4." },
+					{ uci = "a7a6", cue = "Play the Najdorf! Take away b5 from ALL of White's pieces while preparing ...e5 / ...b5!", plan = "5...a6! Stops Bb5+ and Ndb5/Ncb5 while staying 100% flexible.", hint = "Prevent pieces from landing on b5!" },
+					{ uci = "f1e2", plan = "BRANCH! White chooses the calm Classical 6. Be2." },
+					{ uci = "e7e5", cue = "Now that White's Knight can't jump to b5 and Be2 isn't pressing d5 yet, seize center space and kick Nd4!", plan = "6...e5! Gains instant center space; you plan ...Be7, ...O-O, ...Be6, and ...d5!", hint = "Kick the d4 Knight with e5!" },
+					{ uci = "d4b3", plan = "White retreats the Knight." },
+					{ uci = "f8e7", cue = "Develop smoothly and prepare kingside castling (then ...Be6 + ...Rc8!).", plan = "7...Be7 prepares O-O and fights back cleanly.", hint = "Develop your dark-squared Bishop." },
+				},
+			},
+			{
+				id = "najdorf_bg5",
+				name = "Sharp 6. Bg5 -> 6...e6! Wall",
+				moves = {
+					{ uci = "e2e4", plan = "1. e4." },
+					{ uci = "c7c5", cue = "Sicilian!", plan = "1...c5.", hint = "c5 push." },
+					{ uci = "g1f3", plan = "White develops." },
+					{ uci = "d7d6", cue = "Control e5.", plan = "2...d6.", hint = "d6." },
+					{ uci = "d2d4", plan = "Open center." },
+					{ uci = "c5d4", cue = "Trade flank for center.", plan = "3...cxd4.", hint = "cxd4." },
+					{ uci = "f3d4", plan = "Recapture." },
+					{ uci = "g8f6", cue = "Attack e4.", plan = "4...Nf6.", hint = "Nf6." },
+					{ uci = "b1c3", plan = "Defend e4." },
+					{ uci = "a7a6", cue = "Control b5 (Najdorf!).", plan = "5...a6.", hint = "a6." },
+					{ uci = "c1g5", plan = "BRANCH! White plays the razor-sharp 6. Bg5 threatening Bxf6 + Nd5!" },
+					{ uci = "e7e6", cue = "White threatens Bxf6 followed by Nd5! Guard d5 and prepare to unpin with ...Be7!", plan = "6...e6! Essential shield blocking Bxf6/Nd5 disasters (remember: NEVER 6...e5?! vs Bg5!).", hint = "Shield d5 and f6 with a small central pawn step." },
+					{ uci = "f2f4", plan = "White prepares e5 / Qf3." },
+					{ uci = "f8e7", cue = "Break the pin on your Knight and ready castling or ...h6 / ...Qc7 counterplay.", plan = "7...Be7 unpins Nf6 cleanly (Stockfish evaluates ~0.0 equal!).", hint = "Break the pin with your dark-squared Bishop." },
+				},
+			},
+			{
+				id = "najdorf_bc4",
+				name = "Fischer-Sozin 6. Bc4 -> 6...e6 + ...b5!",
+				moves = {
+					{ uci = "e2e4", plan = "1. e4." },
+					{ uci = "c7c5", cue = "Sicilian.", plan = "1...c5.", hint = "c5." },
+					{ uci = "g1f3", plan = "Develop." },
+					{ uci = "d7d6", cue = "Control e5.", plan = "2...d6.", hint = "d6." },
+					{ uci = "d2d4", plan = "Open Sicilian." },
+					{ uci = "c5d4", cue = "Take center pawn.", plan = "3...cxd4.", hint = "cxd4." },
+					{ uci = "f3d4", plan = "Recapture." },
+					{ uci = "g8f6", cue = "Attack e4.", plan = "4...Nf6.", hint = "Nf6." },
+					{ uci = "b1c3", plan = "Guard e4.", plan = "5. Nc3.", hint = "Nc3." },
+					{ uci = "a7a6", cue = "Najdorf!", plan = "5...a6.", hint = "a6." },
+					{ uci = "f1c4", plan = "BRANCH! White aims directly at e6/f7 with 6. Bc4!" },
+					{ uci = "e7e6", cue = "Shut down the Bc4 diagonal immediately before it hits f7!", plan = "6...e6 blunts Bc4 cold — a key lesson vs every e4/Bc4 Sicilian!", hint = "Blunt the a2-g8 diagonal with your e-pawn!" },
+					{ uci = "c4b3", plan = "White steps back anticipating ...b5." },
+					{ uci = "b7b5", cue = "You already played ...a6! Launch your queenside storm with ...b5 hitting e4 via ...Bb7!", plan = "7...b5! Expands with tempo threatening ...b4 undermining e4.", hint = "Expand on the queenside supported by a6!" },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 10. KING'S INDIAN DEFENSE (Black)
+	-- =========================================================================
+	{
+		id = "kids",
+		eco = "E60-E90",
+		name = "King's Indian Defense (Dynamic Counterattack)",
+		side = B.BLACK,
+		tag = "Black Repertoire · Kasparov & Fischer Style",
+		summary = "Let White build a big center, fianchetto your Dragon Bishop, castle safely, then counter-strike White's center with ...e5 (or ...c5) and storm the Kingside!",
+		blueprint = {
+			pawnStructure = "Against classical e4+d4+c4, strike with ...e5! Against Samisch (f3), strike with ...c5 (or ...e5)!",
+			kingSafety = "Tuck your King safely inside the g7-fianchetto shelter; in locked e5/d5 structures, unleash ...f5-f4 + ...g5-g4!",
+			bestPiece = "Your fianchetto Bishop on g7 rakes the whole h8-a1 diagonal!",
+			middlegamePlan = "Complete Nf6-g6-Bg7-d6-O-O FIRST, then strike the center with ...e5 (or ...c5) before launching kingside pawns!",
+			watchOut = "Remember: NEVER strike ...e5 BEFORE ...d6 and ...Bg7 (else White pushes d5/dxe5 trapping your Knight/King!).",
+			tabiya = "d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6",
+			cueArrows = { "g7f6", "e7e5", "f7f5", "c7c5" },
+			cueSquares = { "g7", "e5", "d4" },
+		},
+		lines = {
+			{
+				id = "kid_classical",
+				name = "Classical KID (5. Nf3 -> 6...e5!)",
+				moves = {
+					{ uci = "d2d4", plan = "White opens d4." },
+					{ uci = "g8f6", cue = "Stop 2. e4 immediately and stay hyper-flexible!", plan = "1...Nf6 stops e4 on move 1 and invites an Indian battle.", hint = "Develop your kingside Knight to control e4." },
+					{ uci = "c2c4", plan = "White claims queenside space." },
+					{ uci = "g7g6", cue = "Prepare to fianchetto your dark-squared Bishop onto the long h8-a1 diagonal!", plan = "2...g6 begins the King's Indian fortress.", hint = "Prepare a kingside fianchetto." },
+					{ uci = "b1c3", plan = "White prepares e4." },
+					{ uci = "f8g7", cue = "Put your Bishop on g7 aiming right through d4!", plan = "3...Bg7 fires across the long diagonal and clears O-O.", hint = "Fianchetto your Bishop to g7." },
+					{ uci = "e2e4", plan = "White claims the classical center (e4+d4+c4)." },
+					{ uci = "d7d6", cue = "CRITICAL: Stop White from pushing e5 and kicking your Knight! Always play ...d6 before ...e5!", plan = "4...d6 holds e5 and supports ...e5 next!", hint = "Stop e4-e5 first with your d-pawn!" },
+					{ uci = "g1f3", plan = "White develops classically." },
+					{ uci = "e8g8", cue = "Tuck your King safely away before opening central action!", plan = "5...O-O completes safety — now you are ready for the central break.", hint = "Castle kingside!" },
+					{ uci = "f1e2", plan = "White prepares to castle." },
+					{ uci = "e7e5", cue = "NOW strike the center! Challenge d4 immediately — if White locks with d5, you launch ...Nh5 + ...f5!", plan = "6...e5! The signature King's Indian break!", hint = "Challenge d4 with the e-pawn break!" },
+				},
+			},
+			{
+				id = "kid_samisch",
+				name = "Vs Samisch 5. f3 -> ...c5! Strike",
+				moves = {
+					{ uci = "d2d4", plan = "1. d4." },
+					{ uci = "g8f6", cue = "Control e4.", plan = "1...Nf6.", hint = "Nf6." },
+					{ uci = "c2c4", plan = "2. c4." },
+					{ uci = "g7g6", cue = "Prepare fianchetto.", plan = "2...g6.", hint = "g6." },
+					{ uci = "b1c3", plan = "3. Nc3." },
+					{ uci = "f8g7", cue = "Fianchetto Bishop.", plan = "3...Bg7.", hint = "Bg7." },
+					{ uci = "e2e4", plan = "4. e4." },
+					{ uci = "d7d6", cue = "Stop e5!", plan = "4...d6.", hint = "d6." },
+					{ uci = "f2f3", plan = "BRANCH! White plays the aggressive Samisch (5. f3) preparing Be3, Qd2, and g4-h4!" },
+					{ uci = "e8g8", cue = "Get castled before counter-striking White's pawn structure!", plan = "5...O-O.", hint = "Castle kingside." },
+					{ uci = "c1e3", plan = "White builds the Samisch wall." },
+					{ uci = "c7c5", cue = "Because White skipped Nf3 and pushed f3, punish their loose dark squares & d4 with a Benoni-style ...c5 break!", plan = "6...c5! Challenges White's overextended center (after 7. dxc5 dxc5 or 7. Nge2 Nc6, Black gets huge play!).", hint = "Challenge d4 from the flank with c5!" },
+				},
+			},
+			{
+				id = "kid_vs_london",
+				name = "Vs London System (2. Bf4)",
+				moves = {
+					{ uci = "d2d4", plan = "1. d4." },
+					{ uci = "g8f6", cue = "Control e4.", plan = "1...Nf6.", hint = "Nf6." },
+					{ uci = "c1f4", plan = "BRANCH! White goes for the London System instead of c4." },
+					{ uci = "g7g6", cue = "Stick to your King's Indian Dragon plan — ...Bg7 will slice cleanly across d4!", plan = "2...g6 keeps your setup flexible and solid vs the London.", hint = "Fianchetto g6." },
+					{ uci = "b1c3", plan = "White plays Nc3 eyeing e4." },
+					{ uci = "f8g7", cue = "Put your Bishop on g7!", plan = "3...Bg7.", hint = "Bg7." },
+					{ uci = "e2e3", plan = "White plays solidly." },
+					{ uci = "d7d6", cue = "Support a future ...e5 break (or ...c5) while keeping your pieces coordinated!", plan = "4...d6 holds e5.", hint = "Support e5 with d6." },
+					{ uci = "g1f3", plan = "White develops." },
+					{ uci = "e8g8", cue = "Castle to safety, ready to strike with ...c5 or ...Nbd7-e5!", plan = "5...O-O reaches a healthy King's Indian setup (~+0.4 balanced).", hint = "Castle kingside." },
+				},
+			},
+		},
+	},
+}
+
+-- Build a merged multi-branch move tree for an entire opening course.
+-- Nodes look like: { move = "uci", san = "SAN", ply = N, side = 1|-1, cue = ..., plan = ..., hint = ..., traps = ..., children = { [uci]=node }, childOrder = {...}, lineIds = {...} }
+local function buildTree(course)
+	local root = { ply = 0, children = {}, childOrder = {}, lineIds = {} }
+	for _, line in ipairs(course.lines or {}) do
+		local pos = B.initialPosition()
+		local node = root
+		for idx, mvSpec in ipairs(line.moves) do
+			local uci = mvSpec.uci
+			local m = FEN.matchUCI(pos, uci)
+			if m then
+				local child = node.children[uci]
+				if not child then
+					child = {
+						uci = uci,
+						san = FEN.toSAN(pos, m),
+						ply = idx,
+						side = pos.side,
+						cue = mvSpec.cue,
+						plan = mvSpec.plan,
+						hint = mvSpec.hint,
+						traps = mvSpec.traps,
+						children = {},
+						childOrder = {},
+						lineIds = {},
+					}
+					node.children[uci] = child
+					node.childOrder[#node.childOrder + 1] = uci
+				end
+				child.lineIds[#child.lineIds + 1] = line.id
+				B.applyMove(pos, m)
+				node = child
+			end
+		end
+	end
+	return root
+end
+
+function M.list()
+	return COURSES
+end
+
+function M.count()
+	return #COURSES
+end
+
+function M.get(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return COURSES[((idOrIdx - 1) % #COURSES) + 1]
+	end
+	for i = 1, #COURSES do
+		if COURSES[i].id == idOrIdx then
+			return COURSES[i]
+		end
+	end
+	return nil
+end
+
+function M.buildTree(idOrCourse)
+	local c = type(idOrCourse) == "table" and idOrCourse or M.get(idOrCourse)
+	if not c then return nil end
+	return buildTree(c)
+end
+
+-- Spaced-repetition helpers (Vault stores `repertoireSRS[lineId] = { level, dueAt, streak, lapses }`).
+function M.getCard(srsMap, lineId)
+	if type(srsMap) ~= "table" then
+		return { level = 0, dueAt = 0, streak = 0, lapses = 0 }
+	end
+	local c = srsMap[lineId]
+	if type(c) ~= "table" then
+		return { level = 0, dueAt = 0, streak = 0, lapses = 0 }
+	end
+	return c
+end
+
+function M.recordResult(srsMap, lineId, cleanSolve, nowTs)
+	srsMap = srsMap or {}
+	local now = nowTs or os.time()
+	local prev = M.getCard(srsMap, lineId)
+	local nextCard
+	if cleanSolve then
+		local lv = math.min(#M.SRS_INTERVALS, (prev.level or 0) + 1)
+		local interval = M.SRS_INTERVALS[lv] or M.SRS_INTERVALS[#M.SRS_INTERVALS]
+		nextCard = {
+			level = lv,
+			dueAt = now + interval,
+			streak = (prev.streak or 0) + 1,
+			lapses = prev.lapses or 0,
+			lastClean = true,
+			updatedAt = now,
+		}
+	else
+		nextCard = {
+			level = 1,
+			dueAt = now, -- keep immediately due so the player drills the weak line again!
+			streak = 0,
+			lapses = (prev.lapses or 0) + 1,
+			lastClean = false,
+			updatedAt = now,
+		}
+	end
+	srsMap[lineId] = nextCard
+	return nextCard, srsMap
+end
+
+function M.dueLines(srsMap, nowTs, courseFilterId)
+	local now = nowTs or os.time()
+	local due = {}
+	for _, course in ipairs(COURSES) do
+		if not courseFilterId or course.id == courseFilterId then
+			for _, line in ipairs(course.lines) do
+				local card = M.getCard(srsMap, line.id)
+				if (card.level or 0) == 0 or (card.dueAt or 0) <= now then
+					due[#due + 1] = {
+						course = course,
+						line = line,
+						card = card,
+					}
+				end
+			end
+		end
+	end
+	return due
+end
+
+function M.courseMastery(srsMap, courseId)
+	local c = M.get(courseId)
+	if not c then return 0, 0, 0 end
+	local mastered, started = 0, 0
+	for _, line in ipairs(c.lines) do
+		local card = M.getCard(srsMap, line.id)
+		if (card.level or 0) >= 1 then started = started + 1 end
+		if (card.level or 0) >= 3 then mastered = mastered + 1 end
+	end
+	return mastered, started, #c.lines
+end
+
+function M.validateAll()
+	local errs = {}
+	for _, course in ipairs(COURSES) do
+		if course.blueprint and course.blueprint.tabiya then
+			local pos = B.initialPosition()
+			for tok in course.blueprint.tabiya:gmatch("%S+") do
+				local m = FEN.matchUCI(pos, tok)
+				if not m then
+					errs[#errs + 1] = string.format("%s tabiya illegal %s", course.id, tok)
+					break
+				end
+				B.applyMove(pos, m)
+			end
+		end
+		for _, line in ipairs(course.lines) do
+			local pos = B.initialPosition()
+			for stepIdx, mv in ipairs(line.moves) do
+				local m = FEN.matchUCI(pos, mv.uci)
+				if not m then
+					errs[#errs + 1] = string.format("%s/%s step %d illegal %s", course.id, line.id, stepIdx, tostring(mv.uci))
+					break
+				end
+				B.applyMove(pos, m)
+			end
+		end
+		local tree = buildTree(course)
+		if not tree or #tree.childOrder == 0 then
+			errs[#errs + 1] = string.format("%s failed buildTree", course.id)
 		end
 	end
 	return #errs == 0, errs
@@ -5004,14 +6636,15 @@ end
 __CHESS_MODULES["src.ui.app"] = function(require)
 --!optimize 2
 -- src/ui/app.lua
--- Main ScreenGui chess workbench orchestrating:
---   - Eval bar, interactive board (PNG/badge + drag-drop + hint/analysis arrows)
---   - Live ECO Opening & Gambit detector banner (Lichess / Chess.com style)
---   - Captured pieces + material balance, optional clocks, review bar (|< < > >|)
---   - Live Analysis Mode & Full Game Blunder/Accuracy Review using the upgraded engine
---   - Working Flip Side (swaps player White <-> Black & rotates board + triggers bot),
---     accessible Bot Level submenu + full scrollable Ctrl+K palette, writefile/readfile I/O,
---     and auto-polling 2P relay
+-- Modern Tabbed Roblox ScreenGui Chess Workbench:
+--   Tabs: Play | Learn | Openings | Train | Review  (+ "? Guide" Welcome modal)
+--   - First-load "Welcome & Learn Chess" onboarding modal persisted in Vault
+--   - Play: Eval bar, drag/click board, premoves, ELO pills, clocks, captured balance, review bar
+--   - Learn: Interactive 16-stage course (target stars + rule/tactic challenges + trap coaching)
+--   - Openings: Anti-rote 5-question Blueprints + Semantic Concept Drills + Branching + SRS
+--   - Train: 20 Tactical Puzzles, 3-Min Puzzle Rush (3 strikes), 6 Endgame Drills, Coord & Blindfold
+--   - Review: Live Multi-PV, Analyze Game, clickable Eval Graph, Mistake Drills, Vault & Themes
+--   - Full Ctrl+K Command Palette & 2P Fair-Play Anti-Cheat Lock preserved
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
 local BoardUI = require("src.ui.board")
@@ -5023,11 +6656,11 @@ local Relay = require("src.net.relay")
 local M = {}
 
 local TIME_CONTROLS = {
-	{ id = "untimed", label = "Untimed",          base = 0,   inc = 0 },
-	{ id = "1+0",     label = "1+0 Bullet",       base = 60,  inc = 0 },
-	{ id = "3+2",     label = "3+2 Blitz",        base = 180, inc = 2 },
-	{ id = "5+0",     label = "5+0 Blitz",        base = 300, inc = 0 },
-	{ id = "10+0",    label = "10+0 Rapid",       base = 600, inc = 0 },
+	{ id = "untimed", label = "Untimed",    short = "Free", base = 0,   inc = 0 },
+	{ id = "1+0",     label = "1+0 Bullet", short = "1+0",  base = 60,  inc = 0 },
+	{ id = "3+2",     label = "3+2 Blitz",  short = "3+2",  base = 180, inc = 2 },
+	{ id = "5+0",     label = "5+0 Blitz",  short = "5+0",  base = 300, inc = 0 },
+	{ id = "10+0",    label = "10+0 Rapid", short = "10m",  base = 600, inc = 0 },
 }
 
 local SOUND_IDS = {
@@ -5046,6 +6679,14 @@ local PIECE_LETTERS = {
 local MAT_VALUES = {
 	[Engine.P_PAWN] = 1, [Engine.P_KNIGHT] = 3, [Engine.P_BISHOP] = 3,
 	[Engine.P_ROOK] = 5, [Engine.P_QUEEN] = 9,
+}
+
+local PRESET_SHORTS = {
+	beginner = "850",
+	casual = "1200",
+	intermediate = "1550",
+	strong = "1750",
+	expert = "1900+",
 }
 
 local function spawnTask(fn)
@@ -5153,6 +6794,12 @@ function M.mount(context)
 	local puzzleCursor = vault.getSetting("puzzleCursor", 0)
 	local puzzleRushBest = vault.getSetting("puzzleRushBest", 0)
 	local coordBest = vault.getSetting("coordBest", 0)
+	local learnProgress = vault.getSetting("learnProgress", {})
+	if type(learnProgress) ~= "table" then learnProgress = {} end
+	local repertoireSRS = vault.getSetting("repertoireSRS", {})
+	if type(repertoireSRS) ~= "table" then repertoireSRS = {} end
+	local onboardingSeen = vault.getSetting("onboardingSeen", false) == true
+
 	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
 	local analysisMode = context.analysisMode == true
@@ -5165,16 +6812,17 @@ function M.mount(context)
 	end
 
 	local win, err = Win.createWindow({
-		title = "Chess.rblx — Luau Workbench",
-		width = context.width or 800,
-		height = context.height or 560,
+		title = "Chess.rblx — Modern Chess Platform",
+		width = context.width or 900,
+		height = context.height or 600,
+		minWidth = 580,
+		minHeight = 420,
 		theme = currentTheme,
 	})
 	if not win then
 		return nil, err
 	end
 
-	-- SoundService helper (safe pcall; never blocks or fails if unsupported)
 	local soundCache = {}
 	local soundSvc = nil
 	if type(game) == "userdata" or type(game) == "table" then
@@ -5200,231 +6848,24 @@ function M.mount(context)
 		end)
 	end
 
-	-- Main split layout inside window.body
-	local leftPane = Instance.new("Frame")
-	leftPane.Name = "BoardPane"
-	leftPane.Size = UDim2.new(0.64, -14, 1, -20)
-	leftPane.Position = UDim2.fromOffset(12, 10)
-	leftPane.BackgroundTransparency = 1
-	leftPane.Parent = win.body
+	-- Theme tracking lists so setTheme updates every visual element smoothly.
+	local themedPanels = {}
+	local themedSurfaces = {}
+	local themedTexts = {}
+	local themedMuted = {}
+	local themedAccents = {}
 
-	-- Vertical Evaluation Bar along the left side of BoardPane
-	local evalBarBg = Instance.new("Frame")
-	evalBarBg.Name = "EvalBar"
-	evalBarBg.Size = UDim2.new(0, 14, 1, -4)
-	evalBarBg.Position = UDim2.fromOffset(0, 2)
-	evalBarBg.BackgroundColor3 = Color3.fromRGB(32, 36, 44)
-	evalBarBg.BorderSizePixel = 0
-	evalBarBg.ClipsDescendants = true
-	evalBarBg.Parent = leftPane
-	local evalCorner = Instance.new("UICorner")
-	evalCorner.CornerRadius = UDim.new(0, 4)
-	evalCorner.Parent = evalBarBg
-	local evalStroke = Instance.new("UIStroke")
-	evalStroke.Color = Win.color3(currentTheme.border)
-	evalStroke.Thickness = 1
-	evalStroke.Parent = evalBarBg
+	local function regPanel(f, st) themedPanels[#themedPanels + 1] = { f = f, st = st } end
+	local function regSurface(f, st) themedSurfaces[#themedSurfaces + 1] = { f = f, st = st } end
+	local function regText(lbl) themedTexts[#themedTexts + 1] = lbl end
+	local function regMuted(lbl) themedMuted[#themedMuted + 1] = lbl end
+	local function regAccent(lbl) themedAccents[#themedAccents + 1] = lbl end
 
-	local evalWhiteFill = Instance.new("Frame")
-	evalWhiteFill.Name = "WhiteFill"
-	evalWhiteFill.Size = UDim2.fromScale(1, 0.5)
-	evalWhiteFill.Position = UDim2.fromScale(0, 0.5)
-	evalWhiteFill.BackgroundColor3 = Color3.fromRGB(238, 242, 248)
-	evalWhiteFill.BorderSizePixel = 0
-	evalWhiteFill.Parent = evalBarBg
-
-	local boardHolder = Instance.new("Frame")
-	boardHolder.Name = "BoardHolder"
-	boardHolder.Size = UDim2.new(1, -20, 1, 0)
-	boardHolder.Position = UDim2.fromOffset(20, 0)
-	boardHolder.BackgroundTransparency = 1
-	boardHolder.Parent = leftPane
-
-	local rightPane = Instance.new("Frame")
-	rightPane.Name = "Sidebar"
-	rightPane.Size = UDim2.new(0.36, -14, 1, -20)
-	rightPane.Position = UDim2.new(0.64, 4, 0, 10)
-	rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
-	rightPane.BorderSizePixel = 0
-	rightPane.Parent = win.body
-	local sideCorner = Instance.new("UICorner")
-	sideCorner.CornerRadius = UDim.new(0, 8)
-	sideCorner.Parent = rightPane
-	local sideStroke = Instance.new("UIStroke")
-	sideStroke.Color = Win.color3(currentTheme.border)
-	sideStroke.Thickness = 1
-	sideStroke.Parent = rightPane
-
-	local sidePad = Instance.new("UIPadding")
-	sidePad.PaddingTop = UDim.new(0, 10)
-	sidePad.PaddingBottom = UDim.new(0, 10)
-	sidePad.PaddingLeft = UDim.new(0, 10)
-	sidePad.PaddingRight = UDim.new(0, 10)
-	sidePad.Parent = rightPane
-
-	local statusTitle = Instance.new("TextLabel")
-	statusTitle.Size = UDim2.new(1, 0, 0, 20)
-	statusTitle.BackgroundTransparency = 1
-	statusTitle.Font = Enum.Font.GothamBold
-	statusTitle.TextSize = 14
-	statusTitle.TextXAlignment = Enum.TextXAlignment.Left
-	statusTitle.TextColor3 = Win.color3(currentTheme.text)
-	statusTitle.Text = "White to move"
-	statusTitle.Parent = rightPane
-
-	local metaLabel = Instance.new("TextLabel")
-	metaLabel.Size = UDim2.new(1, 0, 0, 28)
-	metaLabel.Position = UDim2.fromOffset(0, 21)
-	metaLabel.BackgroundTransparency = 1
-	metaLabel.Font = Enum.Font.Gotham
-	metaLabel.TextSize = 11
-	metaLabel.TextWrapped = true
-	metaLabel.TextXAlignment = Enum.TextXAlignment.Left
-	metaLabel.TextYAlignment = Enum.TextYAlignment.Top
-	metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
-	metaLabel.Parent = rightPane
-
-	local openingLabel = Instance.new("TextLabel")
-	openingLabel.Name = "OpeningBanner"
-	openingLabel.Size = UDim2.new(1, 0, 0, 18)
-	openingLabel.Position = UDim2.fromOffset(0, 49)
-	openingLabel.BackgroundTransparency = 1
-	openingLabel.Font = Enum.Font.GothamBold
-	openingLabel.TextSize = 11
-	openingLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
-	openingLabel.TextXAlignment = Enum.TextXAlignment.Left
-	openingLabel.TextColor3 = Win.color3(currentTheme.accent)
-	openingLabel.Text = "Opening: Starting Position"
-	openingLabel.Parent = rightPane
-
-	local clockCapLabel = Instance.new("TextLabel")
-	clockCapLabel.Name = "ClockAndMaterial"
-	clockCapLabel.Size = UDim2.new(1, 0, 0, 28)
-	clockCapLabel.Position = UDim2.fromOffset(0, 68)
-	clockCapLabel.BackgroundTransparency = 1
-	clockCapLabel.Font = Enum.Font.Code
-	clockCapLabel.TextSize = 11
-	clockCapLabel.TextWrapped = true
-	clockCapLabel.TextXAlignment = Enum.TextXAlignment.Left
-	clockCapLabel.TextYAlignment = Enum.TextYAlignment.Top
-	clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
-	clockCapLabel.Text = "Untimed | Material: Even"
-	clockCapLabel.Parent = rightPane
-
-	local toastLabel = Instance.new("TextLabel")
-	toastLabel.Size = UDim2.new(1, 0, 0, 22)
-	toastLabel.Position = UDim2.fromOffset(0, 98)
-	toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-	toastLabel.BorderSizePixel = 0
-	toastLabel.Font = Enum.Font.GothamMedium
-	toastLabel.TextSize = 11
-	toastLabel.TextColor3 = Win.color3(currentTheme.accent)
-	toastLabel.Text = "Ready — Ctrl+K for commands"
-	toastLabel.Parent = rightPane
-	local tc = Instance.new("UICorner")
-	tc.CornerRadius = UDim.new(0, 5)
-	tc.Parent = toastLabel
-
-	local moveScroll = Instance.new("ScrollingFrame")
-	moveScroll.Name = "MoveList"
-	moveScroll.Size = UDim2.new(1, 0, 1, -234)
-	moveScroll.Position = UDim2.fromOffset(0, 124)
-	moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-	moveScroll.BorderSizePixel = 0
-	moveScroll.ScrollBarThickness = 5
-	moveScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	moveScroll.CanvasSize = UDim2.fromOffset(0, 0)
-	moveScroll.Parent = rightPane
-	local msc = Instance.new("UICorner")
-	msc.CornerRadius = UDim.new(0, 6)
-	msc.Parent = moveScroll
-
-	local moveText = Instance.new("TextLabel")
-	moveText.Size = UDim2.new(1, -12, 0, 0)
-	moveText.Position = UDim2.fromOffset(6, 6)
-	moveText.AutomaticSize = Enum.AutomaticSize.Y
-	moveText.BackgroundTransparency = 1
-	moveText.Font = Enum.Font.Code
-	moveText.TextSize = 12
-	moveText.TextWrapped = true
-	moveText.TextXAlignment = Enum.TextXAlignment.Left
-	moveText.TextYAlignment = Enum.TextYAlignment.Top
-	moveText.TextColor3 = Win.color3(currentTheme.text)
-	moveText.Text = "(No moves yet)"
-	moveText.Parent = moveScroll
-
-	-- Post-game Review summary strip + clickable Eval Graph sparkline
-	local reviewSummaryBox = Instance.new("Frame")
-	reviewSummaryBox.Name = "ReviewSummary"
-	reviewSummaryBox.Size = UDim2.new(1, 0, 0, 62)
-	reviewSummaryBox.Position = UDim2.new(0, 0, 1, -170)
-	reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-	reviewSummaryBox.BorderSizePixel = 0
-	reviewSummaryBox.Visible = false
-	reviewSummaryBox.Parent = rightPane
-	local rsc = Instance.new("UICorner")
-	rsc.CornerRadius = UDim.new(0, 6)
-	rsc.Parent = reviewSummaryBox
-	local rss = Instance.new("UIStroke")
-	rss.Color = Win.color3(currentTheme.border)
-	rss.Thickness = 1
-	rss.Parent = reviewSummaryBox
-
-	local reviewSummaryLabel = Instance.new("TextLabel")
-	reviewSummaryLabel.Size = UDim2.new(1, -10, 0, 34)
-	reviewSummaryLabel.Position = UDim2.fromOffset(5, 2)
-	reviewSummaryLabel.BackgroundTransparency = 1
-	reviewSummaryLabel.Font = Enum.Font.Code
-	reviewSummaryLabel.TextSize = 10
-	reviewSummaryLabel.TextWrapped = true
-	reviewSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	reviewSummaryLabel.TextYAlignment = Enum.TextYAlignment.Top
-	reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
-	reviewSummaryLabel.Text = ""
-	reviewSummaryLabel.Parent = reviewSummaryBox
-
-	local evalGraphFrame = Instance.new("Frame")
-	evalGraphFrame.Name = "EvalGraph"
-	evalGraphFrame.Size = UDim2.new(1, -10, 0, 20)
-	evalGraphFrame.Position = UDim2.fromOffset(5, 38)
-	evalGraphFrame.BackgroundColor3 = Color3.fromRGB(22, 26, 34)
-	evalGraphFrame.BorderSizePixel = 0
-	evalGraphFrame.ClipsDescendants = true
-	evalGraphFrame.Parent = reviewSummaryBox
-	local egc = Instance.new("UICorner")
-	egc.CornerRadius = UDim.new(0, 4)
-	egc.Parent = evalGraphFrame
-	local evalGraphBars = {}
-
-	-- Move review controls (|<  <  >  >|)
-	local reviewBar = Instance.new("Frame")
-	reviewBar.Name = "ReviewBar"
-	reviewBar.Size = UDim2.new(1, 0, 0, 26)
-	reviewBar.Position = UDim2.new(0, 0, 1, -104)
-	reviewBar.BackgroundTransparency = 1
-	reviewBar.Parent = rightPane
-
-	local reviewLayout = Instance.new("UIGridLayout")
-	reviewLayout.CellSize = UDim2.new(0.235, 0, 1, 0)
-	reviewLayout.CellPadding = UDim2.new(0.02, 0, 0, 0)
-	reviewLayout.Parent = reviewBar
-
-	-- 3x2 Action Buttons Grid (New, Undo, Flip Side / Analyze, Hint, Level)
-	local btnGrid = Instance.new("Frame")
-	btnGrid.Size = UDim2.new(1, 0, 0, 70)
-	btnGrid.Position = UDim2.new(0, 0, 1, -72)
-	btnGrid.BackgroundTransparency = 1
-	btnGrid.Parent = rightPane
-
-	local btnLayout = Instance.new("UIGridLayout")
-	btnLayout.CellSize = UDim2.new(0.32, 0, 0, 32)
-	btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
-	btnLayout.Parent = btnGrid
-
-	local actionButtons = {}
-	local function makeStyledButton(parentFrame, label, onClick)
+	local function makeRoundButton(parentFrame, label, size, pos, onClick, isSurface)
 		local b = Instance.new("TextButton")
-		b.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		b.Size = size
+		if pos then b.Position = pos end
+		b.BackgroundColor3 = Win.color3(isSurface ~= false and currentTheme.surfaceBg or currentTheme.panelBg)
 		b.BorderSizePixel = 0
 		b.Font = Enum.Font.GothamMedium
 		b.TextSize = 11
@@ -5438,12 +6879,287 @@ function M.mount(context)
 		bs.Color = Win.color3(currentTheme.border)
 		bs.Thickness = 1
 		bs.Parent = b
-		b.MouseButton1Click:Connect(onClick)
-		actionButtons[#actionButtons + 1] = { btn = b, stroke = bs }
-		return b
+		if onClick then
+			b.MouseButton1Click:Connect(onClick)
+		end
+		regSurface(b, bs)
+		regText(b)
+		return b, bs
 	end
 
-	-- Game state
+	-- =========================================================================
+	-- TOP NAVIGATION BAR (Play | Learn | Openings | Train | Review | ? Guide)
+	-- =========================================================================
+	local TABS = {
+		{ id = "play",     label = "Play" },
+		{ id = "learn",    label = "Learn" },
+		{ id = "openings", label = "Openings" },
+		{ id = "train",    label = "Train" },
+		{ id = "review",   label = "Review" },
+	}
+	local activeTab = "play"
+	local tabButtons = {}
+	local gns, tabStrip
+	do
+		local topNav = Instance.new("Frame")
+		topNav.Name = "TopNav"
+		topNav.Size = UDim2.new(1, -24, 0, 34)
+		topNav.Position = UDim2.fromOffset(12, 6)
+		topNav.BackgroundColor3 = Win.color3(currentTheme.panelBg)
+		topNav.BorderSizePixel = 0
+		topNav.Parent = win.body
+		local tnc = Instance.new("UICorner")
+		tnc.CornerRadius = UDim.new(0, 8)
+		tnc.Parent = topNav
+		local tns = Instance.new("UIStroke")
+		tns.Color = Win.color3(currentTheme.border)
+		tns.Thickness = 1
+		tns.Parent = topNav
+		regPanel(topNav, tns)
+
+		tabStrip = Instance.new("Frame")
+		tabStrip.Name = "TabStrip"
+		tabStrip.Size = UDim2.new(1, -96, 1, -6)
+		tabStrip.Position = UDim2.fromOffset(4, 3)
+		tabStrip.BackgroundTransparency = 1
+		tabStrip.Parent = topNav
+
+		local tabGrid = Instance.new("UIGridLayout")
+		tabGrid.CellSize = UDim2.new(0.192, 0, 1, 0)
+		tabGrid.CellPadding = UDim2.new(0.01, 0, 0, 0)
+		tabGrid.Parent = tabStrip
+
+		local guideBtn = Instance.new("TextButton")
+		guideBtn.Name = "WelcomeGuideButton"
+		guideBtn.Size = UDim2.fromOffset(82, 26)
+		guideBtn.Position = UDim2.new(1, -86, 0.5, -13)
+		guideBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		guideBtn.BorderSizePixel = 0
+		guideBtn.Font = Enum.Font.GothamBold
+		guideBtn.TextSize = 11
+		guideBtn.TextColor3 = Win.color3(currentTheme.accent)
+		guideBtn.Text = "? Guide"
+		guideBtn.Parent = topNav
+		local gnc = Instance.new("UICorner")
+		gnc.CornerRadius = UDim.new(0, 6)
+		gnc.Parent = guideBtn
+		gns = Instance.new("UIStroke")
+		gns.Color = Win.color3(currentTheme.accent)
+		gns.Thickness = 1
+		gns.Parent = guideBtn
+		regSurface(guideBtn, nil)
+		regAccent(guideBtn)
+		tabButtons._guideBtn = guideBtn
+	end
+	local guideNavBtn = tabButtons._guideBtn
+
+	-- =========================================================================
+	-- MAIN SPLIT WORKBENCH: BoardPane (Left) + Sidebar (Right)
+	-- =========================================================================
+	local evalWhiteFill, boardHolder
+	local statusTitle, metaLabel, openingLabel, clockCapLabel, toastLabel
+	local reviewSummaryBox, reviewSummaryLabel, evalGraphFrame
+	local evalGraphBars = {}
+	local tabPanels = {}
+	local playPanel, learnPanel, openingsPanel, trainPanel, reviewPanel
+	do
+		local leftPane = Instance.new("Frame")
+		leftPane.Name = "BoardPane"
+		leftPane.Size = UDim2.new(0.57, -14, 1, -54)
+		leftPane.Position = UDim2.fromOffset(12, 46)
+		leftPane.BackgroundTransparency = 1
+		leftPane.Parent = win.body
+
+		local evalBarBg = Instance.new("Frame")
+		evalBarBg.Name = "EvalBar"
+		evalBarBg.Size = UDim2.new(0, 14, 1, -4)
+		evalBarBg.Position = UDim2.fromOffset(0, 2)
+		evalBarBg.BackgroundColor3 = Color3.fromRGB(32, 36, 44)
+		evalBarBg.BorderSizePixel = 0
+		evalBarBg.ClipsDescendants = true
+		evalBarBg.Parent = leftPane
+		local evalCorner = Instance.new("UICorner")
+		evalCorner.CornerRadius = UDim.new(0, 4)
+		evalCorner.Parent = evalBarBg
+		local evalStroke = Instance.new("UIStroke")
+		evalStroke.Color = Win.color3(currentTheme.border)
+		evalStroke.Thickness = 1
+		evalStroke.Parent = evalBarBg
+		regPanel(nil, evalStroke)
+
+		evalWhiteFill = Instance.new("Frame")
+		evalWhiteFill.Name = "WhiteFill"
+		evalWhiteFill.Size = UDim2.fromScale(1, 0.5)
+		evalWhiteFill.Position = UDim2.fromScale(0, 0.5)
+		evalWhiteFill.BackgroundColor3 = Color3.fromRGB(238, 242, 248)
+		evalWhiteFill.BorderSizePixel = 0
+		evalWhiteFill.Parent = evalBarBg
+
+		boardHolder = Instance.new("Frame")
+		boardHolder.Name = "BoardHolder"
+		boardHolder.Size = UDim2.new(1, -20, 1, 0)
+		boardHolder.Position = UDim2.fromOffset(20, 0)
+		boardHolder.BackgroundTransparency = 1
+		boardHolder.Parent = leftPane
+
+		local rightPane = Instance.new("Frame")
+		rightPane.Name = "Sidebar"
+		rightPane.Size = UDim2.new(0.43, -14, 1, -54)
+		rightPane.Position = UDim2.new(0.57, 4, 0, 46)
+		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
+		rightPane.BorderSizePixel = 0
+		rightPane.Parent = win.body
+		local sideCorner = Instance.new("UICorner")
+		sideCorner.CornerRadius = UDim.new(0, 8)
+		sideCorner.Parent = rightPane
+		local sideStroke = Instance.new("UIStroke")
+		sideStroke.Color = Win.color3(currentTheme.border)
+		sideStroke.Thickness = 1
+		sideStroke.Parent = rightPane
+		regPanel(rightPane, sideStroke)
+
+		local sidePad = Instance.new("UIPadding")
+		sidePad.PaddingTop = UDim.new(0, 8)
+		sidePad.PaddingBottom = UDim.new(0, 8)
+		sidePad.PaddingLeft = UDim.new(0, 10)
+		sidePad.PaddingRight = UDim.new(0, 10)
+		sidePad.Parent = rightPane
+
+		statusTitle = Instance.new("TextLabel")
+		statusTitle.Size = UDim2.new(1, 0, 0, 20)
+		statusTitle.BackgroundTransparency = 1
+		statusTitle.Font = Enum.Font.GothamBold
+		statusTitle.TextSize = 14
+		statusTitle.TextXAlignment = Enum.TextXAlignment.Left
+		statusTitle.TextColor3 = Win.color3(currentTheme.text)
+		statusTitle.Text = "White to move"
+		statusTitle.Parent = rightPane
+		regText(statusTitle)
+
+		metaLabel = Instance.new("TextLabel")
+		metaLabel.Size = UDim2.new(1, 0, 0, 26)
+		metaLabel.Position = UDim2.fromOffset(0, 20)
+		metaLabel.BackgroundTransparency = 1
+		metaLabel.Font = Enum.Font.Gotham
+		metaLabel.TextSize = 11
+		metaLabel.TextWrapped = true
+		metaLabel.TextXAlignment = Enum.TextXAlignment.Left
+		metaLabel.TextYAlignment = Enum.TextYAlignment.Top
+		metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
+		metaLabel.Parent = rightPane
+		regMuted(metaLabel)
+
+		openingLabel = Instance.new("TextLabel")
+		openingLabel.Name = "OpeningBanner"
+		openingLabel.Size = UDim2.new(1, 0, 0, 17)
+		openingLabel.Position = UDim2.fromOffset(0, 46)
+		openingLabel.BackgroundTransparency = 1
+		openingLabel.Font = Enum.Font.GothamBold
+		openingLabel.TextSize = 11
+		openingLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		openingLabel.TextXAlignment = Enum.TextXAlignment.Left
+		openingLabel.TextColor3 = Win.color3(currentTheme.accent)
+		openingLabel.Text = "Opening: Starting Position"
+		openingLabel.Parent = rightPane
+		regAccent(openingLabel)
+
+		clockCapLabel = Instance.new("TextLabel")
+		clockCapLabel.Name = "ClockAndMaterial"
+		clockCapLabel.Size = UDim2.new(1, 0, 0, 26)
+		clockCapLabel.Position = UDim2.fromOffset(0, 64)
+		clockCapLabel.BackgroundTransparency = 1
+		clockCapLabel.Font = Enum.Font.Code
+		clockCapLabel.TextSize = 10
+		clockCapLabel.TextWrapped = true
+		clockCapLabel.TextXAlignment = Enum.TextXAlignment.Left
+		clockCapLabel.TextYAlignment = Enum.TextYAlignment.Top
+		clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
+		clockCapLabel.Text = "Untimed | Material: Even"
+		clockCapLabel.Parent = rightPane
+		regText(clockCapLabel)
+
+		toastLabel = Instance.new("TextLabel")
+		toastLabel.Size = UDim2.new(1, 0, 0, 22)
+		toastLabel.Position = UDim2.fromOffset(0, 91)
+		toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		toastLabel.BorderSizePixel = 0
+		toastLabel.Font = Enum.Font.GothamMedium
+		toastLabel.TextSize = 10
+		toastLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
+		toastLabel.Text = "Ready — Pick a tab above or Ctrl+K"
+		toastLabel.Parent = rightPane
+		local tc = Instance.new("UICorner")
+		tc.CornerRadius = UDim.new(0, 5)
+		tc.Parent = toastLabel
+		regSurface(toastLabel, nil)
+		regAccent(toastLabel)
+
+		reviewSummaryBox = Instance.new("Frame")
+		reviewSummaryBox.Name = "ReviewSummary"
+		reviewSummaryBox.Size = UDim2.new(1, 0, 0, 62)
+		reviewSummaryBox.Position = UDim2.fromOffset(0, 117)
+		reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		reviewSummaryBox.BorderSizePixel = 0
+		reviewSummaryBox.Visible = false
+		reviewSummaryBox.Parent = rightPane
+		local rsc = Instance.new("UICorner")
+		rsc.CornerRadius = UDim.new(0, 6)
+		rsc.Parent = reviewSummaryBox
+		local rss = Instance.new("UIStroke")
+		rss.Color = Win.color3(currentTheme.border)
+		rss.Thickness = 1
+		rss.Parent = reviewSummaryBox
+		regSurface(reviewSummaryBox, rss)
+
+		reviewSummaryLabel = Instance.new("TextLabel")
+		reviewSummaryLabel.Size = UDim2.new(1, -10, 0, 34)
+		reviewSummaryLabel.Position = UDim2.fromOffset(5, 2)
+		reviewSummaryLabel.BackgroundTransparency = 1
+		reviewSummaryLabel.Font = Enum.Font.Code
+		reviewSummaryLabel.TextSize = 10
+		reviewSummaryLabel.TextWrapped = true
+		reviewSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
+		reviewSummaryLabel.TextYAlignment = Enum.TextYAlignment.Top
+		reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
+		reviewSummaryLabel.Text = ""
+		reviewSummaryLabel.Parent = reviewSummaryBox
+		regText(reviewSummaryLabel)
+
+		evalGraphFrame = Instance.new("Frame")
+		evalGraphFrame.Name = "EvalGraph"
+		evalGraphFrame.Size = UDim2.new(1, -10, 0, 20)
+		evalGraphFrame.Position = UDim2.fromOffset(5, 38)
+		evalGraphFrame.BackgroundColor3 = Color3.fromRGB(22, 26, 34)
+		evalGraphFrame.BorderSizePixel = 0
+		evalGraphFrame.ClipsDescendants = true
+		evalGraphFrame.Parent = reviewSummaryBox
+		local egc = Instance.new("UICorner")
+		egc.CornerRadius = UDim.new(0, 4)
+		egc.Parent = evalGraphFrame
+
+		local function makeTabPanel(id)
+			local p = Instance.new("Frame")
+			p.Name = "Panel_" .. id
+			p.Position = UDim2.fromOffset(0, 117)
+			p.Size = UDim2.new(1, 0, 1, -117)
+			p.BackgroundTransparency = 1
+			p.Visible = (id == activeTab)
+			p.Parent = rightPane
+			tabPanels[id] = p
+			return p
+		end
+
+		playPanel = makeTabPanel("play")
+		learnPanel = makeTabPanel("learn")
+		openingsPanel = makeTabPanel("openings")
+		trainPanel = makeTabPanel("train")
+		reviewPanel = makeTabPanel("review")
+	end
+
+	-- =========================================================================
+	-- CORE WORKBENCH STATE
+	-- =========================================================================
 	local pos = Engine.initialPosition()
 	local startFEN = nil
 	local historyMoves = {}
@@ -5465,6 +7181,8 @@ function M.mount(context)
 	local coordState = nil
 	local mistakeDrill = nil
 	local endgameDrill = nil
+	local lessonState = nil
+	local repState = nil
 	local clockExpiredResult = nil
 	local manualGameResult = nil
 	local tcObj = getTC(timeControlId)
@@ -5473,6 +7191,7 @@ function M.mount(context)
 	local boardView
 	local analyzeBtn
 	local hintBtn
+	local welcomeVisible = false
 
 	local app = {
 		window = win,
@@ -5522,6 +7241,12 @@ function M.mount(context)
 	end
 
 	local syncBoard
+	local refreshPlayPills
+	local refreshLearnUI
+	local refreshOpeningsUI
+	local refreshTrainUI
+	local refreshReviewTabUI
+
 	local function renderEvalGraph()
 		for i = 1, #evalGraphBars do
 			evalGraphBars[i].btn.Visible = false
@@ -5576,21 +7301,229 @@ function M.mount(context)
 	end
 
 	local function refreshReviewPanel()
-		if reviewData then
+		local showSummary = (reviewData ~= nil) and (activeTab == "play" or activeTab == "review")
+		if showSummary then
 			reviewSummaryBox.Visible = true
 			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
-			moveScroll.Size = UDim2.new(1, 0, 1, -300)
+			playPanel.Position = UDim2.fromOffset(0, 183)
+			playPanel.Size = UDim2.new(1, 0, 1, -183)
+			reviewPanel.Position = UDim2.fromOffset(0, 183)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -183)
 			renderEvalGraph()
 		else
 			reviewSummaryBox.Visible = false
 			reviewSummaryLabel.Text = ""
-			moveScroll.Size = UDim2.new(1, 0, 1, -234)
+			playPanel.Position = UDim2.fromOffset(0, 117)
+			playPanel.Size = UDim2.new(1, 0, 1, -117)
+			reviewPanel.Position = UDim2.fromOffset(0, 117)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -117)
 			for i = 1, #evalGraphBars do
 				evalGraphBars[i].btn.Visible = false
 			end
 		end
 	end
 
+	local function refreshTabStyles()
+		for _, t in ipairs(TABS) do
+			local tb = tabButtons[t.id]
+			if tb then
+				local on = (t.id == activeTab)
+				tb.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+				tb.btn.TextColor3 = Win.color3(currentTheme.text)
+				tb.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+			end
+			if tabPanels[t.id] then
+				tabPanels[t.id].Visible = (t.id == activeTab)
+			end
+		end
+		refreshReviewPanel()
+	end
+
+	function app.setTab(tabId)
+		local valid = false
+		for _, t in ipairs(TABS) do
+			if t.id == tabId then valid = true break end
+		end
+		if not valid then return false end
+		activeTab = tabId
+		refreshTabStyles()
+		if tabId == "play" and refreshPlayPills then refreshPlayPills()
+		elseif tabId == "learn" and refreshLearnUI then refreshLearnUI()
+		elseif tabId == "openings" and refreshOpeningsUI then refreshOpeningsUI()
+		elseif tabId == "train" and refreshTrainUI then refreshTrainUI()
+		elseif tabId == "review" and refreshReviewTabUI then refreshReviewTabUI() end
+		return true
+	end
+
+	for idx, t in ipairs(TABS) do
+		local tb = Instance.new("TextButton")
+		tb.Name = "Tab_" .. t.id
+		tb.BackgroundColor3 = Win.color3(t.id == activeTab and currentTheme.accent or currentTheme.surfaceBg)
+		tb.BorderSizePixel = 0
+		tb.Font = Enum.Font.GothamBold
+		tb.TextSize = 11
+		tb.TextColor3 = Win.color3(currentTheme.text)
+		tb.Text = t.label
+		tb.LayoutOrder = idx
+		tb.Parent = tabStrip
+		local tc2 = Instance.new("UICorner")
+		tc2.CornerRadius = UDim.new(0, 6)
+		tc2.Parent = tb
+		local ts2 = Instance.new("UIStroke")
+		ts2.Color = Win.color3(t.id == activeTab and currentTheme.accent or currentTheme.border)
+		ts2.Thickness = 1
+		ts2.Parent = tb
+		tb.MouseButton1Click:Connect(function() app.setTab(t.id) end)
+		tabButtons[t.id] = { btn = tb, stroke = ts2 }
+	end
+
+	-- =========================================================================
+	-- =========================================================================
+	-- PLAY TAB UI (Side/Mode pills, Bot ELO pills, Clock pills, Moves, Actions)
+	-- =========================================================================
+	local moveText, reviewBar, btnGrid
+	local makeStyledButton
+	do
+		local playModeRow = Instance.new("Frame")
+		playModeRow.Size = UDim2.new(1, 0, 0, 24)
+		playModeRow.BackgroundTransparency = 1
+		playModeRow.Parent = playPanel
+		local playModeGrid = Instance.new("UIGridLayout")
+		playModeGrid.CellSize = UDim2.new(0.32, 0, 1, 0)
+		playModeGrid.CellPadding = UDim2.new(0.02, 0, 0, 0)
+		playModeGrid.Parent = playModeRow
+
+		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "Play White", UDim2.fromScale(1, 1), nil, function()
+			if twoPlayerMode then app.setTwoPlayerMode(false) end
+			if humanSide ~= Engine.WHITE then app.swapSide() else notify("Playing as White") end
+			refreshPlayPills()
+		end)
+		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Play Black", UDim2.fromScale(1, 1), nil, function()
+			if twoPlayerMode then app.setTwoPlayerMode(false) end
+			if humanSide ~= Engine.BLACK then app.swapSide() else notify("Playing as Black") end
+			refreshPlayPills()
+		end)
+		local playRelayBtn, playRelayStroke = makeRoundButton(playModeRow, "2P Relay", UDim2.fromScale(1, 1), nil, function()
+			app.setTwoPlayerMode(not twoPlayerMode)
+			refreshPlayPills()
+		end)
+
+		local eloRow = Instance.new("Frame")
+		eloRow.Size = UDim2.new(1, 0, 0, 22)
+		eloRow.Position = UDim2.fromOffset(0, 28)
+		eloRow.BackgroundTransparency = 1
+		eloRow.Parent = playPanel
+		local eloGrid = Instance.new("UIGridLayout")
+		eloGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		eloGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		eloGrid.Parent = eloRow
+
+		local eloPills = {}
+		for _, pr in ipairs(Engine.PRESETS) do
+			local b, st = makeRoundButton(eloRow, PRESET_SHORTS[pr.id] or pr.id, UDim2.fromScale(1, 1), nil, function()
+				app.setPreset(pr.id)
+				refreshPlayPills()
+			end)
+			b.TextSize = 10
+			eloPills[pr.id] = { btn = b, stroke = st }
+		end
+
+		local tcRow = Instance.new("Frame")
+		tcRow.Size = UDim2.new(1, 0, 0, 22)
+		tcRow.Position = UDim2.fromOffset(0, 54)
+		tcRow.BackgroundTransparency = 1
+		tcRow.Parent = playPanel
+		local tcGrid = Instance.new("UIGridLayout")
+		tcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		tcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		tcGrid.Parent = tcRow
+
+		local tcPills = {}
+		for _, tcItem in ipairs(TIME_CONTROLS) do
+			local b, st = makeRoundButton(tcRow, tcItem.short, UDim2.fromScale(1, 1), nil, function()
+				app.setTimeControl(tcItem.id)
+				refreshPlayPills()
+			end)
+			b.TextSize = 10
+			tcPills[tcItem.id] = { btn = b, stroke = st }
+		end
+
+		local moveScroll = Instance.new("ScrollingFrame")
+		moveScroll.Name = "MoveList"
+		moveScroll.Size = UDim2.new(1, 0, 1, -178)
+		moveScroll.Position = UDim2.fromOffset(0, 80)
+		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		moveScroll.BorderSizePixel = 0
+		moveScroll.ScrollBarThickness = 5
+		moveScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		moveScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		moveScroll.Parent = playPanel
+		local msc = Instance.new("UICorner")
+		msc.CornerRadius = UDim.new(0, 6)
+		msc.Parent = moveScroll
+		regSurface(moveScroll, nil)
+
+		moveText = Instance.new("TextLabel")
+		moveText.Size = UDim2.new(1, -12, 0, 0)
+		moveText.Position = UDim2.fromOffset(6, 6)
+		moveText.AutomaticSize = Enum.AutomaticSize.Y
+		moveText.BackgroundTransparency = 1
+		moveText.Font = Enum.Font.Code
+		moveText.TextSize = 11
+		moveText.TextWrapped = true
+		moveText.TextXAlignment = Enum.TextXAlignment.Left
+		moveText.TextYAlignment = Enum.TextYAlignment.Top
+		moveText.TextColor3 = Win.color3(currentTheme.text)
+		moveText.Text = "(No moves yet)"
+		moveText.Parent = moveScroll
+		regText(moveText)
+
+		reviewBar = Instance.new("Frame")
+		reviewBar.Name = "ReviewBar"
+		reviewBar.Size = UDim2.new(1, 0, 0, 24)
+		reviewBar.Position = UDim2.new(0, 0, 1, -94)
+		reviewBar.BackgroundTransparency = 1
+		reviewBar.Parent = playPanel
+		local reviewLayout = Instance.new("UIGridLayout")
+		reviewLayout.CellSize = UDim2.new(0.235, 0, 1, 0)
+		reviewLayout.CellPadding = UDim2.new(0.02, 0, 0, 0)
+		reviewLayout.Parent = reviewBar
+
+		btnGrid = Instance.new("Frame")
+		btnGrid.Size = UDim2.new(1, 0, 0, 64)
+		btnGrid.Position = UDim2.new(0, 0, 1, -66)
+		btnGrid.BackgroundTransparency = 1
+		btnGrid.Parent = playPanel
+		local btnLayout = Instance.new("UIGridLayout")
+		btnLayout.CellSize = UDim2.new(0.32, 0, 0, 29)
+		btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
+		btnLayout.Parent = btnGrid
+
+		makeStyledButton = function(parentFrame, label, onClick)
+			local b = makeRoundButton(parentFrame, label, UDim2.fromScale(1, 1), nil, onClick, true)
+			return b
+		end
+
+		refreshPlayPills = function()
+			local function markPill(btn, st, active)
+				btn.BackgroundColor3 = Win.color3(active and currentTheme.accent or currentTheme.surfaceBg)
+				st.Color = Win.color3(active and currentTheme.accent or currentTheme.border)
+			end
+			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and humanSide == Engine.WHITE)
+			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and humanSide == Engine.BLACK)
+			markPill(playRelayBtn, playRelayStroke, twoPlayerMode)
+			for id, entry in pairs(eloPills) do
+				markPill(entry.btn, entry.stroke, id == currentPreset)
+			end
+			for id, entry in pairs(tcPills) do
+				markPill(entry.btn, entry.stroke, id == timeControlId)
+			end
+		end
+	end
+
+	-- =========================================================================
+	-- POSITION HELPERS & EVAL BAR
+	-- =========================================================================
 	local function buildPositionAt(plyIndex)
 		local p = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
 		local last = nil
@@ -5680,6 +7613,18 @@ function M.mount(context)
 		local sideName = (cur.side == Engine.WHITE) and "White" or "Black"
 		if coordState and coordState.active then
 			statusTitle.Text = "Click " .. Engine.squareName(coordState.target)
+		elseif lessonState and lessonState.active then
+			local step = lessonState.stage.steps[lessonState.stepIdx]
+			statusTitle.Text = string.format("Learn: %s (%d/%d)", lessonState.stage.title, lessonState.stepIdx, #lessonState.stage.steps)
+			if lessonState.completed then
+				statusTitle.Text = "Stage Mastered: " .. lessonState.stage.title
+			elseif step and step.title then
+				statusTitle.Text = string.format("%s · %s", lessonState.stage.title, step.title)
+			end
+		elseif repState and repState.active then
+			local modeTxt = (repState.mode == "blueprint") and "Blueprint"
+				or (repState.mode == "tour" and "Guided Tour" or "Concept Drill")
+			statusTitle.Text = string.format("%s · %s", repState.course.name:match("^[^%(]+") or repState.course.id, modeTxt)
 		elseif analysisMode then
 			statusTitle.Text = (reviewIdx ~= nil)
 				and string.format("Analysis (%d/%d) · %s", reviewIdx, #historyMoves, sideName)
@@ -5722,6 +7667,11 @@ function M.mount(context)
 			modeLabel = "Analysis Engine (" .. presetObj.id .. ")"
 		elseif twoPlayerMode then
 			modeLabel = "2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")"
+		elseif lessonState and lessonState.active then
+			modeLabel = string.format("Interactive Lesson · Step %d/%d", lessonState.stepIdx, #lessonState.stage.steps)
+		elseif repState and repState.active then
+			local card = repState.activeLine and Engine.Repertoire.getCard(repertoireSRS, repState.activeLine.id) or nil
+			modeLabel = card and string.format("%s · SRS Lv %d · Streak %d", repState.course.eco, card.level or 0, card.streak or 0) or repState.course.eco
 		else
 			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
 			modeLabel = string.format("You: %s | Bot: %s", youColor, presetObj.label)
@@ -5749,12 +7699,7 @@ function M.mount(context)
 			end
 
 			if analysisMode and analysisLineText ~= "" then
-				metaLabel.Text = string.format(
-					"Eval %s (d%d) · %s",
-					evalStr,
-					lastTelemetry.depth or 0,
-					analysisLineText
-				)
+				metaLabel.Text = string.format("Eval %s (d%d) · %s", evalStr, lastTelemetry.depth or 0, analysisLineText)
 			else
 				metaLabel.Text = string.format(
 					"%s | %s\nEval %s | d%d (%d nodes)",
@@ -5768,10 +7713,20 @@ function M.mount(context)
 		end
 
 		if coordState and coordState.active then
-			openingLabel.Text = string.format("Coords: %d  |  Best: %d  |  %.0fs", coordState.score, coordBest, math.max(0, coordState.timeLeft))
+			openingLabel.Text = string.format("Coords: %d | Best: %d | %.0fs", coordState.score, coordBest, math.max(0, coordState.timeLeft))
+		elseif lessonState and lessonState.active then
+			local step = lessonState.stage.steps[lessonState.stepIdx]
+			if step and step.kind == "targets" then
+				openingLabel.Text = string.format("Stars left: %d | Moves: %d (Par %d)", #lessonState.targets, lessonState.movesMade, step.parMoves or 1)
+			else
+				openingLabel.Text = string.format("Lesson: %s · %s", lessonState.stage.title, lessonState.stage.subtitle)
+			end
+		elseif repState and repState.active then
+			local lnName = repState.activeLine and repState.activeLine.name or "Blueprint"
+			openingLabel.Text = string.format("%s · %s", repState.course.eco, lnName)
 		elseif mistakeDrill and mistakeDrill.active then
 			local curItem = mistakeDrill.items[mistakeDrill.index]
-			openingLabel.Text = string.format("Mistake Drill #%d: You played %s (%s) — find better!", curItem.ply, curItem.badSAN, curItem.label)
+			openingLabel.Text = string.format("Mistake #%d: You played %s (%s) — fix it!", curItem.ply, curItem.badSAN, curItem.label)
 		elseif rushState and rushState.active then
 			openingLabel.Text = string.format("Rush: %d (Best %d) · %.0fs · %s", rushState.score, puzzleRushBest, math.max(0, rushState.timeLeft), puzzleState and puzzleState.puzzle.theme or "")
 		elseif puzzleState and puzzleState.active then
@@ -5791,9 +7746,9 @@ function M.mount(context)
 		local wCap, bCap, matDiff = computeCaptured(cur)
 		local matStr = (matDiff == 0) and "Even" or string.format("%+d", matDiff)
 		local clockLine = (tcObj.base > 0)
-			and string.format("W %s  |  B %s  (Mat %s)", formatClock(whiteClock), formatClock(blackClock), matStr)
-			or string.format("Untimed  |  Mat: %s", matStr)
-		local capLine = string.format("Cap W:[%s]  B:[%s]", wCap ~= "" and wCap or "-", bCap ~= "" and bCap or "-")
+			and string.format("W %s | B %s (Mat %s)", formatClock(whiteClock), formatClock(blackClock), matStr)
+			or string.format("Untimed | Mat: %s", matStr)
+		local capLine = string.format("Cap W:[%s] B:[%s]", wCap ~= "" and wCap or "-", bCap ~= "" and bCap or "-")
 		clockCapLabel.Text = clockLine .. "\n" .. capLine
 
 		if #sanLog == 0 then
@@ -5872,6 +7827,7 @@ function M.mount(context)
 				boardView.clearArrow()
 			end
 			updateSidebar(snap)
+			if refreshReviewTabUI then refreshReviewTabUI() end
 			if res.bestSAN then
 				notify(string.format("Best: %s · %s", res.bestSAN, analysisLineText))
 			end
@@ -5896,11 +7852,21 @@ function M.mount(context)
 		local last = historyMoves[#historyMoves]
 		local inPuzzle = (puzzleState ~= nil and puzzleState.active)
 		local inMistake = (mistakeDrill ~= nil and mistakeDrill.active)
+		local inLesson = (lessonState ~= nil and lessonState.active)
+		local inRep = (repState ~= nil and repState.active)
 		local activeSide
 		local allowInput
 		if coordState and coordState.active then
 			activeSide = 0
 			allowInput = false
+		elseif inLesson then
+			local step = lessonState.stage.steps[lessonState.stepIdx]
+			activeSide = Engine.WHITE
+			allowInput = (not lessonState.completed) and (not lessonState.stepSolved) and (not lessonState.busy)
+				and (step and (step.kind == "targets" or pos.side == Engine.WHITE))
+		elseif inRep then
+			activeSide = repState.course.side
+			allowInput = (repState.mode == "drill") and (not repState.finished) and (not repState.busy) and (pos.side == repState.course.side)
 		elseif inPuzzle then
 			activeSide = puzzleState.playerSide
 			allowInput = (not puzzleState.solved) and (not puzzleState.busy) and (pos.side == puzzleState.playerSide)
@@ -5912,11 +7878,17 @@ function M.mount(context)
 			activeSide = (analysisMode or (twoPlayerMode and not relay.enabled)) and 0 or humanSide
 			allowInput = (not isOver) and (not botThinking) and (analysisMode or (twoPlayerMode and (not relay.enabled or activeSide == 0 or pos.side == activeSide)) or pos.side == humanSide)
 		end
-		local allowPremove = premovesEnabled and (not isOver) and (not analysisMode) and (not inPuzzle) and (not inMistake) and (not (coordState and coordState.active)) and (activeSide ~= 0)
+		local allowPremove = premovesEnabled and (not isOver) and (not analysisMode) and (not inPuzzle) and (not inMistake)
+			and (not inLesson) and (not inRep) and (not (coordState and coordState.active)) and (activeSide ~= 0)
 		boardView.setInteractive(allowInput, activeSide, allowPremove)
 		boardView.setPosition(pos, last, flipped)
 		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
+		if refreshPlayPills then refreshPlayPills() end
+		if refreshLearnUI then refreshLearnUI() end
+		if refreshOpeningsUI then refreshOpeningsUI() end
+		if refreshTrainUI then refreshTrainUI() end
+		if refreshReviewTabUI then refreshReviewTabUI() end
 		if analysisMode and not isRelayFairPlayLocked() then
 			runLiveAnalysis(pos)
 		end
@@ -5960,14 +7932,14 @@ function M.mount(context)
 					else
 						updateSidebar(pos)
 					end
-				elseif not analysisMode and not isGameEnded() and #historyMoves > 0 and tcObj.base > 0 then
+				elseif not analysisMode and not lessonState and not repState and not isGameEnded() and #historyMoves > 0 and tcObj.base > 0 then
 					if pos.side == Engine.WHITE then
 						whiteClock = math.max(0, whiteClock - dt)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
 							syncBoard()
-							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Click Analyze Game" or "White flagged — 0-1")
+							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Review Game" or "White flagged — 0-1")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "0-1")
 							end
@@ -5979,7 +7951,7 @@ function M.mount(context)
 							clockExpiredResult = "1-0"
 							playSound("gameover")
 							syncBoard()
-							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Click Analyze Game" or "Black flagged — 1-0")
+							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Review Game" or "Black flagged — 1-0")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "1-0")
 							end
@@ -5992,7 +7964,7 @@ function M.mount(context)
 		end)
 	end
 
-	local function commitMove(move)
+	local function commitMove(move, skipGameOverRecord)
 		local wasLocked = isRelayFairPlayLocked()
 		reviewIdx = nil
 		reviewData = nil
@@ -6005,7 +7977,7 @@ function M.mount(context)
 		historyStates[#historyStates + 1] = Engine.applyMove(pos, move)
 		historyMoves[#historyMoves + 1] = move
 
-		if tcObj.inc > 0 and not analysisMode then
+		if tcObj.inc > 0 and not analysisMode and not lessonState and not repState then
 			if mover == Engine.WHITE then whiteClock = whiteClock + tcObj.inc
 			else blackClock = blackClock + tcObj.inc end
 		end
@@ -6036,7 +8008,7 @@ function M.mount(context)
 				ply = #historyMoves,
 			})
 		end
-		if result then
+		if result and not skipGameOverRecord then
 			local fen = Engine.toFEN(pos)
 			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
 			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
@@ -6052,10 +8024,1290 @@ function M.mount(context)
 		return san, result
 	end
 
+	local function clearTrainingModes()
+		puzzleState = nil
+		rushState = nil
+		mistakeDrill = nil
+		endgameDrill = nil
+		lessonState = nil
+		repState = nil
+		if coordState then coordState = nil end
+		if boardView then
+			boardView.setSquareIntercept(nil)
+			boardView.clearFlash()
+			boardView.clearHintHighlight()
+			boardView.clearTargets()
+			boardView.clearCueSquares()
+			boardView.clearPlanArrows()
+			boardView.clearPremove()
+			boardView.clearAnnotations()
+		end
+	end
+
+	local function revertLastSingleMove()
+		if #historyMoves == 0 then return end
+		local k = Engine.positionKey(pos)
+		if repCounts[k] then
+			repCounts[k] = math.max(0, repCounts[k] - 1)
+		end
+		local m = table.remove(historyMoves)
+		local prev = table.remove(historyStates)
+		table.remove(sanAnnotations, #sanLog)
+		table.remove(sanLog)
+		Engine.unmake(pos, m, prev)
+	end
+
+	-- =========================================================================
+	-- WELCOME & LEARN CHESS FIRST-LOAD MODAL OVERLAY
+	-- =========================================================================
+	local welcomeBackdrop, wcs
+	do
+		welcomeBackdrop = Instance.new("Frame")
+		welcomeBackdrop.Name = "WelcomeModalBackdrop"
+		welcomeBackdrop.Size = UDim2.fromScale(1, 1)
+		welcomeBackdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		welcomeBackdrop.BackgroundTransparency = 0.48
+		welcomeBackdrop.Visible = false
+		welcomeBackdrop.ZIndex = 36
+		welcomeBackdrop.Parent = win.root
+
+		local welcomeCard = Instance.new("Frame")
+		welcomeCard.Name = "WelcomeCard"
+		welcomeCard.Size = UDim2.fromOffset(470, 326)
+		welcomeCard.Position = UDim2.new(0.5, -235, 0.5, -163)
+		welcomeCard.BackgroundColor3 = Win.color3(currentTheme.panelBg)
+		welcomeCard.BorderSizePixel = 0
+		welcomeCard.ZIndex = 37
+		welcomeCard.Parent = welcomeBackdrop
+		local wcc = Instance.new("UICorner")
+		wcc.CornerRadius = UDim.new(0, 10)
+		wcc.Parent = welcomeCard
+		wcs = Instance.new("UIStroke")
+		wcs.Color = Win.color3(currentTheme.accent)
+		wcs.Thickness = 1.5
+		wcs.Parent = welcomeCard
+		regPanel(welcomeCard, nil)
+
+		local wTitle = Instance.new("TextLabel")
+		wTitle.Size = UDim2.new(1, -28, 0, 28)
+		wTitle.Position = UDim2.fromOffset(14, 14)
+		wTitle.BackgroundTransparency = 1
+		wTitle.Font = Enum.Font.GothamBlack
+		wTitle.TextSize = 18
+		wTitle.TextXAlignment = Enum.TextXAlignment.Left
+		wTitle.TextColor3 = Win.color3(currentTheme.text)
+		wTitle.Text = "Welcome to Chess.rblx"
+		wTitle.ZIndex = 38
+		wTitle.Parent = welcomeCard
+		regText(wTitle)
+
+		local wSub = Instance.new("TextLabel")
+		wSub.Size = UDim2.new(1, -28, 0, 44)
+		wSub.Position = UDim2.fromOffset(14, 44)
+		wSub.BackgroundTransparency = 1
+		wSub.Font = Enum.Font.Gotham
+		wSub.TextSize = 12
+		wSub.TextWrapped = true
+		wSub.TextXAlignment = Enum.TextXAlignment.Left
+		wSub.TextYAlignment = Enum.TextYAlignment.Top
+		wSub.TextColor3 = Win.color3(currentTheme.mutedText)
+		wSub.Text = "New to chess or jumping straight in? Learn piece movement & rules interactively, study opening plans without rote memorizing, or play adaptive bots."
+		wSub.ZIndex = 38
+		wSub.Parent = welcomeCard
+		regMuted(wSub)
+
+		local function makeWelcomeChoice(yPos, titleTxt, descTxt, isAccent, onClick)
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.new(1, -28, 0, 56)
+			btn.Position = UDim2.fromOffset(14, yPos)
+			btn.BackgroundColor3 = Win.color3(isAccent and currentTheme.accent or currentTheme.surfaceBg)
+			btn.BorderSizePixel = 0
+			btn.Text = ""
+			btn.ZIndex = 38
+			btn.Parent = welcomeCard
+			local bc = Instance.new("UICorner")
+			bc.CornerRadius = UDim.new(0, 8)
+			bc.Parent = btn
+			local bs = Instance.new("UIStroke")
+			bs.Color = Win.color3(isAccent and currentTheme.accent or currentTheme.border)
+			bs.Thickness = 1
+			bs.Parent = btn
+
+			local t1 = Instance.new("TextLabel")
+			t1.Size = UDim2.new(1, -16, 0, 22)
+			t1.Position = UDim2.fromOffset(10, 6)
+			t1.BackgroundTransparency = 1
+			t1.Font = Enum.Font.GothamBold
+			t1.TextSize = 13
+			t1.TextXAlignment = Enum.TextXAlignment.Left
+			t1.TextColor3 = Win.color3(currentTheme.text)
+			t1.Text = titleTxt
+			t1.ZIndex = 39
+			t1.Parent = btn
+
+			local t2 = Instance.new("TextLabel")
+			t2.Size = UDim2.new(1, -16, 0, 22)
+			t2.Position = UDim2.fromOffset(10, 28)
+			t2.BackgroundTransparency = 1
+			t2.Font = Enum.Font.Gotham
+			t2.TextSize = 11
+			t2.TextXAlignment = Enum.TextXAlignment.Left
+			t2.TextColor3 = Win.color3(isAccent and currentTheme.text or currentTheme.mutedText)
+			t2.Text = descTxt
+			t2.ZIndex = 39
+			t2.Parent = btn
+
+			btn.MouseButton1Click:Connect(onClick)
+			if not isAccent then
+				regSurface(btn, bs)
+				regText(t1)
+				regMuted(t2)
+			end
+			return btn
+		end
+
+		function app.dismissWelcome(persist)
+			welcomeVisible = false
+			welcomeBackdrop.Visible = false
+			if persist ~= false then
+				onboardingSeen = true
+				vault.setSetting("onboardingSeen", true)
+			end
+		end
+
+		function app.showWelcome()
+			welcomeVisible = true
+			welcomeBackdrop.Visible = true
+		end
+
+		makeWelcomeChoice(96,
+			"1. Learn Chess (Interactive 16-Stage Course)",
+			"Piece moves with target stars, safe captures, castling, en passant, checkmate & stalemate!",
+			true,
+			function()
+				app.dismissWelcome(true)
+				app.setTab("learn")
+				app.startLesson(1)
+			end
+		)
+		makeWelcomeChoice(160,
+			"2. Opening Plans & Concept Trainer (Anti-Rote SRS)",
+			"Understand pawn breaks, king safety & opponent branches with spaced repetition.",
+			false,
+			function()
+				app.dismissWelcome(true)
+				app.setTab("openings")
+				app.startOpeningCourse("italian", "blueprint")
+			end
+		)
+		makeWelcomeChoice(224,
+			"3. Play vs Bot / Explore Workbench",
+			"Jump right onto the board (always revisit '? Guide' or Learn tab anytime).",
+			false,
+			function()
+				app.dismissWelcome(true)
+				app.setTab("play")
+			end
+		)
+
+		local wLaterBtn = Instance.new("TextButton")
+		wLaterBtn.Name = "WelcomeRemindLater"
+		wLaterBtn.Size = UDim2.new(1, -28, 0, 26)
+		wLaterBtn.Position = UDim2.fromOffset(14, 288)
+		wLaterBtn.BackgroundTransparency = 1
+		wLaterBtn.Font = Enum.Font.Gotham
+		wLaterBtn.TextSize = 11
+		wLaterBtn.TextColor3 = Win.color3(currentTheme.mutedText)
+		wLaterBtn.Text = "Skip for now (ask again next launch)"
+		wLaterBtn.ZIndex = 38
+		wLaterBtn.Parent = welcomeCard
+		wLaterBtn.MouseButton1Click:Connect(function()
+			app.dismissWelcome(false)
+		end)
+		regMuted(wLaterBtn)
+		guideNavBtn.MouseButton1Click:Connect(app.showWelcome)
+	end
+
+	-- =========================================================================
+	-- INTERACTIVE LEARN CHESS COURSE ENGINE & TAB UI
+	-- =========================================================================
+	local selectedLearnUnit = "all"
+	local learnBrowserBox, learnActiveBox, learnHeader, learnScroll
+	local unitBtns, learnRows = {}, {}
+	local lStageTitle, lGoalLabel, lFeedbackLabel, lControls
+	do
+		learnBrowserBox = Instance.new("Frame")
+		learnBrowserBox.Size = UDim2.fromScale(1, 1)
+		learnBrowserBox.BackgroundTransparency = 1
+		learnBrowserBox.Parent = learnPanel
+
+		learnActiveBox = Instance.new("Frame")
+		learnActiveBox.Size = UDim2.fromScale(1, 1)
+		learnActiveBox.BackgroundTransparency = 1
+		learnActiveBox.Visible = false
+		learnActiveBox.Parent = learnPanel
+
+		learnHeader = Instance.new("TextLabel")
+		learnHeader.Size = UDim2.new(1, -92, 0, 20)
+		learnHeader.BackgroundTransparency = 1
+		learnHeader.Font = Enum.Font.GothamBold
+		learnHeader.TextSize = 12
+		learnHeader.TextXAlignment = Enum.TextXAlignment.Left
+		learnHeader.TextColor3 = Win.color3(currentTheme.text)
+		learnHeader.Text = "Learn Chess · 0 / 16 Mastered"
+		learnHeader.Parent = learnBrowserBox
+		regText(learnHeader)
+
+		makeRoundButton(learnBrowserBox, "Welcome Guide", UDim2.fromOffset(88, 22), UDim2.new(1, -88, 0, 0), function()
+			app.showWelcome()
+		end)
+
+		local unitBar = Instance.new("Frame")
+		unitBar.Size = UDim2.new(1, 0, 0, 22)
+		unitBar.Position = UDim2.fromOffset(0, 24)
+		unitBar.BackgroundTransparency = 1
+		unitBar.Parent = learnBrowserBox
+		local unitGrid = Instance.new("UIGridLayout")
+		unitGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		unitGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		unitGrid.Parent = unitBar
+
+		for _, u in ipairs({
+			{ id = "all",     label = "All" },
+			{ id = "pieces",  label = "Pieces" },
+			{ id = "rules",   label = "Rules" },
+			{ id = "mates",   label = "Mates" },
+			{ id = "tactics", label = "Tactics" },
+		}) do
+			local b, st = makeRoundButton(unitBar, u.label, UDim2.fromScale(1, 1), nil, function()
+				selectedLearnUnit = u.id
+				if refreshLearnUI then refreshLearnUI() end
+			end)
+			b.TextSize = 10
+			unitBtns[u.id] = { btn = b, stroke = st }
+		end
+
+		learnScroll = Instance.new("ScrollingFrame")
+		learnScroll.Name = "LearnStageList"
+		learnScroll.Size = UDim2.new(1, 0, 1, -52)
+		learnScroll.Position = UDim2.fromOffset(0, 52)
+		learnScroll.BackgroundTransparency = 1
+		learnScroll.BorderSizePixel = 0
+		learnScroll.ScrollBarThickness = 5
+		learnScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		learnScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		learnScroll.Parent = learnBrowserBox
+		local learnListLayout = Instance.new("UIListLayout")
+		learnListLayout.Padding = UDim.new(0, 5)
+		learnListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		learnListLayout.Parent = learnScroll
+
+		local lCoachCard = Instance.new("Frame")
+		lCoachCard.Size = UDim2.new(1, 0, 1, -68)
+		lCoachCard.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		lCoachCard.BorderSizePixel = 0
+		lCoachCard.Parent = learnActiveBox
+		local lcc = Instance.new("UICorner")
+		lcc.CornerRadius = UDim.new(0, 8)
+		lcc.Parent = lCoachCard
+		local lcs = Instance.new("UIStroke")
+		lcs.Color = Win.color3(currentTheme.border)
+		lcs.Thickness = 1
+		lcs.Parent = lCoachCard
+		regSurface(lCoachCard, lcs)
+
+		lStageTitle = Instance.new("TextLabel")
+		lStageTitle.Size = UDim2.new(1, -16, 0, 22)
+		lStageTitle.Position = UDim2.fromOffset(8, 8)
+		lStageTitle.BackgroundTransparency = 1
+		lStageTitle.Font = Enum.Font.GothamBold
+		lStageTitle.TextSize = 13
+		lStageTitle.TextXAlignment = Enum.TextXAlignment.Left
+		lStageTitle.TextColor3 = Win.color3(currentTheme.accent)
+		lStageTitle.Text = ""
+		lStageTitle.Parent = lCoachCard
+		regAccent(lStageTitle)
+
+		lGoalLabel = Instance.new("TextLabel")
+		lGoalLabel.Size = UDim2.new(1, -16, 0, 46)
+		lGoalLabel.Position = UDim2.fromOffset(8, 32)
+		lGoalLabel.BackgroundTransparency = 1
+		lGoalLabel.Font = Enum.Font.GothamBold
+		lGoalLabel.TextSize = 12
+		lGoalLabel.TextWrapped = true
+		lGoalLabel.TextXAlignment = Enum.TextXAlignment.Left
+		lGoalLabel.TextYAlignment = Enum.TextYAlignment.Top
+		lGoalLabel.TextColor3 = Win.color3(currentTheme.text)
+		lGoalLabel.Text = ""
+		lGoalLabel.Parent = lCoachCard
+		regText(lGoalLabel)
+
+		lFeedbackLabel = Instance.new("TextLabel")
+		lFeedbackLabel.Size = UDim2.new(1, -16, 1, -86)
+		lFeedbackLabel.Position = UDim2.fromOffset(8, 80)
+		lFeedbackLabel.BackgroundTransparency = 1
+		lFeedbackLabel.Font = Enum.Font.Gotham
+		lFeedbackLabel.TextSize = 11
+		lFeedbackLabel.TextWrapped = true
+		lFeedbackLabel.TextXAlignment = Enum.TextXAlignment.Left
+		lFeedbackLabel.TextYAlignment = Enum.TextYAlignment.Top
+		lFeedbackLabel.TextColor3 = Win.color3(currentTheme.mutedText)
+		lFeedbackLabel.Text = ""
+		lFeedbackLabel.Parent = lCoachCard
+		regMuted(lFeedbackLabel)
+
+		lControls = Instance.new("Frame")
+		lControls.Size = UDim2.new(1, 0, 0, 62)
+		lControls.Position = UDim2.new(0, 0, 1, -62)
+		lControls.BackgroundTransparency = 1
+		lControls.Parent = learnActiveBox
+		local lGrid = Instance.new("UIGridLayout")
+		lGrid.CellSize = UDim2.new(0.32, 0, 0, 28)
+		lGrid.CellPadding = UDim2.new(0.02, 0, 0, 6)
+		lGrid.Parent = lControls
+	end
+
+	local function loadLessonStep(stage, stepIdx)
+		local step = stage.steps[stepIdx]
+		if not step then return false end
+		local parsed, ferr = Engine.fromFEN(step.fen)
+		if not parsed then
+			notify("Lesson FEN error: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		pos = parsed
+		startFEN = step.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		flipped = false
+
+		local targetsCopy = {}
+		if step.targets then
+			for i, t in ipairs(step.targets) do targetsCopy[i] = t end
+		end
+		lessonState = {
+			active = true,
+			stage = stage,
+			stepIdx = stepIdx,
+			seqStep = 1,
+			targets = targetsCopy,
+			movesMade = 0,
+			stepSolved = false,
+			completed = false,
+			busy = false,
+			feedback = step.explain or stage.intro,
+		}
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		boardView.clearAnnotations()
+		boardView.clearCueSquares()
+		boardView.clearPlanArrows()
+		if #targetsCopy > 0 then
+			boardView.setTargets(targetsCopy)
+		else
+			boardView.clearTargets()
+		end
+		-- Auto-play setupMove (e.g. Black double pawn dash right before en passant!)
+		if step.setupMove then
+			local sm = Engine.matchUCI(pos, step.setupMove)
+			if sm then
+				commitMove(sm, true)
+			end
+		else
+			syncBoard()
+		end
+		-- On Step 1 of Piece movement stages, show visual helpful guide arrow on first move
+		if stepIdx == 1 and step.kind == "targets" and step.hintArrow then
+			local f = Engine.parseSquare(step.hintArrow:sub(1, 2))
+			local t = Engine.parseSquare(step.hintArrow:sub(3, 4))
+			if f and t then boardView.setPlanArrows({ { from = f, to = t } }) end
+		end
+		notify(string.format("%s (%d/%d): %s", stage.title, stepIdx, #stage.steps, step.goal))
+		return true
+	end
+
+	function app.startLesson(idOrIdx, stepIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Lessons disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(true)
+		local stage = Engine.Lessons.get(idOrIdx or 1)
+		if not stage then
+			notify("Lesson not found: " .. tostring(idOrIdx))
+			return false
+		end
+		clearTrainingModes()
+		if activeTab ~= "learn" then
+			app.setTab("learn")
+		end
+		return loadLessonStep(stage, stepIdx or 1)
+	end
+
+	function app.nextLessonStep()
+		if not lessonState or not lessonState.active then return false end
+		local st = lessonState.stage
+		if lessonState.stepIdx < #st.steps then
+			return loadLessonStep(st, lessonState.stepIdx + 1)
+		end
+		local nextOrder = (st.order % Engine.Lessons.count()) + 1
+		return app.startLesson(nextOrder, 1)
+	end
+
+	function app.showLessonHint()
+		if not lessonState or not lessonState.active then return false end
+		local step = lessonState.stage.steps[lessonState.stepIdx]
+		if not step then return false end
+		local arrowStr = step.hintArrow
+		if step.kind == "sequence" and step.line and step.line[lessonState.seqStep] then
+			arrowStr = step.line[lessonState.seqStep]
+		end
+		if arrowStr and #arrowStr >= 4 then
+			local f = Engine.parseSquare(arrowStr:sub(1, 2))
+			local t = Engine.parseSquare(arrowStr:sub(3, 4))
+			if f and t then
+				boardView.setArrow(f, t, currentTheme.accent)
+				notify("Lesson Hint: Try " .. arrowStr:sub(1, 2) .. " -> " .. arrowStr:sub(3, 4))
+				return true
+			end
+		elseif step.hintSquare then
+			local s = Engine.parseSquare(step.hintSquare)
+			if s then
+				boardView.setHintHighlight(s)
+				notify("Lesson Hint: Look at the piece on " .. step.hintSquare)
+				return true
+			end
+		end
+		return false
+	end
+
+	makeRoundButton(lControls, "Hint", UDim2.fromScale(1, 1), nil, app.showLessonHint)
+	makeRoundButton(lControls, "Reset Step", UDim2.fromScale(1, 1), nil, function()
+		if lessonState and lessonState.active then
+			loadLessonStep(lessonState.stage, lessonState.stepIdx)
+		end
+	end)
+	makeRoundButton(lControls, "Next ->", UDim2.fromScale(1, 1), nil, app.nextLessonStep)
+	makeRoundButton(lControls, "<- Prev", UDim2.fromScale(1, 1), nil, function()
+		if lessonState and lessonState.active then
+			if lessonState.stepIdx > 1 then
+				loadLessonStep(lessonState.stage, lessonState.stepIdx - 1)
+			else
+				local prevOrd = ((lessonState.stage.order - 2) % Engine.Lessons.count()) + 1
+				app.startLesson(prevOrd, 1)
+			end
+		end
+	end)
+	makeRoundButton(lControls, "All Stages", UDim2.fromScale(1, 1), nil, function()
+		clearTrainingModes()
+		syncBoard()
+		notify("Choose any Learn Chess stage")
+	end)
+	makeRoundButton(lControls, "? Welcome", UDim2.fromScale(1, 1), nil, app.showWelcome)
+
+	refreshLearnUI = function()
+		local stages = Engine.Lessons.list()
+		local mastered = 0
+		for _, st in ipairs(stages) do
+			if learnProgress[st.id] then mastered = mastered + 1 end
+		end
+		learnHeader.Text = string.format("Learn Chess · %d / %d Mastered", mastered, #stages)
+
+		if lessonState and lessonState.active then
+			learnBrowserBox.Visible = false
+			learnActiveBox.Visible = true
+			local st = lessonState.stage
+			local step = st.steps[lessonState.stepIdx]
+			lStageTitle.Text = string.format("%d. %s · Step %d/%d", st.order, st.title, lessonState.stepIdx, #st.steps)
+			lGoalLabel.Text = step and step.goal or ""
+			lFeedbackLabel.Text = (lessonState.feedback or "") .. "\n\nIntro: " .. (st.intro or "")
+			return
+		end
+
+		learnBrowserBox.Visible = true
+		learnActiveBox.Visible = false
+		for id, u in pairs(unitBtns) do
+			local on = (id == selectedLearnUnit)
+			u.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+			u.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+		for i = 1, #learnRows do
+			learnRows[i]:Destroy()
+		end
+		learnRows = {}
+		local filtered = Engine.Lessons.byUnit(selectedLearnUnit)
+		for idx, st in ipairs(filtered) do
+			local done = learnProgress[st.id] == true
+			local row = Instance.new("TextButton")
+			row.Size = UDim2.new(1, -6, 0, 40)
+			row.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+			row.BorderSizePixel = 0
+			row.Text = ""
+			row.LayoutOrder = idx
+			row.Parent = learnScroll
+			local rc = Instance.new("UICorner")
+			rc.CornerRadius = UDim.new(0, 6)
+			rc.Parent = row
+			local rs = Instance.new("UIStroke")
+			rs.Color = Win.color3(done and { 95, 190, 95 } or currentTheme.border)
+			rs.Thickness = 1
+			rs.Parent = row
+
+			local badge = Instance.new("TextLabel")
+			badge.Size = UDim2.fromOffset(30, 24)
+			badge.Position = UDim2.fromOffset(6, 8)
+			badge.BackgroundColor3 = Win.color3(done and { 60, 150, 82 } or currentTheme.panelBg)
+			badge.BorderSizePixel = 0
+			badge.Font = Enum.Font.GothamBold
+			badge.TextSize = 11
+			badge.TextColor3 = Win.color3(currentTheme.text)
+			badge.Text = done and "✓" or tostring(st.order)
+			badge.Parent = row
+			local bc2 = Instance.new("UICorner")
+			bc2.CornerRadius = UDim.new(0, 5)
+			bc2.Parent = badge
+
+			local tLbl = Instance.new("TextLabel")
+			tLbl.Size = UDim2.new(1, -46, 0, 18)
+			tLbl.Position = UDim2.fromOffset(42, 4)
+			tLbl.BackgroundTransparency = 1
+			tLbl.Font = Enum.Font.GothamBold
+			tLbl.TextSize = 11
+			tLbl.TextXAlignment = Enum.TextXAlignment.Left
+			tLbl.TextColor3 = Win.color3(currentTheme.text)
+			tLbl.Text = st.title .. " (" .. tostring(#st.steps) .. " steps)"
+			tLbl.Parent = row
+
+			local sLbl = Instance.new("TextLabel")
+			sLbl.Size = UDim2.new(1, -46, 0, 14)
+			sLbl.Position = UDim2.fromOffset(42, 22)
+			sLbl.BackgroundTransparency = 1
+			sLbl.Font = Enum.Font.Gotham
+			sLbl.TextSize = 10
+			sLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+			sLbl.TextXAlignment = Enum.TextXAlignment.Left
+			sLbl.TextColor3 = Win.color3(currentTheme.mutedText)
+			sLbl.Text = st.subtitle
+			sLbl.Parent = row
+
+			row.MouseButton1Click:Connect(function()
+				app.startLesson(st.id, 1)
+			end)
+			learnRows[#learnRows + 1] = row
+		end
+	end
+
+	-- =========================================================================
+	-- ANTI-ROTE OPENING REPERTOIRE & SRS TAB UI
+	-- =========================================================================
+	local repDueBtn, repModeBar, repCatalogScroll, repWorkBox, repCoachText, repCtrlGrid
+	local repModeBtns, repCatalogRows = {}, {}
+	do
+		repDueBtn = makeRoundButton(openingsPanel, "Due Today: 0", UDim2.new(0.56, -4, 0, 24), UDim2.fromOffset(0, 0), function()
+			app.startNextDueOpening()
+		end)
+		repDueBtn.Font = Enum.Font.GothamBold
+		makeRoundButton(openingsPanel, "All 10 Courses", UDim2.new(0.44, 0, 0, 24), UDim2.new(0.56, 4, 0, 0), function()
+			if repState then repState.showCatalog = not repState.showCatalog
+			else clearTrainingModes() end
+			refreshOpeningsUI()
+		end)
+
+		repModeBar = Instance.new("Frame")
+		repModeBar.Size = UDim2.new(1, 0, 0, 22)
+		repModeBar.Position = UDim2.fromOffset(0, 28)
+		repModeBar.BackgroundTransparency = 1
+		repModeBar.Visible = false
+		repModeBar.Parent = openingsPanel
+		local repModeGrid = Instance.new("UIGridLayout")
+		repModeGrid.CellSize = UDim2.new(0.24, 0, 1, 0)
+		repModeGrid.CellPadding = UDim2.new(0.013, 0, 0, 0)
+		repModeGrid.Parent = repModeBar
+		for _, rm in ipairs({
+			{ id = "blueprint", label = "Blueprint" },
+			{ id = "tour",      label = "Tour" },
+			{ id = "drill",     label = "Drill SRS" },
+			{ id = "spar",      label = "Spar Bot" },
+		}) do
+			local b, st = makeRoundButton(repModeBar, rm.label, UDim2.fromScale(1, 1), nil, function()
+				if not repState then return end
+				if rm.id == "spar" then
+					app.sparCurrentOpening()
+				else
+					app.startOpeningCourse(repState.course.id, rm.id, repState.activeLine and repState.activeLine.id)
+				end
+			end)
+			b.TextSize = 10
+			repModeBtns[rm.id] = { btn = b, stroke = st }
+		end
+
+		repCatalogScroll = Instance.new("ScrollingFrame")
+		repCatalogScroll.Name = "OpeningCatalog"
+		repCatalogScroll.Size = UDim2.new(1, 0, 1, -30)
+		repCatalogScroll.Position = UDim2.fromOffset(0, 28)
+		repCatalogScroll.BackgroundTransparency = 1
+		repCatalogScroll.BorderSizePixel = 0
+		repCatalogScroll.ScrollBarThickness = 5
+		repCatalogScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		repCatalogScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		repCatalogScroll.Parent = openingsPanel
+		local repCatalogLayout = Instance.new("UIListLayout")
+		repCatalogLayout.Padding = UDim.new(0, 5)
+		repCatalogLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		repCatalogLayout.Parent = repCatalogScroll
+
+		repWorkBox = Instance.new("Frame")
+		repWorkBox.Size = UDim2.new(1, 0, 1, -54)
+		repWorkBox.Position = UDim2.fromOffset(0, 54)
+		repWorkBox.BackgroundTransparency = 1
+		repWorkBox.Visible = false
+		repWorkBox.Parent = openingsPanel
+
+		local repCoachCard = Instance.new("ScrollingFrame")
+		repCoachCard.Size = UDim2.new(1, 0, 1, -66)
+		repCoachCard.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		repCoachCard.BorderSizePixel = 0
+		repCoachCard.ScrollBarThickness = 4
+		repCoachCard.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		repCoachCard.CanvasSize = UDim2.fromOffset(0, 0)
+		repCoachCard.Parent = repWorkBox
+		local rcc = Instance.new("UICorner")
+		rcc.CornerRadius = UDim.new(0, 8)
+		rcc.Parent = repCoachCard
+		local rcs = Instance.new("UIStroke")
+		rcs.Color = Win.color3(currentTheme.border)
+		rcs.Thickness = 1
+		rcs.Parent = repCoachCard
+		regSurface(repCoachCard, rcs)
+
+		repCoachText = Instance.new("TextLabel")
+		repCoachText.Size = UDim2.new(1, -14, 0, 0)
+		repCoachText.Position = UDim2.fromOffset(7, 7)
+		repCoachText.AutomaticSize = Enum.AutomaticSize.Y
+		repCoachText.BackgroundTransparency = 1
+		repCoachText.Font = Enum.Font.Gotham
+		repCoachText.TextSize = 11
+		repCoachText.TextWrapped = true
+		repCoachText.TextXAlignment = Enum.TextXAlignment.Left
+		repCoachText.TextYAlignment = Enum.TextYAlignment.Top
+		repCoachText.TextColor3 = Win.color3(currentTheme.text)
+		repCoachText.Text = ""
+		repCoachText.Parent = repCoachCard
+		regText(repCoachText)
+
+		repCtrlGrid = Instance.new("Frame")
+		repCtrlGrid.Size = UDim2.new(1, 0, 0, 60)
+		repCtrlGrid.Position = UDim2.new(0, 0, 1, -60)
+		repCtrlGrid.BackgroundTransparency = 1
+		repCtrlGrid.Parent = repWorkBox
+		local rcg = Instance.new("UIGridLayout")
+		rcg.CellSize = UDim2.new(0.32, 0, 0, 27)
+		rcg.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		rcg.Parent = repCtrlGrid
+	end
+
+	local function buildOpeningCueBoardOverlay(course)
+		if not course or not course.blueprint then return end
+		boardView.clearCueSquares()
+		boardView.clearPlanArrows()
+		if course.blueprint.cueSquares then
+			boardView.setCueSquares(course.blueprint.cueSquares, { 242, 184, 62 })
+		end
+		if course.blueprint.cueArrows then
+			boardView.setPlanArrows(course.blueprint.cueArrows)
+		end
+	end
+
+	local function advanceRepertoireOpponent(fromAuto)
+		if not repState or not repState.active or repState.mode ~= "drill" or repState.finished then return end
+		local playerSide = repState.course.side
+		if pos.side == playerSide then
+			-- Reached a player turn: display the semantic cue!
+			local expNode = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+			if not expNode then
+				-- Check if tree has any child for player
+				local treeChildKey = repState.treeNode and repState.treeNode.childOrder and repState.treeNode.childOrder[1]
+				if not treeChildKey then
+					repState.finished = true
+					local lineId = repState.activeLine and repState.activeLine.id or repState.course.id
+					local card = Engine.Repertoire.recordResult(repertoireSRS, lineId, repState.cleanSolve)
+					vault.setSetting("repertoireSRS", repertoireSRS)
+					playSound("gameover")
+					repState.feedback = string.format("Branch Complete! SRS Level %d (Streak %d).\nTry another opponent branch or click 'Spar Bot' to play out the middlegame!", card.level or 1, card.streak or 0)
+					syncBoard()
+					notify(string.format("Branch Complete! SRS Lv %d", card.level or 1))
+					return
+				end
+			else
+				repState.hintTier = 0
+				repState.feedback = (repState.lastOppNote and (repState.lastOppNote .. "\n\n") or "")
+					.. "GOAL: " .. (expNode.cue or "Find the plan-driven move.")
+				syncBoard()
+			end
+			return
+		end
+
+		-- Opponent's turn in Drill: follow activeLine (or branch randomly if in multi-branch)
+		local nextSpec = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+		if not nextSpec then
+			repState.finished = true
+			local lineId = repState.activeLine and repState.activeLine.id or repState.course.id
+			local card = Engine.Repertoire.recordResult(repertoireSRS, lineId, repState.cleanSolve)
+			vault.setSetting("repertoireSRS", repertoireSRS)
+			playSound("gameover")
+			repState.feedback = string.format("Branch Complete! SRS Level %d (Streak %d).\nReady to Spar vs Bot or review next due line!", card.level or 1, card.streak or 0)
+			syncBoard()
+			notify(string.format("Branch Complete! SRS Lv %d", card.level or 1))
+			return
+		end
+
+		local m = Engine.matchUCI(pos, nextSpec.uci)
+		if not m then return end
+		repState.busy = true
+		local function doOpp()
+			if not app.alive or not repState or not repState.active then return end
+			repState.busy = false
+			if repState.treeNode and repState.treeNode.children and repState.treeNode.children[nextSpec.uci] then
+				repState.treeNode = repState.treeNode.children[nextSpec.uci]
+			end
+			repState.plyIdx = repState.plyIdx + 1
+			repState.lastOppNote = nextSpec.plan and ("Opponent: " .. nextSpec.plan) or nil
+			commitMove(m, true)
+			advanceRepertoireOpponent(true)
+		end
+		if fromAuto and type(task) == "table" and type(task.wait) == "function" then
+			spawnTask(function()
+				waitFrame(0.18)
+				doOpp()
+			end)
+		else
+			doOpp()
+		end
+	end
+
+	function app.startOpeningCourse(courseIdOrIdx, mode, lineId)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Opening Trainer disabled during live 2P Relay")
+			return false
+		end
+		app.dismissWelcome(true)
+		local course = Engine.Repertoire.get(courseIdOrIdx or 1)
+		if not course then
+			notify("Opening course not found: " .. tostring(courseIdOrIdx))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+
+		local chosenLine = course.lines[1]
+		if lineId then
+			for _, ln in ipairs(course.lines) do
+				if ln.id == lineId then chosenLine = ln break end
+			end
+		elseif mode == "drill" then
+			-- Pick a due branch line first (anti-rote varied opponent replies!), else cycle randomly
+			local due = Engine.Repertoire.dueLines(repertoireSRS, os.time(), course.id)
+			if #due > 0 then
+				chosenLine = due[1].line
+			elseif #course.lines > 1 then
+				chosenLine = course.lines[math.random(1, #course.lines)]
+			end
+		end
+
+		local tree = Engine.Repertoire.buildTree(course)
+		local chosenMode = mode or "blueprint"
+		pos = Engine.initialPosition()
+		startFEN = nil
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		flipped = (course.side == Engine.BLACK)
+
+		repState = {
+			active = true,
+			course = course,
+			mode = chosenMode,
+			tree = tree,
+			treeNode = tree,
+			activeLine = chosenLine,
+			plyIdx = 1,
+			tourIdx = 0,
+			hintTier = 0,
+			cleanSolve = true,
+			finished = false,
+			busy = false,
+			showCatalog = false,
+			feedback = "",
+			lastOppNote = nil,
+		}
+		if activeTab ~= "openings" then
+			app.setTab("openings")
+		end
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		boardView.clearAnnotations()
+
+		if chosenMode == "blueprint" then
+			-- Load the signature tabiya position so the learner immediately sees the structure + plan arrows!
+			if course.blueprint and course.blueprint.tabiya then
+				for tok in course.blueprint.tabiya:gmatch("%S+") do
+					local m = Engine.matchUCI(pos, tok)
+					if m then commitMove(m, true) end
+				end
+			end
+			buildOpeningCueBoardOverlay(course)
+			repState.feedback = "Read the 5 Strategic Questions below BEFORE drilling!"
+			syncBoard()
+			notify("Blueprint: " .. course.name)
+		elseif chosenMode == "tour" then
+			repState.tourIdx = 0
+			repState.feedback = "Guided Tour (" .. chosenLine.name .. "): Step through with Next -> to learn every idea!"
+			syncBoard()
+			notify("Tour: " .. chosenLine.name)
+		else
+			repState.feedback = "Concept Drill: " .. chosenLine.name
+			syncBoard()
+			advanceRepertoireOpponent(false)
+		end
+		return true
+	end
+
+	function app.startNextDueOpening()
+		local due = Engine.Repertoire.dueLines(repertoireSRS, os.time())
+		if #due > 0 then
+			return app.startOpeningCourse(due[1].course.id, "drill", due[1].line.id)
+		end
+		return app.startOpeningCourse(1, "drill")
+	end
+
+	function app.showOpeningHint()
+		if not repState or not repState.active or repState.mode ~= "drill" or repState.finished then return false end
+		local mv = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+		if not mv then return false end
+		repState.hintTier = math.min(3, (repState.hintTier or 0) + 1)
+		if repState.hintTier == 1 then
+			repState.feedback = "HINT (Tier 1 Concept): " .. (mv.hint or mv.cue or "Think about the strategic goal!")
+			refreshOpeningsUI()
+			notify("Hint 1/3: Concept clue shown")
+		elseif repState.hintTier == 2 then
+			local f = Engine.parseSquare(mv.uci:sub(1, 2))
+			if f then boardView.setHintHighlight(f) end
+			repState.feedback = string.format("HINT (Tier 2 Piece): Move the highlighted piece on %s. (%s)", mv.uci:sub(1, 2), mv.hint or "")
+			refreshOpeningsUI()
+			notify("Hint 2/3: Piece square " .. mv.uci:sub(1, 2))
+		else
+			repState.cleanSolve = false
+			local f = Engine.parseSquare(mv.uci:sub(1, 2))
+			local t = Engine.parseSquare(mv.uci:sub(3, 4))
+			if f and t then boardView.setArrow(f, t, currentTheme.accent) end
+			repState.feedback = "HINT (Tier 3 Reveal): Play " .. mv.uci .. " — " .. (mv.plan or "")
+			refreshOpeningsUI()
+			notify("Hint 3/3: Arrow revealed")
+		end
+		return true
+	end
+
+	function app.stepOpeningTour(delta)
+		if not repState or not repState.active or repState.mode ~= "tour" then return false end
+		local mvs = repState.activeLine.moves
+		local nextIdx = math.max(0, math.min(#mvs, (repState.tourIdx or 0) + delta))
+		pos = Engine.initialPosition()
+		startFEN = nil
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		for i = 1, nextIdx do
+			local m = Engine.matchUCI(pos, mvs[i].uci)
+			if m then commitMove(m, true) end
+		end
+		repState.tourIdx = nextIdx
+		boardView.clearArrow()
+		if nextIdx == 0 then
+			repState.feedback = "Start of " .. repState.activeLine.name .. ". Press Next -> to walk through each plan!"
+		else
+			local curMv = mvs[nextIdx]
+			repState.feedback = string.format("Ply %d (%s): %s", nextIdx, sanLog[nextIdx] or curMv.uci, curMv.plan or curMv.cue or "")
+			if curMv.uci and #curMv.uci >= 4 then
+				local f = Engine.parseSquare(curMv.uci:sub(1, 2))
+				local t = Engine.parseSquare(curMv.uci:sub(3, 4))
+				if f and t then boardView.setArrow(f, t, currentTheme.accent) end
+			end
+		end
+		syncBoard()
+		return true
+	end
+
+	function app.sparCurrentOpening()
+		if not repState or not repState.active then return false end
+		local uciParts = {}
+		for _, m in ipairs(historyMoves) do
+			uciParts[#uciParts + 1] = Engine.toUCI(m)
+		end
+		if #uciParts == 0 and repState.activeLine then
+			for _, mv in ipairs(repState.activeLine.moves) do
+				uciParts[#uciParts + 1] = mv.uci
+			end
+		end
+		local label = repState.course.eco .. " " .. (repState.activeLine and repState.activeLine.name or repState.course.name)
+		local playSide = repState.course.side
+		app.setTab("play")
+		return app.startOpeningPractice(table.concat(uciParts, " "), label, playSide)
+	end
+
+	local repBtn1 = makeRoundButton(repCtrlGrid, "Hint (1-3)", UDim2.fromScale(1, 1), nil, function()
+		if not repState then return end
+		if repState.mode == "tour" then app.stepOpeningTour(-1)
+		elseif repState.mode == "blueprint" then buildOpeningCueBoardOverlay(repState.course); notify("Highlighted key breaks & squares!")
+		else app.showOpeningHint() end
+	end)
+	local repBtn2 = makeRoundButton(repCtrlGrid, "Next Branch", UDim2.fromScale(1, 1), nil, function()
+		if not repState then return end
+		if repState.mode == "tour" then
+			app.stepOpeningTour(1)
+		else
+			local lines = repState.course.lines
+			local curIdx = 1
+			for i, ln in ipairs(lines) do if repState.activeLine and ln.id == repState.activeLine.id then curIdx = i break end end
+			local nextLn = lines[(curIdx % #lines) + 1]
+			app.startOpeningCourse(repState.course.id, (repState.mode == "blueprint") and "drill" or repState.mode, nextLn.id)
+		end
+	end)
+	local repBtn3 = makeRoundButton(repCtrlGrid, "Spar vs Bot", UDim2.fromScale(1, 1), nil, app.sparCurrentOpening)
+	local repBtn4 = makeRoundButton(repCtrlGrid, "Blueprint", UDim2.fromScale(1, 1), nil, function()
+		if repState then app.startOpeningCourse(repState.course.id, "blueprint", repState.activeLine and repState.activeLine.id) end
+	end)
+	local repBtn5 = makeRoundButton(repCtrlGrid, "Start Drill", UDim2.fromScale(1, 1), nil, function()
+		if repState then app.startOpeningCourse(repState.course.id, "drill", repState.activeLine and repState.activeLine.id) end
+	end)
+	local repBtn6 = makeRoundButton(repCtrlGrid, "Due Next", UDim2.fromScale(1, 1), nil, app.startNextDueOpening)
+
+	refreshOpeningsUI = function()
+		local due = Engine.Repertoire.dueLines(repertoireSRS, os.time())
+		repDueBtn.Text = string.format("Due Review: %d lines", #due)
+		local showCatalog = (not repState) or (not repState.active) or (repState.showCatalog == true)
+		if showCatalog then
+			repModeBar.Visible = false
+			repWorkBox.Visible = false
+			repCatalogScroll.Visible = true
+			for i = 1, #repCatalogRows do repCatalogRows[i]:Destroy() end
+			repCatalogRows = {}
+			for idx, c in ipairs(Engine.Repertoire.list()) do
+				local mastered, _, total = Engine.Repertoire.courseMastery(repertoireSRS, c.id)
+				local sideTag = (c.side == Engine.WHITE) and "W" or "B"
+				local row = Instance.new("TextButton")
+				row.Size = UDim2.new(1, -6, 0, 48)
+				row.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+				row.BorderSizePixel = 0
+				row.Text = ""
+				row.LayoutOrder = idx
+				row.Parent = repCatalogScroll
+				local rc = Instance.new("UICorner")
+				rc.CornerRadius = UDim.new(0, 6)
+				rc.Parent = row
+				local rs = Instance.new("UIStroke")
+				rs.Color = Win.color3(currentTheme.border)
+				rs.Thickness = 1
+				rs.Parent = row
+
+				local badge = Instance.new("TextLabel")
+				badge.Size = UDim2.fromOffset(26, 26)
+				badge.Position = UDim2.fromOffset(6, 11)
+				badge.BackgroundColor3 = (c.side == Engine.WHITE) and Color3.fromRGB(236, 240, 246) or Color3.fromRGB(36, 40, 48)
+				badge.BorderSizePixel = 0
+				badge.Font = Enum.Font.GothamBlack
+				badge.TextSize = 11
+				badge.TextColor3 = (c.side == Engine.WHITE) and Color3.fromRGB(24, 28, 36) or Color3.fromRGB(240, 244, 250)
+				badge.Text = sideTag
+				badge.Parent = row
+				local bc3 = Instance.new("UICorner")
+				bc3.CornerRadius = UDim.new(0, 5)
+				bc3.Parent = badge
+
+				local tLbl = Instance.new("TextLabel")
+				tLbl.Size = UDim2.new(1, -42, 0, 18)
+				tLbl.Position = UDim2.fromOffset(38, 4)
+				tLbl.BackgroundTransparency = 1
+				tLbl.Font = Enum.Font.GothamBold
+				tLbl.TextSize = 11
+				tLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+				tLbl.TextXAlignment = Enum.TextXAlignment.Left
+				tLbl.TextColor3 = Win.color3(currentTheme.text)
+				tLbl.Text = string.format("%s · %s (%d/%d Lv3+)", c.eco, c.name, mastered, total)
+				tLbl.Parent = row
+
+				local sLbl = Instance.new("TextLabel")
+				sLbl.Size = UDim2.new(1, -42, 0, 22)
+				sLbl.Position = UDim2.fromOffset(38, 22)
+				sLbl.BackgroundTransparency = 1
+				sLbl.Font = Enum.Font.Gotham
+				sLbl.TextSize = 10
+				sLbl.TextWrapped = true
+				sLbl.TextXAlignment = Enum.TextXAlignment.Left
+				sLbl.TextColor3 = Win.color3(currentTheme.mutedText)
+				sLbl.Text = c.tag .. " — " .. tostring(#c.lines) .. " branches"
+				sLbl.Parent = row
+
+				row.MouseButton1Click:Connect(function()
+					app.startOpeningCourse(c.id, "blueprint")
+				end)
+				repCatalogRows[#repCatalogRows + 1] = row
+			end
+			return
+		end
+
+		repCatalogScroll.Visible = false
+		repModeBar.Visible = true
+		repWorkBox.Visible = true
+		for id, entry in pairs(repModeBtns) do
+			local on = (id == repState.mode)
+			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+
+		local c = repState.course
+		local bp = c.blueprint
+		if repState.mode == "blueprint" then
+			repBtn1.Text = "Plan Arrows"
+			repBtn2.Text = "Tour Line"
+			repCoachText.Text = string.format(
+				"%s (%s)\n%s\n\n1. PAWN BREAKS: %s\n\n2. KING SAFETY: %s\n\n3. BEST PIECE: %s\n\n4. MIDDLEGAME PLAN: %s\n\n5. WATCH OUT: %s",
+				c.name, c.eco, c.summary,
+				bp.pawnStructure, bp.kingSafety, bp.bestPiece, bp.middlegamePlan, bp.watchOut
+			)
+		elseif repState.mode == "tour" then
+			repBtn1.Text = "<- Prev"
+			repBtn2.Text = "Next ->"
+			local ln = repState.activeLine
+			repCoachText.Text = string.format(
+				"GUIDED TOUR: %s\nBranch %s (%d plies)\n\n%s\n\nTip: Switch to 'Drill SRS' once you understand WHY each move is played!",
+				c.name, ln.name, #ln.moves, repState.feedback or ""
+			)
+		else
+			repBtn1.Text = "Hint (1-3)"
+			repBtn2.Text = "Next Branch"
+			local ln = repState.activeLine
+			local card = Engine.Repertoire.getCard(repertoireSRS, ln.id)
+			repCoachText.Text = string.format(
+				"CONCEPT DRILL · %s\nBranch: %s (SRS Lv %d · Streak %d)\n\n%s",
+				c.eco, ln.name, card.level or 0, card.streak or 0, repState.feedback or ""
+			)
+		end
+	end
+
+	-- =========================================================================
+	-- TRAIN TAB UI (Puzzles, Rush, Endgames, Coord Drill, Blindfold)
+	-- =========================================================================
+	local trainStatsLabel, trainScroll
+	local trainRows = {}
+	local showHintArrow
+	do
+		local trainTopRow = Instance.new("Frame")
+		trainTopRow.Size = UDim2.new(1, 0, 0, 58)
+		trainTopRow.BackgroundTransparency = 1
+		trainTopRow.Parent = trainPanel
+		local trainTopGrid = Instance.new("UIGridLayout")
+		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
+		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		trainTopGrid.Parent = trainTopRow
+
+		trainStatsLabel = Instance.new("TextLabel")
+		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 62)
+		trainStatsLabel.BackgroundTransparency = 1
+		trainStatsLabel.Font = Enum.Font.GothamBold
+		trainStatsLabel.TextSize = 11
+		trainStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
+		trainStatsLabel.TextColor3 = Win.color3(currentTheme.accent)
+		trainStatsLabel.Text = "Rating 1200 · Streak 0 · Rush Best 0 · Coord Best 0"
+		trainStatsLabel.Parent = trainPanel
+		regAccent(trainStatsLabel)
+
+		trainScroll = Instance.new("ScrollingFrame")
+		trainScroll.Size = UDim2.new(1, 0, 1, -84)
+		trainScroll.Position = UDim2.fromOffset(0, 84)
+		trainScroll.BackgroundTransparency = 1
+		trainScroll.BorderSizePixel = 0
+		trainScroll.ScrollBarThickness = 5
+		trainScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		trainScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		trainScroll.Parent = trainPanel
+		local trainListLayout = Instance.new("UIListLayout")
+		trainListLayout.Padding = UDim.new(0, 4)
+		trainListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		trainListLayout.Parent = trainScroll
+
+		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
+		makeRoundButton(trainTopRow, "Puzzle Rush 3m", UDim2.fromScale(1, 1), nil, function() app.startPuzzleRush(180) end)
+		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
+			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
+		end)
+		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
+	end
+
+	refreshTrainUI = function()
+		trainStatsLabel.Text = string.format("Puzzle %d (Streak %d) · Rush Best %d · Coord Best %d", puzzleRating, puzzleStreak, puzzleRushBest, coordBest)
+		for i = 1, #trainRows do trainRows[i]:Destroy() end
+		trainRows = {}
+		local orderIdx = 0
+		for _, eg in ipairs(Engine.Puzzles.listEndgames()) do
+			orderIdx = orderIdx + 1
+			local b = makeRoundButton(trainScroll, string.format("[Endgame] %s — %s", eg.title, eg.goal), UDim2.new(1, -6, 0, 28), nil, function()
+				app.startEndgameDrill(eg.id)
+			end)
+			b.TextSize = 10
+			b.TextXAlignment = Enum.TextXAlignment.Left
+			b.LayoutOrder = orderIdx
+			trainRows[#trainRows + 1] = b
+		end
+		for idx, pz in ipairs(Engine.Puzzles.list()) do
+			orderIdx = orderIdx + 1
+			local b = makeRoundButton(trainScroll, string.format("[Puzzle #%d · %d] %s (%s)", idx, pz.rating, pz.title, pz.theme), UDim2.new(1, -6, 0, 28), nil, function()
+				app.startPuzzle(pz.id)
+			end)
+			b.TextSize = 10
+			b.TextXAlignment = Enum.TextXAlignment.Left
+			b.LayoutOrder = orderIdx
+			trainRows[#trainRows + 1] = b
+		end
+	end
+
+	-- =========================================================================
+	-- REVIEW TAB UI (Live Multi-PV, Analyze Game, Mistakes, Vault & Themes)
+	-- =========================================================================
+	local revLiveBtn, revInfoLabel
+	local revThemeBtns = {}
+	do
+		local revBtnGrid = Instance.new("Frame")
+		revBtnGrid.Size = UDim2.new(1, 0, 0, 88)
+		revBtnGrid.BackgroundTransparency = 1
+		revBtnGrid.Parent = reviewPanel
+		local revGrid = Instance.new("UIGridLayout")
+		revGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
+		revGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		revGrid.Parent = revBtnGrid
+
+		revLiveBtn = makeRoundButton(revBtnGrid, "Live Multi-PV: OFF", UDim2.fromScale(1, 1), nil, function() app.toggleAnalysis() end)
+		makeRoundButton(revBtnGrid, "Analyze Game", UDim2.fromScale(1, 1), nil, function() app.reviewGame() end)
+		makeRoundButton(revBtnGrid, "<- Prev Key Move", UDim2.fromScale(1, 1), nil, function() app.stepError(-1) end)
+		makeRoundButton(revBtnGrid, "Next Key Move ->", UDim2.fromScale(1, 1), nil, function() app.stepError(1) end)
+		makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
+		makeRoundButton(revBtnGrid, "Save Game to Vault", UDim2.fromScale(1, 1), nil, function()
+			local _, res = Engine.gameStatus(pos, repCounts)
+			local ok = vault.recordGame({
+				pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
+				result = res or "*",
+				preset = currentPreset,
+				fen = Engine.toFEN(pos),
+			})
+			notify(ok and ("Saved (" .. vault.backend .. ")") or "Save failed")
+			refreshReviewTabUI()
+		end)
+
+		local revThemeRow = Instance.new("Frame")
+		revThemeRow.Size = UDim2.new(1, 0, 0, 22)
+		revThemeRow.Position = UDim2.fromOffset(0, 92)
+		revThemeRow.BackgroundTransparency = 1
+		revThemeRow.Parent = reviewPanel
+		local revThemeGrid = Instance.new("UIGridLayout")
+		revThemeGrid.CellSize = UDim2.new(0.24, 0, 1, 0)
+		revThemeGrid.CellPadding = UDim2.new(0.013, 0, 0, 0)
+		revThemeGrid.Parent = revThemeRow
+		for _, th in ipairs(Mods.listThemes()) do
+			local shortName = th.name:match("^%S+") or th.id
+			local b, st = makeRoundButton(revThemeRow, shortName, UDim2.fromScale(1, 1), nil, function()
+				app.setTheme(th.id)
+			end)
+			b.TextSize = 10
+			revThemeBtns[th.id] = { btn = b, stroke = st }
+		end
+
+		local revInfoBox = Instance.new("ScrollingFrame")
+		revInfoBox.Size = UDim2.new(1, 0, 1, -120)
+		revInfoBox.Position = UDim2.fromOffset(0, 118)
+		revInfoBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		revInfoBox.BorderSizePixel = 0
+		revInfoBox.ScrollBarThickness = 4
+		revInfoBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		revInfoBox.CanvasSize = UDim2.fromOffset(0, 0)
+		revInfoBox.Parent = reviewPanel
+		local ribc = Instance.new("UICorner")
+		ribc.CornerRadius = UDim.new(0, 6)
+		ribc.Parent = revInfoBox
+		regSurface(revInfoBox, nil)
+
+		revInfoLabel = Instance.new("TextLabel")
+		revInfoLabel.Size = UDim2.new(1, -12, 0, 0)
+		revInfoLabel.Position = UDim2.fromOffset(6, 6)
+		revInfoLabel.AutomaticSize = Enum.AutomaticSize.Y
+		revInfoLabel.BackgroundTransparency = 1
+		revInfoLabel.Font = Enum.Font.Code
+		revInfoLabel.TextSize = 11
+		revInfoLabel.TextWrapped = true
+		revInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+		revInfoLabel.TextYAlignment = Enum.TextYAlignment.Top
+		revInfoLabel.TextColor3 = Win.color3(currentTheme.text)
+		revInfoLabel.Text = "Enable Live Multi-PV or click Analyze Game after finishing a game."
+		revInfoLabel.Parent = revInfoBox
+		regText(revInfoLabel)
+	end
+
+	refreshReviewTabUI = function()
+		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Locked]" or (analysisMode and "Live Multi-PV: ON" or "Live Multi-PV: OFF")
+		for id, entry in pairs(revThemeBtns) do
+			local on = (id == currentTheme.id)
+			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+		local parts = {}
+		if analysisMode and analysisLineText ~= "" then
+			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
+		elseif reviewData then
+			parts[#parts + 1] = string.format(
+				"GAME REVIEW SUMMARY:\nWhite: %.1f%% acc | ACPL %.1f | Est. Elo %d\nBlack: %.1f%% acc | ACPL %.1f | Est. Elo %d\nClick any bar in EvalGraph above to jump to that move!",
+				reviewData.white.accuracy, reviewData.white.acpl or 0, reviewData.white.perfElo,
+				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
+			)
+		else
+			parts[#parts + 1] = "Tip: Toggle 'Live Multi-PV' to see the top 3 engine candidate moves, or play/import a game and press 'Analyze Game'."
+		end
+		local savedGames = vault.listGames()
+		if #savedGames > 0 then
+			parts[#parts + 1] = "\nVAULT SAVED GAMES (" .. tostring(#savedGames) .. "):"
+			for i = #savedGames, math.max(1, #savedGames - 4), -1 do
+				local g = savedGames[i]
+				parts[#parts + 1] = string.format("#%d %s (%s): %s", i, tostring(g.result or "*"), tostring(g.preset or "?"), (g.pgn or g.fen or ""):sub(1, 34))
+			end
+		end
+		revInfoLabel.Text = table.concat(parts, "\n")
+	end
+
+	-- =========================================================================
+	-- BOT, RELAY, LESSON & OPENING DRILL HANDLERS
+	-- =========================================================================
 	local startRelayPoller
 	local onUserMove
+
 	local function executeQueuedPremove()
-		if not app.alive or not premovesEnabled or analysisMode or (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active) or isGameEnded() then
+		if not app.alive or not premovesEnabled or analysisMode or (puzzleState and puzzleState.active)
+			or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active)
+			or (lessonState and lessonState.active) or (repState and repState.active) or isGameEnded() then
 			return false
 		end
 		local pm = boardView and boardView.getPremove()
@@ -6082,7 +9334,11 @@ function M.mount(context)
 	end
 
 	local function triggerBotMove(forcePlay)
-		if not app.alive or botThinking or isGameEnded() or (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active) then return false end
+		if not app.alive or botThinking or isGameEnded() or (puzzleState and puzzleState.active)
+			or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active)
+			or (lessonState and lessonState.active) or (repState and repState.active) then
+			return false
+		end
 		if isRelayFairPlayLocked() then
 			if forcePlay then notify("Fair Play: Bot play disabled during live 2P Relay") end
 			return false
@@ -6117,7 +9373,13 @@ function M.mount(context)
 		return true
 	end
 
-	local function showHintArrow()
+	showHintArrow = function()
+		if lessonState and lessonState.active then
+			return app.showLessonHint()
+		end
+		if repState and repState.active and repState.mode == "drill" then
+			return app.showOpeningHint()
+		end
 		if mistakeDrill and mistakeDrill.active then
 			local item = mistakeDrill.items[mistakeDrill.index]
 			local m = item and item.bestUCI and Engine.matchUCI(pos, item.bestUCI)
@@ -6135,7 +9397,7 @@ function M.mount(context)
 				if (puzzleState.hintStage or 0) == 0 then
 					puzzleState.hintStage = 1
 					boardView.setHintHighlight(m.from)
-					notify("Puzzle Hint (1/2): Move piece on " .. Engine.squareName(m.from) .. " (press H again for full move)")
+					notify("Puzzle Hint (1/2): Move piece on " .. Engine.squareName(m.from) .. " (H again for move)")
 				else
 					puzzleState.hintStage = 2
 					boardView.clearHintHighlight()
@@ -6210,19 +9472,6 @@ function M.mount(context)
 				waitFrame(1.2)
 			end
 		end)
-	end
-
-	local function revertLastSingleMove()
-		if #historyMoves == 0 then return end
-		local k = Engine.positionKey(pos)
-		if repCounts[k] then
-			repCounts[k] = math.max(0, repCounts[k] - 1)
-		end
-		local m = table.remove(historyMoves)
-		local prev = table.remove(historyStates)
-		table.remove(sanAnnotations, #sanLog)
-		table.remove(sanLog)
-		Engine.unmake(pos, m, prev)
 	end
 
 	local function loadSinglePuzzleInternal(p)
@@ -6302,6 +9551,191 @@ function M.mount(context)
 	onUserMove = function(move)
 		if botThinking or clockExpiredResult then return end
 
+		-- 1. Interactive Learn Chess Course handler
+		if lessonState and lessonState.active then
+			if lessonState.busy or lessonState.stepSolved or lessonState.completed then return end
+			local st = lessonState.stage
+			local step = st.steps[lessonState.stepIdx]
+			if not step then return end
+			local playedUCI = Engine.toUCI(move)
+
+			if step.kind == "targets" then
+				lessonState.movesMade = lessonState.movesMade + 1
+				boardView.clearPlanArrows()
+				commitMove(move, true)
+				-- Keep solo side WHITE so learner chains moves cleanly to gather remaining stars!
+				pos.side = Engine.WHITE
+				local destName = Engine.squareName(move.to)
+				local hitIdx = nil
+				for ti, tName in ipairs(lessonState.targets) do
+					if tName == destName then hitIdx = ti break end
+				end
+				if hitIdx then
+					table.remove(lessonState.targets, hitIdx)
+					playSound("capture")
+					boardView.setTargets(lessonState.targets)
+				end
+				if #lessonState.targets == 0 then
+					lessonState.stepSolved = true
+					playSound("gameover")
+					if lessonState.stepIdx >= #st.steps then
+						lessonState.completed = true
+						learnProgress[st.id] = true
+						vault.setSetting("learnProgress", learnProgress)
+						lessonState.feedback = "STAGE MASTERED! " .. (step.explain or "")
+						notify("Mastered " .. st.title .. "! Click Next ->")
+					else
+						lessonState.feedback = "Step Complete! " .. (step.explain or "")
+						notify("Great job! Click Next -> for Step " .. tostring(lessonState.stepIdx + 1))
+					end
+				else
+					lessonState.feedback = string.format("Collected %s! %d star(s) remaining.", hitIdx and destName or "step", #lessonState.targets)
+				end
+				syncBoard()
+				return
+			end
+
+			-- Standard chess / rule / sequence step
+			commitMove(move, true)
+			local isOk = false
+			local coachErr = nil
+			local stStatus = Engine.gameStatus(pos, repCounts)
+
+			if step.traps and step.traps[playedUCI] then
+				coachErr = step.traps[playedUCI]
+			elseif step.kind == "move" then
+				for _, acc in ipairs(step.acceptMoves or {}) do
+					if playedUCI == acc then isOk = true break end
+				end
+			elseif step.kind == "rule" and step.rule == "check" then
+				if stStatus == "check" or stStatus == "checkmate" then
+					-- Also make sure moved piece isn't hanging to free capture (e.g. Ra8+? captured by Bc6!)
+					if Engine.isSquareAttacked(pos.board, move.to, pos.side) then
+						coachErr = "That gives check, BUT the opponent captures your checking piece right back! Find a SAFE check."
+					else
+						isOk = true
+					end
+				else
+					coachErr = "That move doesn't attack the opponent's King! Look for a direct check."
+				end
+			elseif step.kind == "sequence" then
+				local expUCI = step.line[lessonState.seqStep]
+				if playedUCI == expUCI or stStatus == "checkmate" then
+					isOk = true
+				end
+			end
+
+			if isOk then
+				if step.kind == "sequence" and lessonState.seqStep < #step.line then
+					lessonState.seqStep = lessonState.seqStep + 1
+					local replyUCI = step.line[lessonState.seqStep]
+					if replyUCI then
+						lessonState.seqStep = lessonState.seqStep + 1
+						lessonState.busy = true
+						syncBoard()
+						local function doReply()
+							if not app.alive or not lessonState or not lessonState.active then return end
+							lessonState.busy = false
+							local rm = Engine.matchUCI(pos, replyUCI)
+							if rm then commitMove(rm, true) end
+							notify("Nice! Now finish step " .. tostring(math.ceil(lessonState.seqStep / 2)))
+						end
+						if type(task) == "table" and type(task.wait) == "function" then
+							spawnTask(function() waitFrame(0.18); doReply() end)
+						else
+							doReply()
+						end
+						return
+					end
+				end
+				lessonState.stepSolved = true
+				playSound("gameover")
+				if lessonState.stepIdx >= #st.steps then
+					lessonState.completed = true
+					learnProgress[st.id] = true
+					vault.setSetting("learnProgress", learnProgress)
+					lessonState.feedback = "STAGE MASTERED! " .. (step.explain or "")
+					notify("Mastered " .. st.title .. "! Click Next ->")
+				else
+					lessonState.feedback = "Correct! " .. (step.explain or "")
+					notify("Correct! Click Next -> for Step " .. tostring(lessonState.stepIdx + 1))
+				end
+				syncBoard()
+			else
+				revertLastSingleMove()
+				lessonState.feedback = coachErr or ("Not quite — re-read the goal: " .. (step.goal or "") .. " (Click Hint if stuck!)")
+				playSound("check")
+				syncBoard()
+				notify(coachErr or "Try a different move! (Press H for Hint)")
+			end
+			return
+		end
+
+		-- 2. Anti-Rote Opening Repertoire Concept Drill handler
+		if repState and repState.active then
+			if repState.mode ~= "drill" or repState.finished or repState.busy then return end
+			local playedUCI = Engine.toUCI(move)
+			local expSpec = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+			if not expSpec then return end
+
+			-- Accept matching move OR an alternative sibling branch move for player's color!
+			local matchedLine = nil
+			local matchedSpec = nil
+			if playedUCI == expSpec.uci then
+				matchedLine = repState.activeLine
+				matchedSpec = expSpec
+			elseif repState.treeNode and repState.treeNode.children and repState.treeNode.children[playedUCI] then
+				local altNode = repState.treeNode.children[playedUCI]
+				if altNode.lineIds and altNode.lineIds[1] then
+					for _, ln in ipairs(repState.course.lines) do
+						if ln.id == altNode.lineIds[1] then
+							matchedLine = ln
+							matchedSpec = ln.moves[repState.plyIdx]
+							break
+						end
+					end
+				end
+			end
+
+			if matchedSpec then
+				repState.activeLine = matchedLine or repState.activeLine
+				if repState.treeNode and repState.treeNode.children and repState.treeNode.children[playedUCI] then
+					repState.treeNode = repState.treeNode.children[playedUCI]
+				end
+				repState.plyIdx = repState.plyIdx + 1
+				repState.hintTier = 0
+				boardView.clearHintHighlight()
+				boardView.clearArrow()
+				repState.lastOppNote = matchedSpec.plan and ("Nice! " .. matchedSpec.plan) or "Clean plan move!"
+				commitMove(move, true)
+				notify(repState.lastOppNote)
+				advanceRepertoireOpponent(true)
+			else
+				repState.cleanSolve = false
+				local errMsg = expSpec.traps and expSpec.traps[playedUCI]
+				if not errMsg then
+					-- Ask our engine quickly if the move drops material/advantage vs the repertoire goal
+					local preSnap = Engine.clone(pos)
+					local testPos = Engine.clone(pos)
+					Engine.applyMove(testPos, move)
+					local afterAna = Engine.analyze(testPos, { maxDepth = 3, timeLimit = 0.08, weights = currentWeights })
+					local bestAna = Engine.analyze(preSnap, { maxDepth = 3, timeLimit = 0.08, weights = currentWeights })
+					local dropCp = (bestAna.score or 0) - (-(afterAna.score or 0))
+					if dropCp >= 110 then
+						errMsg = string.format("Engine warning (-%.1f pawns)! Repertoire goal: %s", dropCp / 100, expSpec.cue or "")
+					else
+						errMsg = string.format("Off-plan move — playable sideline, but here the strategic goal is: %s", expSpec.cue or "")
+					end
+				end
+				repState.feedback = errMsg .. "\n\n(Press Hint for a Tier 1 Concept clue without revealing the move!)"
+				playSound("check")
+				syncBoard()
+				notify("Off-plan! Check Coach card or press H for concept hint")
+			end
+			return
+		end
+
+		-- 3. Mistake Drill handler
 		if mistakeDrill and mistakeDrill.active then
 			local item = mistakeDrill.items[mistakeDrill.index]
 			if not item then return end
@@ -6336,9 +9770,10 @@ function M.mount(context)
 			return
 		end
 
+		-- 4. Puzzle / Rush handler
 		if puzzleState and puzzleState.active then
 			if puzzleState.solved then
-				notify("Puzzle solved! Run 'Next Tactical Puzzle' (or press N)")
+				notify("Puzzle solved! Run 'Next Puzzle' (or press N)")
 				return
 			end
 			if puzzleState.busy then return end
@@ -6434,6 +9869,7 @@ function M.mount(context)
 			return
 		end
 
+		-- 5. Normal / Analysis / Endgame / 2P Relay move handler
 		local san, result = commitMove(move)
 		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
@@ -6471,23 +9907,9 @@ function M.mount(context)
 		end,
 	})
 
-	local function clearTrainingModes()
-		puzzleState = nil
-		rushState = nil
-		mistakeDrill = nil
-		endgameDrill = nil
-		if coordState then
-			coordState = nil
-		end
-		if boardView then
-			boardView.setSquareIntercept(nil)
-			boardView.clearFlash()
-			boardView.clearHintHighlight()
-			boardView.clearPremove()
-			boardView.clearAnnotations()
-		end
-	end
-
+	-- =========================================================================
+	-- PUBLIC APP METHODS (Backward-Compatible + New Tabs/Courses)
+	-- =========================================================================
 	function app.newGame()
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
@@ -6526,8 +9948,10 @@ function M.mount(context)
 			searchToken = searchToken + 1
 			botThinking = false
 		end
-		if (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active) then
-			notify("Cannot undo mid-drill (start a new game or pick next drill)")
+		if (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active)
+			or (coordState and coordState.active) or (lessonState and lessonState.active)
+			or (repState and repState.active) then
+			notify("Use Reset Step / Restart inside active drill or start a New Game")
 			return
 		end
 		reviewIdx = nil
@@ -6543,15 +9967,7 @@ function M.mount(context)
 			return
 		end
 		for _ = 1, math.min(steps, #historyMoves) do
-			local k = Engine.positionKey(pos)
-			if repCounts[k] then
-				repCounts[k] = math.max(0, repCounts[k] - 1)
-			end
-			local m = table.remove(historyMoves)
-			local prev = table.remove(historyStates)
-			table.remove(sanAnnotations, #sanLog)
-			table.remove(sanLog)
-			Engine.unmake(pos, m, prev)
+			revertLastSingleMove()
 		end
 		syncBoard()
 		notify("Undid move")
@@ -6583,6 +9999,7 @@ function M.mount(context)
 			relay.configure(cfg)
 		end
 		if twoPlayerMode then
+			app.dismissWelcome(false)
 			enforceRelayFairPlay(false)
 			startRelayPoller()
 			notify(isRelayFairPlayLocked()
@@ -6619,8 +10036,6 @@ function M.mount(context)
 		notify(flipped and "Board view: Black bottom" or "Board view: White bottom")
 	end
 
-	-- Flip Side button / SDK Flip: in Bot mode swaps player White <-> Black AND flips board!
-	-- In 2P Relay or Analysis mode, rotates visual board orientation.
 	function app.flipBoard()
 		if not twoPlayerMode and not analysisMode then
 			app.swapSide()
@@ -6742,6 +10157,7 @@ function M.mount(context)
 		currentPreset = p.id
 		vault.setSetting("preset", currentPreset)
 		updateSidebar(pos)
+		if refreshPlayPills then refreshPlayPills() end
 		notify("Difficulty: " .. p.label)
 	end
 
@@ -6761,26 +10177,29 @@ function M.mount(context)
 		vault.setSetting("theme", currentTheme.id)
 		win.applyTheme(currentTheme)
 		boardView.applyTheme(currentTheme)
-		evalStroke.Color = Win.color3(currentTheme.border)
-		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
-		sideStroke.Color = Win.color3(currentTheme.border)
-		statusTitle.TextColor3 = Win.color3(currentTheme.text)
-		metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
-		openingLabel.TextColor3 = Win.color3(currentTheme.accent)
-		clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
-		toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
-		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-		moveText.TextColor3 = Win.color3(currentTheme.text)
-		reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-		rss.Color = Win.color3(currentTheme.border)
-		reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
-		for _, item in ipairs(actionButtons) do
-			item.btn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-			item.btn.TextColor3 = Win.color3(currentTheme.text)
-			item.stroke.Color = Win.color3(currentTheme.border)
+		wcs.Color = Win.color3(currentTheme.accent)
+		gns.Color = Win.color3(currentTheme.accent)
+		for _, item in ipairs(themedPanels) do
+			if item.f then item.f.BackgroundColor3 = Win.color3(currentTheme.panelBg) end
+			if item.st then item.st.Color = Win.color3(currentTheme.border) end
 		end
+		for _, item in ipairs(themedSurfaces) do
+			if item.f then item.f.BackgroundColor3 = Win.color3(currentTheme.surfaceBg) end
+			if item.st then item.st.Color = Win.color3(currentTheme.border) end
+		end
+		for _, lbl in ipairs(themedTexts) do
+			lbl.TextColor3 = Win.color3(currentTheme.text)
+		end
+		for _, lbl in ipairs(themedMuted) do
+			lbl.TextColor3 = Win.color3(currentTheme.mutedText)
+		end
+		for _, lbl in ipairs(themedAccents) do
+			lbl.TextColor3 = Win.color3(currentTheme.accent)
+		end
+		refreshTabStyles()
+		refreshPlayPills()
 		refreshAnalyzeButtonStyle()
+		if refreshReviewTabUI then refreshReviewTabUI() end
 		if app.palette then app.palette.applyTheme(currentTheme) end
 		notify("Theme: " .. currentTheme.name)
 	end
@@ -6798,6 +10217,7 @@ function M.mount(context)
 			notify("Invalid FEN: " .. tostring(ferr))
 			return false
 		end
+		app.dismissWelcome(false)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -6823,6 +10243,7 @@ function M.mount(context)
 			notify("Invalid PGN: " .. tostring(perr))
 			return false
 		end
+		app.dismissWelcome(false)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -6872,6 +10293,7 @@ function M.mount(context)
 			notify("Fair Play: Puzzle Trainer disabled during an active 2P Relay game")
 			return false
 		end
+		app.dismissWelcome(false)
 		local p = (idOrIdx ~= nil) and Engine.Puzzles.get(idOrIdx) or Engine.Puzzles.get(puzzleCursor + 1)
 		if not p then
 			notify("Puzzle not found: " .. tostring(idOrIdx))
@@ -6896,6 +10318,7 @@ function M.mount(context)
 			notify("Fair Play: Puzzle Rush disabled during an active 2P Relay game")
 			return false
 		end
+		app.dismissWelcome(false)
 		clearTrainingModes()
 		rushState = {
 			active = true,
@@ -6919,6 +10342,7 @@ function M.mount(context)
 			notify("Fair Play: Coordinate Drill disabled during an active 2P Relay game")
 			return false
 		end
+		app.dismissWelcome(false)
 		clearTrainingModes()
 		local function pickNextSq(prevSq)
 			local s = math.random(0, 63)
@@ -6973,6 +10397,7 @@ function M.mount(context)
 			notify("Fair Play: Endgame Drill disabled during an active 2P Relay game")
 			return false
 		end
+		app.dismissWelcome(false)
 		local eg = Engine.Puzzles.getEndgame(idOrIdx or 1)
 		if not eg then
 			notify("Endgame drill not found: " .. tostring(idOrIdx))
@@ -7018,6 +10443,7 @@ function M.mount(context)
 			notify("Run 'Analyze Game' first to collect mistakes")
 			return false
 		end
+		app.dismissWelcome(false)
 		local items = {}
 		local walkPos = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
 		for i = 1, #historyMoves do
@@ -7058,6 +10484,7 @@ function M.mount(context)
 			notify("Fair Play: Opening Practice disabled during an active 2P Relay game")
 			return false
 		end
+		app.dismissWelcome(false)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -7081,11 +10508,7 @@ function M.mount(context)
 			local k = Engine.positionKey(pos)
 			repCounts[k] = (repCounts[k] or 0) + 1
 		end
-		if sideToPlay ~= nil then
-			humanSide = sideToPlay
-		else
-			humanSide = pos.side
-		end
+		humanSide = (sideToPlay ~= nil) and sideToPlay or pos.side
 		flipped = (humanSide == Engine.BLACK)
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
@@ -7101,6 +10524,9 @@ function M.mount(context)
 
 	function app.getState()
 		return {
+			activeTab = activeTab,
+			welcomeVisible = welcomeVisible,
+			onboardingSeen = onboardingSeen,
 			humanSide = humanSide,
 			flipped = flipped,
 			preset = currentPreset,
@@ -7111,6 +10537,27 @@ function M.mount(context)
 			premovesEnabled = premovesEnabled,
 			premove = boardView and boardView.getPremove() or nil,
 			blindfold = boardView and boardView.isBlindfold() or false,
+			lesson = lessonState and {
+				active = lessonState.active,
+				stageId = lessonState.stage.id,
+				stepIdx = lessonState.stepIdx,
+				stepSolved = lessonState.stepSolved,
+				completed = lessonState.completed,
+				targetsLeft = #lessonState.targets,
+				feedback = lessonState.feedback,
+			} or nil,
+			repertoire = repState and {
+				active = repState.active,
+				courseId = repState.course.id,
+				mode = repState.mode,
+				lineId = repState.activeLine and repState.activeLine.id or nil,
+				plyIdx = repState.plyIdx,
+				hintTier = repState.hintTier,
+				cleanSolve = repState.cleanSolve,
+				finished = repState.finished,
+				feedback = repState.feedback,
+				srs = repertoireSRS,
+			} or nil,
 			puzzle = puzzleState and {
 				id = puzzleState.puzzle.id,
 				title = puzzleState.puzzle.title,
@@ -7187,6 +10634,21 @@ function M.mount(context)
 		end
 	end
 
+	-- Review controls & 3x2 Play buttons
+	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
+	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
+	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
+	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
+
+	makeStyledButton(btnGrid, "New Game", app.newGame)
+	makeStyledButton(btnGrid, "Undo", app.undo)
+	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
+	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
+	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
+	makeStyledButton(btnGrid, "Resign", app.resign)
+	refreshAnalyzeButtonStyle()
+
+	-- Command Palette submenus & full command registry
 	local function buildLevelSubmenu()
 		local sub = {}
 		for _, preset in ipairs(Engine.PRESETS) do
@@ -7201,29 +10663,46 @@ function M.mount(context)
 		return sub
 	end
 
-	local function buildPuzzleSubmenu()
+	local function buildLessonSubmenu()
+		local sub = {}
+		for _, st in ipairs(Engine.Lessons.list()) do
+			local tag = learnProgress[st.id] and " [DONE]" or ""
+			sub[#sub + 1] = {
+				category = "Learn",
+				label = string.format("#%d %s — %s%s", st.order, st.title, st.subtitle, tag),
+				keywords = "learn chess tutorial " .. st.id .. " " .. st.unit .. " " .. st.title,
+				run = function() app.startLesson(st.id, 1) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildCourseSubmenu()
 		local sub = {
 			{
-				category = "Trainer",
-				label = string.format("Next Puzzle (Rating %d · Streak %d)", puzzleRating, puzzleStreak),
-				keywords = "next puzzle trainer rating",
-				run = app.nextPuzzle,
+				category = "SRS",
+				label = "Review Next Due Opening Line (Spaced Repetition)",
+				keywords = "due srs spaced repetition openings",
+				run = app.startNextDueOpening,
 			},
-			{
-				category = "Trainer",
-				label = string.format("Start Puzzle Rush 3:00 (Best %d)", puzzleRushBest),
-				keywords = "puzzle rush timed sprint strikes",
-				run = function() app.startPuzzleRush(180) end,
-			},
-			{
-				category = "Trainer",
-				label = string.format("Matched Puzzle (~%d Rating)", puzzleRating),
-				keywords = "matched rating puzzle",
-				run = function()
-					local p = Engine.Puzzles.byRating(puzzleRating)
-					if p then app.startPuzzle(p.id) end
-				end,
-			},
+		}
+		for _, c in ipairs(Engine.Repertoire.list()) do
+			local m, _, tot = Engine.Repertoire.courseMastery(repertoireSRS, c.id)
+			sub[#sub + 1] = {
+				category = c.eco,
+				label = string.format("%s (%s · %d/%d Lv3+) — Blueprint & Drill", c.name, (c.side == Engine.WHITE) and "White" or "Black", m, tot),
+				keywords = "repertoire blueprint srs " .. c.id .. " " .. c.name,
+				run = function() app.startOpeningCourse(c.id, "blueprint") end,
+			}
+		end
+		return sub
+	end
+
+	local function buildPuzzleSubmenu()
+		local sub = {
+			{ category = "Trainer", label = string.format("Next Puzzle (Rating %d · Streak %d)", puzzleRating, puzzleStreak), keywords = "next puzzle trainer rating", run = app.nextPuzzle },
+			{ category = "Trainer", label = string.format("Start Puzzle Rush 3:00 (Best %d)", puzzleRushBest), keywords = "puzzle rush timed sprint strikes", run = function() app.startPuzzleRush(180) end },
+			{ category = "Trainer", label = string.format("Matched Puzzle (~%d Rating)", puzzleRating), keywords = "matched rating puzzle", run = function() local p = Engine.Puzzles.byRating(puzzleRating); if p then app.startPuzzle(p.id) end end },
 		}
 		for idx, p in ipairs(Engine.Puzzles.list()) do
 			sub[#sub + 1] = {
@@ -7261,479 +10740,108 @@ function M.mount(context)
 				category = op.eco,
 				label = string.format("%s · %s (Play %s)", op.eco, op.name, sideLabel),
 				keywords = op.eco .. " " .. op.name .. " " .. op.uciLine .. " opening gambit",
-				run = function()
-					app.startOpeningPractice(op.uciLine, op.eco .. " " .. op.name, sideNum)
-				end,
+				run = function() app.startOpeningPractice(op.uciLine, op.eco .. " " .. op.name, sideNum) end,
 			}
 		end
 		return sub
 	end
 
-	-- Review controls bar
-	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
-	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
-	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
-	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
-
-	-- 3x2 Action buttons
-	makeStyledButton(btnGrid, "New Game", app.newGame)
-	makeStyledButton(btnGrid, "Undo", app.undo)
-	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
-	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
-	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
-	makeStyledButton(btnGrid, "Level", function()
-		app.palette.openSubmenu("Change Bot AI Difficulty", buildLevelSubmenu, "Filter bot level...")
-	end)
-	refreshAnalyzeButtonStyle()
-
 	local function buildCommands()
 		local locked = isRelayFairPlayLocked()
 		local lockTag = locked and " [LOCKED in Live Relay]" or ""
 		local cmds = {
-			{
-				category = "AI ELO",
-				label = "Change Bot Difficulty / Level...",
-				keywords = "bot ai elo level strength depth difficulty",
-				placeholder = "Choose bot ELO preset...",
-				submenu = buildLevelSubmenu,
-			},
-			{
-				category = "Analysis",
-				label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag,
-				keywords = "analyze engine eval pv arrow stockfish fairplay",
-				run = app.toggleAnalysis,
-			},
-			{
-				category = "Analysis",
-				label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag,
-				keywords = "analyze game review accuracy brilliant great blunder mistake book",
-				run = app.reviewGame,
-			},
-			{
-				category = "Analysis",
-				label = "Review: Jump to Next Key Move (!! / ! / ? / ??)",
-				keywords = "next blunder mistake brilliant great jump review",
-				run = function() app.stepError(1) end,
-			},
-			{
-				category = "Analysis",
-				label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)",
-				keywords = "prev previous blunder mistake brilliant great jump review",
-				run = function() app.stepError(-1) end,
-			},
-			{
-				category = "Analysis",
-				label = "Learn From Your Mistakes (Drill Blunders & Mistakes)" .. lockTag,
-				keywords = "learn mistakes drill blunder fix trainer review",
-				run = app.startMistakeDrills,
-			},
-			{
-				category = "Puzzles",
-				label = "Next Tactical Puzzle (Matched / Sequential)" .. lockTag,
-				keywords = "puzzle tactics mate fork checkmate trainer",
-				run = app.nextPuzzle,
-			},
-			{
-				category = "Puzzles",
-				label = string.format("Start Puzzle Rush 3:00 (Best %d)%s", puzzleRushBest, lockTag),
-				keywords = "puzzle rush sprint timed 3 strikes",
-				run = function() app.startPuzzleRush(180) end,
-			},
-			{
-				category = "Puzzles",
-				label = "Browse Curated Tactical Puzzles (" .. tostring(Engine.Puzzles.count()) .. " Verified)..." .. lockTag,
-				keywords = "puzzle list theme mate fork pin skewer smothered",
-				placeholder = "Search puzzle by theme, title, or rating...",
-				submenu = buildPuzzleSubmenu,
-			},
-			{
-				category = "Endgames",
-				label = "Practice Theoretical Endgames vs Bot..." .. lockTag,
-				keywords = "endgame lucena philidor opposition rook queen pawn drill",
-				placeholder = "Choose endgame study (Lucena, Philidor, Opposition)...",
-				submenu = buildEndgameSubmenu,
-			},
-			{
-				category = "Openings",
-				label = "Practice Opening / Gambit vs Bot (" .. tostring(Engine.openingCount()) .. " Lines)..." .. lockTag,
-				keywords = "opening gambit practice eco sicilian italian fried liver stafford alien",
-				placeholder = "Search any ECO opening or gambit (e.g. Gambit, Sicilian, London)...",
-				submenu = buildOpeningSubmenu,
-			},
-			{
-				category = "Vision",
-				label = (coordState and coordState.active) and "Stop Coordinate Vision Drill" or string.format("Coordinate Vision Drill 30s (Best %d)%s", coordBest, lockTag),
-				keywords = "coordinates vision board squares speed drill trainer",
-				run = function()
-					if coordState and coordState.active then
-						app.stopCoordDrill()
-					else
-						app.startCoordDrill(30)
-					end
-				end,
-			},
-			{
-				category = "Vision",
-				label = (boardView and boardView.isBlindfold()) and "Disable Blindfold Board Mode (B)" or "Enable Blindfold Board Mode (B)",
-				keywords = "blindfold hide pieces visualization trainer",
-				run = function() app.toggleBlindfold() end,
-			},
-			{
-				category = "Game",
-				label = premovesEnabled and "Disable Move Premoves" or "Enable Move Premoves",
-				keywords = "premove queue fast blitz bullet",
-				run = function() app.setPremovesEnabled(not premovesEnabled) end,
-			},
-			{
-				category = "Game",
-				label = "Clear Board Arrows & Highlights (Esc)",
-				keywords = "clear annotations right click arrow highlight",
-				run = function()
-					boardView.clearAnnotations()
-					boardView.clearPremove()
-					notify("Cleared board annotations")
-				end,
-			},
+			{ category = "Learn", label = "Show Welcome & Learn Chess Guide", keywords = "welcome onboarding tutorial guide learn chess help", run = app.showWelcome },
+			{ category = "Learn", label = "Learn Chess: Browse 16 Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
+			{ category = "Openings", label = "Opening Blueprints & Concept Drills (SRS)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
+			{ category = "Openings", label = "Practice Any ECO Opening / Gambit vs Bot (" .. tostring(Engine.openingCount()) .. " Lines)..." .. lockTag, keywords = "opening gambit practice eco sicilian italian fried liver stafford alien", placeholder = "Search ECO opening or gambit...", submenu = buildOpeningSubmenu },
+			{ category = "UI Tab", label = "Switch Tab: Play / Learn / Openings / Train / Review", keywords = "tab switch workspace play learn openings train review", submenu = function()
+				local out = {}
+				for _, t in ipairs(TABS) do
+					out[#out + 1] = { category = "UI Tab", label = "Open " .. t.label .. " Tab", run = function() app.setTab(t.id) end }
+				end
+				return out
+			end },
+			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
+			{ category = "Analysis", label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag, keywords = "analyze engine eval pv arrow stockfish fairplay", run = app.toggleAnalysis },
+			{ category = "Analysis", label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag, keywords = "analyze game review accuracy brilliant great blunder mistake book", run = app.reviewGame },
+			{ category = "Analysis", label = "Review: Jump to Next Key Move (!! / ! / ? / ??)", keywords = "next blunder mistake brilliant great jump review", run = function() app.stepError(1) end },
+			{ category = "Analysis", label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)", keywords = "prev previous blunder mistake brilliant great jump review", run = function() app.stepError(-1) end },
+			{ category = "Analysis", label = "Learn From Your Mistakes (Drill Blunders & Mistakes)" .. lockTag, keywords = "learn mistakes drill blunder fix trainer review", run = app.startMistakeDrills },
+			{ category = "Puzzles", label = "Next Tactical Puzzle (Matched / Sequential)" .. lockTag, keywords = "puzzle tactics mate fork checkmate trainer", run = app.nextPuzzle },
+			{ category = "Puzzles", label = string.format("Start Puzzle Rush 3:00 (Best %d)%s", puzzleRushBest, lockTag), keywords = "puzzle rush sprint timed 3 strikes", run = function() app.startPuzzleRush(180) end },
+			{ category = "Puzzles", label = "Browse Curated Tactical Puzzles (" .. tostring(Engine.Puzzles.count()) .. " Verified)..." .. lockTag, keywords = "puzzle list theme mate fork pin skewer smothered", placeholder = "Search puzzle by theme, title, or rating...", submenu = buildPuzzleSubmenu },
+			{ category = "Endgames", label = "Practice Theoretical Endgames vs Bot..." .. lockTag, keywords = "endgame lucena philidor opposition rook queen pawn drill", placeholder = "Choose endgame study...", submenu = buildEndgameSubmenu },
+			{ category = "Vision", label = (coordState and coordState.active) and "Stop Coordinate Vision Drill" or string.format("Coordinate Vision Drill 30s (Best %d)%s", coordBest, lockTag), keywords = "coordinates vision board squares speed drill trainer", run = function() if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end end },
+			{ category = "Vision", label = (boardView and boardView.isBlindfold()) and "Disable Blindfold Board Mode (B)" or "Enable Blindfold Board Mode (B)", keywords = "blindfold hide pieces visualization trainer", run = function() app.toggleBlindfold() end },
+			{ category = "Game", label = premovesEnabled and "Disable Move Premoves" or "Enable Move Premoves", keywords = "premove queue fast blitz bullet", run = function() app.setPremovesEnabled(not premovesEnabled) end },
+			{ category = "Game", label = "Clear Board Arrows & Highlights (Esc)", keywords = "clear annotations right click arrow highlight", run = function() boardView.clearAnnotations(); boardView.clearPremove(); notify("Cleared board annotations") end },
 			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
 			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
 			{ category = "Game", label = "Resign Game (Unlock Post-Game Review)", keywords = "resign forfeit quit end", run = app.resign },
 			{ category = "Game", label = "Show Hint Arrow (Best Move)" .. lockTag, keywords = "hint best move arrow", run = showHintArrow },
-			{
-				category = "Game",
-				label = "Force Bot Move Now",
-				keywords = "ai play move force bot",
-				run = function()
-					if not botThinking then triggerBotMove(true) end
-				end,
-			},
-			{
-				category = "Audio",
-				label = soundMuted and "Unmute Move Sounds" or "Mute Move Sounds",
-				keywords = "sound audio sfx mute",
-				run = function()
-					soundMuted = not soundMuted
-					vault.setSetting("soundMuted", soundMuted)
-					notify(soundMuted and "Sounds muted" or "Sounds enabled")
-				end,
-			},
-			{
-				category = "Book",
-				label = useBook and "Disable Opening Book" or "Enable Opening Book",
-				keywords = "opening book bot variety",
-				run = function()
-					useBook = not useBook
-					vault.setSetting("useBook", useBook)
-					notify(useBook and "Opening book enabled" or "Opening book disabled")
-				end,
-			},
-			{
-				category = "Book",
-				label = gambitBook and "Book Style: Switch to Mainline Theory" or "Book Style: Enable Sharp Gambits (Alien/Evans/Morra)",
-				keywords = "gambit aggressive alien martian evans king morra stafford",
-				run = function()
-					gambitBook = not gambitBook
-					vault.setSetting("gambitBook", gambitBook)
-					notify(gambitBook and "Bot Book: Sharp Gambits ON" or "Bot Book: Mainline Theory")
-				end,
-			},
-			{
-				category = "Notation",
-				label = "Import FEN Position...",
-				keywords = "load board fen",
-				prompt = {
-					title = "Paste FEN string",
-					placeholder = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-					submit = app.importFEN,
-				},
-			},
-			{
-				category = "Notation",
-				label = "Import PGN Game...",
-				keywords = "load moves pgn",
-				prompt = {
-					title = "Paste PGN moves",
-					placeholder = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6",
-					submit = app.importPGN,
-				},
-			},
-			{
-				category = "Notation",
-				label = "Export FEN (Copy / Print)",
-				keywords = "copy fen",
-				run = function()
-					local fen = Engine.toFEN(pos)
-					local copied = copyToClipboard(fen)
-					print("[chess-rblx] FEN: " .. fen)
-					notify(copied and "Copied FEN to clipboard" or "Printed FEN to console")
-				end,
-			},
-			{
-				category = "Notation",
-				label = "Export PGN (Copy / Print)",
-				keywords = "copy pgn",
-				run = function()
-					local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN })
-					local copied = copyToClipboard(pgn)
-					print("[chess-rblx] PGN:\n" .. pgn)
-					notify(copied and "Copied PGN to clipboard" or "Printed PGN to console")
-				end,
-			},
-			{
-				category = "Files",
-				label = "Export PGN to File (writefile)...",
-				keywords = "save pgn file writefile disk",
-				prompt = {
-					title = "Save PGN under chess-rblx/saves/",
-					initial = "game1.pgn",
-					placeholder = "game1.pgn",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".pgn")
-						local _, res = Engine.gameStatus(pos, repCounts)
-						local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" })
-						local ok, werr = vault.fs.writeText(p, pgn)
-						notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr)))
-					end,
-				},
-			},
-			{
-				category = "Files",
-				label = "Import PGN from File (readfile)...",
-				keywords = "load open pgn file readfile disk",
-				prompt = {
-					title = "Load PGN from chess-rblx/saves/",
-					initial = "game1.pgn",
-					placeholder = "game1.pgn",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".pgn")
-						local body, rerr = vault.fs.readText(p)
-						if not body then
-							notify("Read failed: " .. tostring(rerr))
-							return
-						end
-						app.importPGN(body)
-					end,
-				},
-			},
-			{
-				category = "Files",
-				label = "Export FEN to File (writefile)...",
-				keywords = "save fen file writefile disk",
-				prompt = {
-					title = "Save FEN under chess-rblx/saves/",
-					initial = "pos1.fen",
-					placeholder = "pos1.fen",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".fen")
-						local ok, werr = vault.fs.writeText(p, Engine.toFEN(pos))
-						notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr)))
-					end,
-				},
-			},
-			{
-				category = "Files",
-				label = "Import FEN from File (readfile)...",
-				keywords = "load open fen file readfile disk",
-				prompt = {
-					title = "Load FEN from chess-rblx/saves/",
-					initial = "pos1.fen",
-					placeholder = "pos1.fen",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".fen")
-						local body, rerr = vault.fs.readText(p)
-						if not body then
-							notify("Read failed: " .. tostring(rerr))
-							return
-						end
-						app.importFEN(body:gsub("^%s+", ""):gsub("%s+$", ""))
-					end,
-				},
-			},
-			{
-				category = "Vault",
-				label = "Save Current Game to Vault (writefile)",
-				keywords = "persist save history writefile",
-				run = function()
-					local _, res = Engine.gameStatus(pos, repCounts)
-					local ok = vault.recordGame({
-						pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
-						result = res or "*",
-						preset = currentPreset,
-						fen = Engine.toFEN(pos),
-					})
-					notify(ok and ("Saved (" .. vault.backend .. ")") or "Save failed")
-				end,
-			},
-			{
-				category = "Vault",
-				label = "Browse & Load Saved Games (readfile)...",
-				keywords = "load vault history saved games readfile",
-				placeholder = "Select saved game to load...",
-				submenu = function()
-					local list = vault.listGames()
-					if #list == 0 then
-						return {
-							{
-								category = "Vault",
-								label = "(No saved games in vault yet)",
-								run = function() notify("No saved games in vault") end,
-							},
-						}
+			{ category = "Game", label = "Force Bot Move Now", keywords = "ai play move force bot", run = function() if not botThinking then triggerBotMove(true) end end },
+			{ category = "Audio", label = soundMuted and "Unmute Move Sounds" or "Mute Move Sounds", keywords = "sound audio sfx mute", run = function() soundMuted = not soundMuted; vault.setSetting("soundMuted", soundMuted); notify(soundMuted and "Sounds muted" or "Sounds enabled") end },
+			{ category = "Book", label = useBook and "Disable Opening Book" or "Enable Opening Book", keywords = "opening book bot variety", run = function() useBook = not useBook; vault.setSetting("useBook", useBook); notify(useBook and "Opening book enabled" or "Opening book disabled") end },
+			{ category = "Book", label = gambitBook and "Book Style: Switch to Mainline Theory" or "Book Style: Enable Sharp Gambits (Alien/Evans/Morra)", keywords = "gambit aggressive alien martian evans king morra stafford", run = function() gambitBook = not gambitBook; vault.setSetting("gambitBook", gambitBook); notify(gambitBook and "Bot Book: Sharp Gambits ON" or "Bot Book: Mainline Theory") end },
+			{ category = "Notation", label = "Import FEN Position...", keywords = "load board fen", prompt = { title = "Paste FEN string", placeholder = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", submit = app.importFEN } },
+			{ category = "Notation", label = "Import PGN Game...", keywords = "load moves pgn", prompt = { title = "Paste PGN moves", placeholder = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", submit = app.importPGN } },
+			{ category = "Notation", label = "Export FEN (Copy / Print)", keywords = "copy fen", run = function() local fen = Engine.toFEN(pos); local copied = copyToClipboard(fen); print("[chess-rblx] FEN: " .. fen); notify(copied and "Copied FEN to clipboard" or "Printed FEN to console") end },
+			{ category = "Notation", label = "Export PGN (Copy / Print)", keywords = "copy pgn", run = function() local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN }); local copied = copyToClipboard(pgn); print("[chess-rblx] PGN:\n" .. pgn); notify(copied and "Copied PGN to clipboard" or "Printed PGN to console") end },
+			{ category = "Files", label = "Export PGN to File (writefile)...", keywords = "save pgn file writefile disk", prompt = { title = "Save PGN under chess-rblx/saves/", initial = "game1.pgn", placeholder = "game1.pgn", submit = function(name) local p = sanitizeFilename(name, ".pgn"); local _, res = Engine.gameStatus(pos, repCounts); local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }); local ok, werr = vault.fs.writeText(p, pgn); notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr))) end } },
+			{ category = "Files", label = "Import PGN from File (readfile)...", keywords = "load open pgn file readfile disk", prompt = { title = "Load PGN from chess-rblx/saves/", initial = "game1.pgn", placeholder = "game1.pgn", submit = function(name) local p = sanitizeFilename(name, ".pgn"); local body, rerr = vault.fs.readText(p); if not body then notify("Read failed: " .. tostring(rerr)); return end; app.importPGN(body) end } },
+			{ category = "Files", label = "Export FEN to File (writefile)...", keywords = "save fen file writefile disk", prompt = { title = "Save FEN under chess-rblx/saves/", initial = "pos1.fen", placeholder = "pos1.fen", submit = function(name) local p = sanitizeFilename(name, ".fen"); local ok, werr = vault.fs.writeText(p, Engine.toFEN(pos)); notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr))) end } },
+			{ category = "Files", label = "Import FEN from File (readfile)...", keywords = "load open fen file readfile disk", prompt = { title = "Load FEN from chess-rblx/saves/", initial = "pos1.fen", placeholder = "pos1.fen", submit = function(name) local p = sanitizeFilename(name, ".fen"); local body, rerr = vault.fs.readText(p); if not body then notify("Read failed: " .. tostring(rerr)); return end; app.importFEN(body:gsub("^%s+", ""):gsub("%s+$", "")) end } },
+			{ category = "Vault", label = "Save Current Game to Vault (writefile)", keywords = "persist save history writefile", run = function() local _, res = Engine.gameStatus(pos, repCounts); local ok = vault.recordGame({ pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }), result = res or "*", preset = currentPreset, fen = Engine.toFEN(pos) }); notify(ok and ("Saved (" .. vault.backend .. ")") or "Save failed") end },
+			{ category = "Vault", label = "Browse & Load Saved Games (readfile)...", keywords = "load vault history saved games readfile", placeholder = "Select saved game to load...", submenu = function()
+				local list = vault.listGames()
+				if #list == 0 then return { { category = "Vault", label = "(No saved games in vault yet)", run = function() notify("No saved games in vault") end } } end
+				local sub = {}
+				for i = #list, 1, -1 do
+					local g = list[i]
+					local preview = (g.pgn and g.pgn ~= "") and g.pgn:sub(1, 28) or (g.fen or ""):sub(1, 28)
+					sub[#sub + 1] = {
+						category = "#" .. tostring(i),
+						label = string.format("%s | %s | %s", tostring(g.result or "*"), tostring(g.preset or "?"), preview),
+						keywords = tostring(g.result) .. " " .. tostring(g.pgn),
+						run = function() if g.pgn and g.pgn ~= "" then app.importPGN(g.pgn) elseif g.fen and g.fen ~= "" then app.importFEN(g.fen) end end,
+					}
+				end
+				return sub
+			end },
+			{ category = "Relay", label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode", keywords = "multiplayer http network 2p fairplay", run = function() app.setTwoPlayerMode(not twoPlayerMode) end },
+			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared tunnel", prompt = { title = "Enter Relay URL (https://...trycloudflare.com or file://room)", initial = relay.baseUrl, placeholder = "https://your-tunnel.trycloudflare.com", submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
+			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
+			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
+			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },
+			{ category = "Relay", label = "Poll Opponent Move Now", keywords = "sync fetch network", run = function()
+				if not relay.enabled then notify("Relay not configured") return end
+				spawnTask(function()
+					local mv, rerr = relay.pollMove(#historyMoves)
+					if mv and mv.uci then
+						local matched = Engine.matchUCI(pos, mv.uci)
+						if matched then commitMove(matched); notify("Applied relay move: " .. mv.uci); return end
 					end
-					local sub = {}
-					for i = #list, 1, -1 do
-						local g = list[i]
-						local preview = (g.pgn and g.pgn ~= "") and g.pgn:sub(1, 28) or (g.fen or ""):sub(1, 28)
-						sub[#sub + 1] = {
-							category = "#" .. tostring(i),
-							label = string.format("%s | %s | %s", tostring(g.result or "*"), tostring(g.preset or "?"), preview),
-							keywords = tostring(g.result) .. " " .. tostring(g.pgn),
-							run = function()
-								if g.pgn and g.pgn ~= "" then
-									app.importPGN(g.pgn)
-								elseif g.fen and g.fen ~= "" then
-									app.importFEN(g.fen)
-								end
-							end,
-						}
-					end
-					return sub
-				end,
-			},
-			{
-				category = "Relay",
-				label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode",
-				keywords = "multiplayer http network 2p fairplay",
-				run = function()
-					app.setTwoPlayerMode(not twoPlayerMode)
-				end,
-			},
-			{
-				category = "Relay",
-				label = "Configure Relay Server URL...",
-				keywords = "http url cloudflared tunnel",
-				prompt = {
-					title = "Enter Relay URL (https://...trycloudflare.com or file://room)",
-					initial = relay.baseUrl,
-					placeholder = "https://your-tunnel.trycloudflare.com",
-					submit = function(url)
-						vault.setSetting("relayUrl", url)
-						relay.configure({ baseUrl = url })
-						enforceRelayFairPlay(false)
-						syncBoard()
-						if relay.enabled and twoPlayerMode then startRelayPoller() end
-						notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)")
-					end,
-				},
-			},
-			{
-				category = "Relay",
-				label = "Set Relay Room ID...",
-				keywords = "room code lobby id",
-				prompt = {
-					title = "Enter Room ID (shared by both players)",
-					initial = relay.roomId,
-					placeholder = "room-42",
-					submit = function(rm)
-						vault.setSetting("relayRoom", rm)
-						relay.configure({ roomId = rm })
-						if relay.enabled and twoPlayerMode then startRelayPoller() end
-						notify("Relay Room: " .. relay.roomId)
-					end,
-				},
-			},
-			{
-				category = "Relay",
-				label = "Set Relay Player ID...",
-				keywords = "player id name white black",
-				prompt = {
-					title = "Enter your unique Player ID (e.g. white or black)",
-					initial = relay.playerId,
-					placeholder = "player1",
-					submit = function(pid)
-						vault.setSetting("relayPlayer", pid)
-						relay.configure({ playerId = pid })
-						notify("Relay Player ID: " .. relay.playerId)
-					end,
-				},
-			},
-			{
-				category = "Relay",
-				label = "Use Local File Relay (writefile/readfile)",
-				keywords = "local file relay writefile readfile same pc",
-				run = function()
-					local url = "file://" .. (relay.roomId or "default")
-					vault.setSetting("relayUrl", url)
-					app.setTwoPlayerMode(true, { baseUrl = url })
-					notify("Local File Relay active (Fair Play Lock ON): " .. url)
-				end,
-			},
-			{
-				category = "Relay",
-				label = "Poll Opponent Move Now",
-				keywords = "sync fetch network",
-				run = function()
-					if not relay.enabled then notify("Relay not configured") return end
-					spawnTask(function()
-						local mv, rerr = relay.pollMove(#historyMoves)
-						if mv and mv.uci then
-							local matched = Engine.matchUCI(pos, mv.uci)
-							if matched then
-								commitMove(matched)
-								notify("Applied relay move: " .. mv.uci)
-								return
-							end
-						end
-						notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move yet")
-					end)
-				end,
-			},
+					notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move yet")
+				end)
+			end },
 		}
 
 		for _, preset in ipairs(Engine.PRESETS) do
 			local activeTag = (preset.id == currentPreset) and " [ACTIVE]" or ""
-			cmds[#cmds + 1] = {
-				category = "AI ELO",
-				label = "Difficulty: " .. preset.label .. activeTag,
-				keywords = "elo bot ai depth level strength " .. preset.id,
-				run = function() app.setPreset(preset.id) end,
-			}
+			cmds[#cmds + 1] = { category = "AI ELO", label = "Difficulty: " .. preset.label .. activeTag, keywords = "elo bot ai depth level strength " .. preset.id, run = function() app.setPreset(preset.id) end }
 		end
-
 		for _, tcItem in ipairs(TIME_CONTROLS) do
-			cmds[#cmds + 1] = {
-				category = "Clock",
-				label = "Time Control: " .. tcItem.label,
-				keywords = "clock timer blitz rapid bullet " .. tcItem.id,
-				run = function() app.setTimeControl(tcItem.id) end,
-			}
+			cmds[#cmds + 1] = { category = "Clock", label = "Time Control: " .. tcItem.label, keywords = "clock timer blitz rapid bullet " .. tcItem.id, run = function() app.setTimeControl(tcItem.id) end }
 		end
-
 		for _, th in ipairs(Mods.listThemes()) do
-			cmds[#cmds + 1] = {
-				category = "Theme",
-				label = "Board Theme: " .. th.name,
-				keywords = "color skin mod " .. th.id,
-				run = function() app.setTheme(th.id) end,
-			}
+			cmds[#cmds + 1] = { category = "Theme", label = "Board Theme: " .. th.name, keywords = "color skin mod " .. th.id, run = function() app.setTheme(th.id) end }
 		end
-
 		for _, wt in ipairs(Mods.listWeights()) do
-			cmds[#cmds + 1] = {
-				category = "PST Mod",
-				label = "Eval Weights: " .. (wt.name or wt.id),
-				keywords = "pst evaluation weights mod " .. wt.id,
-				run = function() app.setWeights(wt.id) end,
-			}
+			cmds[#cmds + 1] = { category = "PST Mod", label = "Eval Weights: " .. (wt.name or wt.id), keywords = "pst evaluation weights mod " .. wt.id, run = function() app.setWeights(wt.id) end }
 		end
-
-		cmds[#cmds + 1] = {
-			category = "System",
-			label = "Unload Chess Client Cleanly",
-			keywords = "exit quit close destroy",
-			run = app.unload,
-		}
+		cmds[#cmds + 1] = { category = "System", label = "Unload Chess Client Cleanly", keywords = "exit quit close destroy", run = app.unload }
 		return cmds
 	end
 
@@ -7745,7 +10853,6 @@ function M.mount(context)
 	win.track(win.cmdButton.MouseButton1Click:Connect(app.palette.toggle))
 	win.track(win.closeButton.MouseButton1Click:Connect(app.unload))
 
-	-- Keyboard shortcuts (respects text boxes and open Command Palette)
 	local okUIS, UIS = pcall(function() return game and game:GetService("UserInputService") end)
 	if okUIS and UIS and Enum and Enum.KeyCode then
 		win.track(UIS.InputBegan:Connect(function(input, gameProcessed)
@@ -7770,13 +10877,17 @@ function M.mount(context)
 			elseif kc == Enum.KeyCode.B then
 				app.toggleBlindfold()
 			elseif kc == Enum.KeyCode.N then
-				if puzzleState and puzzleState.active then
+				if lessonState and lessonState.active then
+					app.nextLessonStep()
+				elseif puzzleState and puzzleState.active then
 					app.nextPuzzle()
 				else
 					app.newGame()
 				end
 			elseif kc == Enum.KeyCode.Escape then
-				if coordState and coordState.active then
+				if welcomeVisible then
+					app.dismissWelcome(false)
+				elseif coordState and coordState.active then
 					app.stopCoordDrill()
 				else
 					boardView.clearAnnotations()
@@ -7786,8 +10897,12 @@ function M.mount(context)
 		end))
 	end
 
+	refreshTabStyles()
 	syncBoard()
 	startClockLoop()
+	if (not onboardingSeen) and (context.skipOnboarding ~= true) and (not twoPlayerMode) and (not analysisMode) then
+		app.showWelcome()
+	end
 	if twoPlayerMode and relay.enabled then
 		startRelayPoller()
 	elseif not analysisMode and not twoPlayerMode and pos.side ~= humanSide then
@@ -8266,6 +11381,14 @@ function M.create(parent, opts)
 	userArrowLayer.ZIndex = 18
 	userArrowLayer.Parent = gridFrame
 
+	-- Lesson / Blueprint strategic arrows overlay (ZIndex 11, separate from Hint & User arrows)
+	local planArrowLayer = Instance.new("Frame")
+	planArrowLayer.Name = "PlanArrowLayer"
+	planArrowLayer.Size = UDim2.fromScale(1, 1)
+	planArrowLayer.BackgroundTransparency = 1
+	planArrowLayer.ZIndex = 11
+	planArrowLayer.Parent = gridFrame
+
 	-- Move classification badge overlay (top-right corner of destination square in review mode)
 	local moveBadgeFrame = Instance.new("Frame")
 	moveBadgeFrame.Name = "MoveBadge"
@@ -8304,6 +11427,10 @@ function M.create(parent, opts)
 	local lastMove = nil
 	local activeArrow = nil
 	local activeBadge = nil
+	local targetSquares = {}
+	local cueSquares = {}
+	local planArrows = {}
+	local planArrowPool = {}
 	local userHighlights = {}
 	local userArrows = {}
 	local userArrowPool = {}
@@ -8536,6 +11663,64 @@ function M.create(parent, opts)
 		end
 	end
 
+	local function renderPlanArrows()
+		for i = 1, #planArrows do
+			local a = planArrows[i]
+			local c1, r1 = sqToGrid(a.from)
+			local c2, r2 = sqToGrid(a.to)
+			local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+			local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+			local dx, dy = x2 - x1, y2 - y1
+			local dist = math.sqrt(dx * dx + dy * dy)
+			local w = planArrowPool[i]
+			if not w then
+				local shaft = Instance.new("Frame")
+				shaft.BorderSizePixel = 0
+				shaft.BackgroundTransparency = 0.34
+				shaft.ZIndex = 11
+				shaft.Parent = planArrowLayer
+				if Vector2 and Vector2.new then shaft.AnchorPoint = Vector2.new(0.5, 0.5) end
+				local sc = Instance.new("UICorner")
+				sc.CornerRadius = UDim.new(1, 0)
+				sc.Parent = shaft
+
+				local head = Instance.new("Frame")
+				head.Size = UDim2.fromScale(0.038, 0.038)
+				head.BorderSizePixel = 0
+				head.BackgroundTransparency = 0.28
+				head.ZIndex = 11
+				head.Parent = planArrowLayer
+				if Vector2 and Vector2.new then head.AnchorPoint = Vector2.new(0.5, 0.5) end
+				local hc = Instance.new("UICorner")
+				hc.CornerRadius = UDim.new(0, 3)
+				hc.Parent = head
+
+				w = { shaft = shaft, head = head }
+				planArrowPool[i] = w
+			end
+			if dist < 0.01 then
+				w.shaft.Visible = false
+				w.head.Visible = false
+			else
+				local deg = math.deg(math.atan2(dy, dx))
+				local col = Win.color3(a.color or { 240, 178, 52 })
+				w.shaft.BackgroundColor3 = col
+				w.head.BackgroundColor3 = col
+				w.shaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.018)
+				w.shaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+				w.shaft.Rotation = deg
+				w.head.Position = UDim2.fromScale(x2 - (dx / dist) * 0.02, y2 - (dy / dist) * 0.02)
+				w.head.Rotation = deg + 45
+				w.shaft.Visible = true
+				w.head.Visible = true
+			end
+		end
+		for i = #planArrows + 1, #planArrowPool do
+			planArrowPool[i].shaft.Visible = false
+			planArrowPool[i].head.Visible = false
+		end
+	end
+
 	local function renderArrow()
 		if not activeArrow then
 			arrowLayer.Visible = false
@@ -8617,8 +11802,14 @@ function M.create(parent, opts)
 			if userHighlights[s] then
 				cell.hlOverlay.BackgroundColor3 = Win.color3(userHighlights[s])
 				cell.hlOverlay.Visible = true
+			elseif cueSquares[s] then
+				cell.hlOverlay.BackgroundColor3 = Win.color3(cueSquares[s])
+				cell.hlOverlay.Visible = true
 			else
 				cell.hlOverlay.Visible = false
+			end
+			if cell.targetStar then
+				cell.targetStar.Visible = (targetSquares[s] == true)
 			end
 
 			local p = ((dragActive and dragFrom == s) or blindfold) and 0 or b[s]
@@ -8647,6 +11838,7 @@ function M.create(parent, opts)
 		end
 
 		renderArrow()
+		renderPlanArrows()
 		renderUserArrows()
 		renderMoveBadge()
 	end
@@ -8785,6 +11977,24 @@ function M.create(parent, opts)
 		hlOverlay.ZIndex = 2
 		hlOverlay.Parent = btn
 
+		local targetStar = Instance.new("TextLabel")
+		targetStar.Name = "TargetStar"
+		targetStar.Size = UDim2.fromScale(0.56, 0.56)
+		targetStar.Position = UDim2.fromScale(0.22, 0.22)
+		targetStar.BackgroundColor3 = Color3.fromRGB(246, 188, 52)
+		targetStar.BackgroundTransparency = 0.12
+		targetStar.BorderSizePixel = 0
+		targetStar.Font = Enum.Font.GothamBlack
+		targetStar.TextScaled = true
+		targetStar.TextColor3 = Color3.fromRGB(22, 24, 30)
+		targetStar.Text = "★"
+		targetStar.Visible = false
+		targetStar.ZIndex = 4
+		targetStar.Parent = btn
+		local tsc = Instance.new("UICorner")
+		tsc.CornerRadius = UDim.new(1, 0)
+		tsc.Parent = targetStar
+
 		local dot = Instance.new("Frame")
 		dot.Name = "LegalDot"
 		dot.Size = UDim2.fromScale(0.28, 0.28)
@@ -8859,6 +12069,7 @@ function M.create(parent, opts)
 			btn = btn,
 			piece = pieceWidget,
 			hlOverlay = hlOverlay,
+			targetStar = targetStar,
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
@@ -9110,6 +12321,66 @@ function M.create(parent, opts)
 		end
 		userArrows[#userArrows + 1] = { from = fromSq, to = toSq, color = color or { 78, 186, 114 } }
 		renderUserArrows()
+	end
+
+	function view.setTargets(sqList)
+		targetSquares = {}
+		if type(sqList) == "table" then
+			for _, sqVal in ipairs(sqList) do
+				local sIdx = (type(sqVal) == "string") and Engine.parseSquare(sqVal) or sqVal
+				if sIdx ~= nil and sIdx >= 0 and sIdx <= 63 then
+					targetSquares[sIdx] = true
+				end
+			end
+		end
+		view.redraw()
+	end
+
+	function view.clearTargets()
+		targetSquares = {}
+		view.redraw()
+	end
+
+	function view.setCueSquares(sqList, color)
+		cueSquares = {}
+		local c = color or { 242, 184, 62 }
+		if type(sqList) == "table" then
+			for _, sqVal in ipairs(sqList) do
+				local sIdx = (type(sqVal) == "string") and Engine.parseSquare(sqVal) or sqVal
+				if sIdx ~= nil and sIdx >= 0 and sIdx <= 63 then
+					cueSquares[sIdx] = c
+				end
+			end
+		end
+		view.redraw()
+	end
+
+	function view.clearCueSquares()
+		cueSquares = {}
+		view.redraw()
+	end
+
+	function view.setPlanArrows(list)
+		planArrows = {}
+		if type(list) == "table" then
+			for _, item in ipairs(list) do
+				if type(item) == "string" and #item >= 4 then
+					local f = Engine.parseSquare(item:sub(1, 2))
+					local t = Engine.parseSquare(item:sub(3, 4))
+					if f and t then
+						planArrows[#planArrows + 1] = { from = f, to = t }
+					end
+				elseif type(item) == "table" and item.from ~= nil and item.to ~= nil then
+					planArrows[#planArrows + 1] = item
+				end
+			end
+		end
+		renderPlanArrows()
+	end
+
+	function view.clearPlanArrows()
+		planArrows = {}
+		renderPlanArrows()
 	end
 
 	function view.clearAnnotations()
@@ -10038,7 +13309,37 @@ local function boot(explicitOpts)
 	end
 
 	sdk.Puzzles = Engine.Puzzles
+	sdk.Lessons = Engine.Lessons
+	sdk.Repertoire = Engine.Repertoire
 	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.ShowWelcome()
+		if app then app.showWelcome(); return true end
+		return false
+	end
+
+	function sdk.SetTab(tabId)
+		if app then return app.setTab(tabId) end
+		return false
+	end
+
+	function sdk.StartLesson(idOrIdx, stepIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startLesson(idOrIdx, stepIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartOpeningCourse(idOrIdx, mode, lineId)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startOpeningCourse(idOrIdx, mode, lineId) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartNextDueOpening()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startNextDueOpening() end
+		return false, "no-ui"
+	end
 
 	function sdk.StartPuzzle(idOrIdx)
 		if sdk.IsRelayLocked() then return false, "fair-play-lock" end

@@ -55,7 +55,7 @@ local PUZZLES = {
 		title = "Morphy's Opera Mate",
 		theme = "Checkmate Pattern",
 		rating = 1000,
-		fen = "4kr2/4pp2/8/6B1/8/8/8/3R2K1 w - - 0 1",
+		fen = "4kb2/5pp1/8/6B1/8/8/8/3R2K1 w - - 0 1",
 		line = { "d1d8" },
 	},
 	{
@@ -108,11 +108,11 @@ local PUZZLES = {
 	},
 	{
 		id = "bishop_skewer",
-		title = "Diagonal Skewer on d5",
+		title = "Diagonal Skewer on f3",
 		theme = "Skewer",
 		rating = 1260,
-		fen = "r5k1/6pp/8/8/2B5/8/6PP/6K1 w - - 0 1",
-		line = { "c4d5", "g8f8", "d5a8" },
+		fen = "r7/6pp/8/3k4/8/8/4B1PP/6K1 w - - 0 1",
+		line = { "e2f3", "d5e5", "f3a8" },
 	},
 	{
 		id = "queen_cage_m2",
@@ -127,8 +127,8 @@ local PUZZLES = {
 		title = "Discovered Attack Wins Queen",
 		theme = "Discovered Attack",
 		rating = 1320,
-		fen = "4k3/8/8/3q4/8/8/4N3/4R1K1 w - - 0 1",
-		line = { "e2c3", "e8d7", "c3d5" },
+		fen = "4k3/8/8/8/q7/8/4N3/4R1K1 w - - 0 1",
+		line = { "e2c3", "e8d7", "c3a4" },
 	},
 	{
 		id = "anastasia_mate",
@@ -191,8 +191,8 @@ local ENDGAMES = {
 		id = "kp_opposition",
 		title = "King & Pawn Opposition",
 		category = "Pawn Endgame",
-		goal = "Promote & Win as White",
-		fen = "4k3/8/8/4P3/4K3/8/8/8 w - - 0 1",
+		goal = "Outflank & Promote as White",
+		fen = "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1",
 	},
 	{
 		id = "outside_passer",
