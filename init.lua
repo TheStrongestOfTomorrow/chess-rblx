@@ -226,6 +226,17 @@ local function boot(explicitOpts)
 		return false, "no-ui"
 	end
 
+	function sdk.ChallengeCoach(coachIdOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.challengeCoach then return app.challengeCoach(coachIdOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.GetCareerStats()
+		if app and app.getCareerStats then return app.getCareerStats() end
+		return vault.getCareerSummary()
+	end
+
 	function sdk.SetBot(botIdOrIdx)
 		if app and app.setBot then return app.setBot(botIdOrIdx) end
 		local b = Engine.Bots.get(botIdOrIdx)

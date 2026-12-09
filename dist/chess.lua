@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-e44bb528258c
+-- Build: 1.0.0-8d7c66bc53f9
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 27 modules, 635275 bytes of source.
+-- 27 modules, 648517 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
@@ -25,14 +25,14 @@
 --   src.core.search               21022 bytes  1db4699038458800
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 11497 bytes  9cedf388689b7000
---   src.storage.storage           12898 bytes  f700fa78b3211e00
---   src.ui.app                   200717 bytes  b3dae768f4fc1400
+--   src.storage.storage           19522 bytes  4cec45af06538800
+--   src.ui.app                   207335 bytes  c04985504aec3400
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  37641 bytes  ce2c0418e5c4ec00
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-e44bb528258c"
+local __CHESS_BUILD = "1.0.0-8d7c66bc53f9"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -9242,11 +9242,23 @@ function M.decodeJSON(str)
 end
 
 -- General file-system helper supporting executor writefile/readfile/isfile/makefolder,
--- optional lua io.open, or an in-memory fallback table.
+-- optional lua io.open, Studio plugin settings / shared Studio memory fallback,
+-- or an isolated in-memory table for tests.
 function M.createFS(opts)
 	opts = opts or {}
 	local envOverride = opts.env
-	local memoryStore = opts.memoryStore or {}
+	local studioShared = (type(rawget(_G, "shared")) == "table") and rawget(_G, "shared") or nil
+	local memoryStore = opts.memoryStore
+	if not memoryStore then
+		if studioShared then
+			if type(studioShared.__CHESS_RBLX_STUDIO_FS) ~= "table" then
+				studioShared.__CHESS_RBLX_STUDIO_FS = {}
+			end
+			memoryStore = studioShared.__CHESS_RBLX_STUDIO_FS
+		else
+			memoryStore = {}
+		end
+	end
 
 	local writeFn = lookupGlobal("writefile", envOverride)
 	local readFn = lookupGlobal("readfile", envOverride)
@@ -9254,17 +9266,23 @@ function M.createFS(opts)
 	local makefolderFn = lookupGlobal("makefolder", envOverride)
 	local isfolderFn = lookupGlobal("isfolder", envOverride)
 	local listfilesFn = lookupGlobal("listfiles", envOverride)
+	local studioPlugin = lookupGlobal("plugin", envOverride)
+	local hasPluginSettings = (studioPlugin ~= nil)
+		and (pcall(function() return type(studioPlugin.GetSetting) == "function" and type(studioPlugin.SetSetting) == "function" end))
+		and (type(studioPlugin.GetSetting) == "function" and type(studioPlugin.SetSetting) == "function")
 
 	local backend = "memory"
 	if opts.disabled ~= true and type(writeFn) == "function" and type(readFn) == "function" then
 		backend = "executor_fs"
 	elseif opts.useLuaIO and type(io) == "table" and type(io.open) == "function" then
 		backend = "lua_io"
+	elseif opts.disabled ~= true and hasPluginSettings then
+		backend = "studio_plugin"
 	end
 
 	local fs = {
 		backend = backend,
-		supported = (backend ~= "memory"),
+		supported = (backend == "executor_fs" or backend == "lua_io" or backend == "studio_plugin"),
 	}
 
 	function fs.ensureDir(dirPath)
@@ -9320,6 +9338,10 @@ function M.createFS(opts)
 			fh:write(content)
 			fh:close()
 			return true
+		elseif backend == "studio_plugin" then
+			memoryStore[filePath] = content
+			local ok, err = pcall(function() studioPlugin:SetSetting("ChessRBLX_FS:" .. filePath, content) end)
+			return ok, err
 		else
 			memoryStore[filePath] = content
 			return true
@@ -9344,6 +9366,14 @@ function M.createFS(opts)
 			if not fh then return nil, "file not found: " .. tostring(filePath) end
 			local body = fh:read("*a")
 			fh:close()
+			return body
+		elseif backend == "studio_plugin" then
+			local ok, res = pcall(function() return studioPlugin:GetSetting("ChessRBLX_FS:" .. filePath) end)
+			if ok and type(res) == "string" then
+				return res
+			end
+			local body = memoryStore[filePath]
+			if body == nil then return nil, "file not found: " .. tostring(filePath) end
 			return body
 		else
 			local body = memoryStore[filePath]
@@ -9395,10 +9425,71 @@ function M.createVault(opts)
 				relayUrl = "",
 				relayRoom = "default",
 				relayPlayer = "player1",
+				botMatchups = {},
+				coachStats = {},
 			},
 			history = {},
 		},
 	}
+
+	local function ensureBotRow(botId)
+		if type(vault.data.settings.botMatchups) ~= "table" then
+			vault.data.settings.botMatchups = {}
+		end
+		local map = vault.data.settings.botMatchups
+		local id = tostring(botId or "pip")
+		local row = map[id]
+		if type(row) ~= "table" then
+			row = {
+				games = 0,
+				wins = 0,
+				losses = 0,
+				draws = 0,
+				streak = 0,
+				bestStreak = 0,
+				lastResult = "*",
+				lastPlayedAt = 0,
+			}
+			map[id] = row
+		end
+		return row
+	end
+
+	local function ensureCoachRow(coachId)
+		if type(vault.data.settings.coachStats) ~= "table" then
+			vault.data.settings.coachStats = {}
+		end
+		local map = vault.data.settings.coachStats
+		local id = tostring(coachId or "sunny")
+		local row = map[id]
+		if type(row) ~= "table" then
+			row = {
+				games = 0,
+				wins = 0,
+				losses = 0,
+				draws = 0,
+				movesGraded = 0,
+				brilliant = 0,
+				great = 0,
+				best = 0,
+				excellent = 0,
+				good = 0,
+				book = 0,
+				inaccuracy = 0,
+				mistake = 0,
+				blunder = 0,
+				missedMate = 0,
+				vsGames = 0,
+				vsWins = 0,
+				vsLosses = 0,
+				vsDraws = 0,
+				vsStreak = 0,
+				vsBestStreak = 0,
+			}
+			map[id] = row
+		end
+		return row
+	end
 
 	function vault.setSecret(newSecret)
 		secret = newSecret or ""
@@ -9422,6 +9513,12 @@ function M.createVault(opts)
 				vault.data.settings[k] = v
 			end
 		end
+		if type(vault.data.settings.botMatchups) ~= "table" then
+			vault.data.settings.botMatchups = {}
+		end
+		if type(vault.data.settings.coachStats) ~= "table" then
+			vault.data.settings.coachStats = {}
+		end
 		vault.data.history = parsed.history or {}
 		return true
 	end
@@ -9433,11 +9530,139 @@ function M.createVault(opts)
 			result = entry.result or "*",
 			preset = entry.preset or "intermediate",
 			fen = entry.fen or "",
+			botId = entry.botId,
+			coachId = entry.coachId,
+			vsCoach = entry.vsCoach == true,
+			mode = entry.mode or "bot",
+			plyCount = tonumber(entry.plyCount) or 0,
 		}
 		if #list > 50 then
 			table.remove(list, 1)
 		end
 		return vault.save()
+	end
+
+	function vault.recordBotMatchup(botId, outcome, timestamp)
+		local row = ensureBotRow(botId)
+		row.games = (row.games or 0) + 1
+		if outcome == "win" then
+			row.wins = (row.wins or 0) + 1
+			row.streak = (row.streak or 0) + 1
+			if row.streak > (row.bestStreak or 0) then
+				row.bestStreak = row.streak
+			end
+			row.lastResult = "win"
+		elseif outcome == "loss" then
+			row.losses = (row.losses or 0) + 1
+			row.streak = 0
+			row.lastResult = "loss"
+		else
+			row.draws = (row.draws or 0) + 1
+			row.streak = 0
+			row.lastResult = "draw"
+		end
+		row.lastPlayedAt = tonumber(timestamp) or os.time()
+		vault.save()
+		return row
+	end
+
+	function vault.getBotMatchup(botId)
+		return ensureBotRow(botId)
+	end
+
+	function vault.recordCoachGame(coachId, outcome, vsCoach, timestamp)
+		local row = ensureCoachRow(coachId)
+		if vsCoach then
+			row.vsGames = (row.vsGames or 0) + 1
+			if outcome == "win" then
+				row.vsWins = (row.vsWins or 0) + 1
+				row.vsStreak = (row.vsStreak or 0) + 1
+				if row.vsStreak > (row.vsBestStreak or 0) then
+					row.vsBestStreak = row.vsStreak
+				end
+			elseif outcome == "loss" then
+				row.vsLosses = (row.vsLosses or 0) + 1
+				row.vsStreak = 0
+			else
+				row.vsDraws = (row.vsDraws or 0) + 1
+				row.vsStreak = 0
+			end
+		else
+			row.games = (row.games or 0) + 1
+			if outcome == "win" then
+				row.wins = (row.wins or 0) + 1
+			elseif outcome == "loss" then
+				row.losses = (row.losses or 0) + 1
+			else
+				row.draws = (row.draws or 0) + 1
+			end
+		end
+		row.lastPlayedAt = tonumber(timestamp) or os.time()
+		vault.save()
+		return row
+	end
+
+	function vault.recordCoachGrade(coachId, classId, missedMate)
+		local row = ensureCoachRow(coachId)
+		row.movesGraded = (row.movesGraded or 0) + 1
+		if type(classId) == "string" and row[classId] ~= nil then
+			row[classId] = (row[classId] or 0) + 1
+		end
+		if missedMate then
+			row.missedMate = (row.missedMate or 0) + 1
+		end
+		vault.save()
+		return row
+	end
+
+	function vault.getCoachStats(coachId)
+		return ensureCoachRow(coachId)
+	end
+
+	function vault.getCareerSummary()
+		local botsMap = vault.data.settings.botMatchups or {}
+		local coachesMap = vault.data.settings.coachStats or {}
+		local summary = {
+			backend = vault.backend,
+			savedGames = #vault.data.history,
+			botGames = 0,
+			botWins = 0,
+			botLosses = 0,
+			botDraws = 0,
+			coachVsGames = 0,
+			coachBeatenCount = 0,
+			coachVsLosses = 0,
+			coachVsDraws = 0,
+			coachAssistedGames = 0,
+			coachAssistedWins = 0,
+			movesGraded = 0,
+			brilliancies = 0,
+			blunders = 0,
+			botMatchups = botsMap,
+			coachStats = coachesMap,
+		}
+		for _, r in pairs(botsMap) do
+			if type(r) == "table" then
+				summary.botGames = summary.botGames + (r.games or 0)
+				summary.botWins = summary.botWins + (r.wins or 0)
+				summary.botLosses = summary.botLosses + (r.losses or 0)
+				summary.botDraws = summary.botDraws + (r.draws or 0)
+			end
+		end
+		for _, r in pairs(coachesMap) do
+			if type(r) == "table" then
+				summary.coachVsGames = summary.coachVsGames + (r.vsGames or 0)
+				summary.coachBeatenCount = summary.coachBeatenCount + (r.vsWins or 0)
+				summary.coachVsLosses = summary.coachVsLosses + (r.vsLosses or 0)
+				summary.coachVsDraws = summary.coachVsDraws + (r.vsDraws or 0)
+				summary.coachAssistedGames = summary.coachAssistedGames + (r.games or 0)
+				summary.coachAssistedWins = summary.coachAssistedWins + (r.wins or 0)
+				summary.movesGraded = summary.movesGraded + (r.movesGraded or 0)
+				summary.brilliancies = summary.brilliancies + (r.brilliant or 0)
+				summary.blunders = summary.blunders + (r.blunder or 0)
+			end
+		end
+		return summary
 	end
 
 	function vault.listGames()
@@ -9627,6 +9852,8 @@ function M.mount(context)
 		lastBotLine = "",
 		prevBotScore = nil,
 		lastOpeningName = nil,
+		vsCoach = (context.vsCoach ~= nil) and (context.vsCoach == true) or (vault.getSetting("vsCoach", false) == true),
+		gameRecorded = false,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
@@ -9643,6 +9870,9 @@ function M.mount(context)
 		botPrefs.coach = Engine.Coaches.get(reqCoach)
 		if context.coachName and type(context.coachName) == "string" and context.coachName ~= "" then
 			botPrefs.customCoachNames[botPrefs.coach.id] = context.coachName
+		end
+		if botPrefs.vsCoach then
+			currentPreset = Engine.Coaches.MODEL_PRESET
 		end
 	end
 	local humanSide = context.humanSide or Engine.WHITE
@@ -10685,7 +10915,14 @@ function M.mount(context)
 			botPrefs.avatar.Text = (custom and custom ~= "" and custom:sub(1, 1):upper()) or c.badge
 		end
 		if botPrefs.nameLbl then
-			botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s", cName, c.title)
+			if botPrefs.vsCoach then
+				local cs = vault.getCoachStats(c.id)
+				botPrefs.nameLbl.Text = string.format("VS Coach %s (1950+ Boss) · Beat %dx (%d-%d-%d)", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0)
+			else
+				local bm = vault.getBotMatchup(botPrefs.bot.id)
+				local bName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s %d-%d-%d", cName, bName, bm.wins or 0, bm.losses or 0, bm.draws or 0)
+			end
 		end
 		if botPrefs.switchBtn then
 			botPrefs.switchBtn.Visible = true
@@ -10829,9 +11066,15 @@ function M.mount(context)
 			modeLabel = card and string.format("%s · SRS Lv %d · Streak %d", repState.course.eco, card.level or 0, card.streak or 0) or repState.course.eco
 		else
 			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
-			local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
 			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
-			modeLabel = string.format("You: %s | vs %s (~%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, coachDisplay)
+			if botPrefs.vsCoach then
+				local cs = vault.getCoachStats(botPrefs.coach.id)
+				modeLabel = string.format("You: %s | VS Coach %s (~1950+) · Beat %dx", youColor, coachDisplay, cs.vsWins or 0)
+			else
+				local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				local bm = vault.getBotMatchup(botPrefs.bot.id)
+				modeLabel = string.format("You: %s | vs %s (~%d · %d-%d-%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, bm.wins or 0, bm.losses or 0, bm.draws or 0, coachDisplay)
+			end
 		end
 
 		local whiteEval = (cur.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
@@ -11051,6 +11294,40 @@ function M.mount(context)
 		end
 	end
 
+	local function finalizeGameRecord(result)
+		if not result or botPrefs.gameRecorded then return end
+		if lessonState or repState or puzzleState or rushState or coordState or mistakeDrill then return end
+		botPrefs.gameRecorded = true
+		local fen = Engine.toFEN(pos)
+		local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
+		vault.recordGame({
+			pgn = pgn,
+			result = result,
+			preset = currentPreset,
+			fen = fen,
+			botId = botPrefs.vsCoach and nil or botPrefs.bot.id,
+			coachId = botPrefs.coach.id,
+			vsCoach = botPrefs.vsCoach == true,
+			mode = twoPlayerMode and "relay" or (botPrefs.vsCoach and "coach" or "bot"),
+			plyCount = #historyMoves,
+		})
+		if not twoPlayerMode and not analysisMode and not endgameDrill then
+			local outcome = "draw"
+			if result == "1-0" then
+				outcome = (humanSide == Engine.WHITE) and "win" or "loss"
+			elseif result == "0-1" then
+				outcome = (humanSide == Engine.BLACK) and "win" or "loss"
+			end
+			if botPrefs.vsCoach then
+				vault.recordCoachGame(botPrefs.coach.id, outcome, true)
+			else
+				vault.recordBotMatchup(botPrefs.bot.id, outcome)
+				vault.recordCoachGame(botPrefs.coach.id, outcome, false)
+			end
+			refreshBotCard()
+		end
+	end
+
 	local function startClockLoop()
 		clockToken = clockToken + 1
 		local myClock = clockToken
@@ -11095,6 +11372,7 @@ function M.mount(context)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
+							finalizeGameRecord("0-1")
 							if not twoPlayerMode then
 								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.WHITE), result = "0-1", ply = #historyMoves })
 							end
@@ -11110,6 +11388,7 @@ function M.mount(context)
 						if blackClock <= 0 then
 							clockExpiredResult = "1-0"
 							playSound("gameover")
+							finalizeGameRecord("1-0")
 							if not twoPlayerMode then
 								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.BLACK), result = "1-0", ply = #historyMoves })
 							end
@@ -11172,9 +11451,7 @@ function M.mount(context)
 			})
 		end
 		if result and not skipGameOverRecord then
-			local fen = Engine.toFEN(pos)
-			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
-			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
+			finalizeGameRecord(result)
 			if not twoPlayerMode and not analysisMode and not endgameDrill then
 				local pWon = nil
 				if result == "1-0" then pWon = (humanSide == Engine.WHITE)
@@ -13129,6 +13406,7 @@ function M.mount(context)
 					ev.capturedType = (userCap ~= 0) and Engine.typeOf(userCap) or nil
 					ev.ply = myPly
 					botPrefs.lastCoachEval = ev
+					vault.recordCoachGrade(botPrefs.coach.id, ev.classId, ev.missedMate)
 					if ev.classId == "brilliant" or ev.classId == "great" or ev.classId == "best" or ev.classId == "excellent" or ev.classId == "book" then
 						botPrefs.coachStreak = (botPrefs.coachStreak or 0) + 1
 					else
@@ -13198,6 +13476,7 @@ function M.mount(context)
 		botPrefs.coachStreak = 0
 		botPrefs.lastBotLine = ""
 		botPrefs.lastOpeningName = nil
+		botPrefs.gameRecorded = false
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
@@ -13256,6 +13535,7 @@ function M.mount(context)
 		local losingSide = twoPlayerMode and pos.side or humanSide
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
+		finalizeGameRecord(manualGameResult)
 		if not twoPlayerMode then
 			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
 		end
@@ -13433,9 +13713,11 @@ function M.mount(context)
 	function app.setBot(botIdOrIdx)
 		local b = Engine.Bots.get(botIdOrIdx)
 		botPrefs.bot = b
+		botPrefs.vsCoach = false
 		currentPreset = Engine.preset(b.preset).id
 		currentWeights = Mods.getWeights(b.weights or "balanced")
 		gambitBook = (b.gambitBook == true)
+		vault.setSetting("vsCoach", false)
 		vault.setSetting("botId", b.id)
 		vault.setSetting("preset", currentPreset)
 		vault.setSetting("weights", currentWeights.id)
@@ -13447,6 +13729,36 @@ function M.mount(context)
 		local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
 		notify(string.format("Opponent: %s (~%d · %s)", dName, b.elo, b.title))
 		return b
+	end
+
+	function app.challengeCoach(coachIdOrIdx)
+		if coachIdOrIdx ~= nil then
+			botPrefs.coach = Engine.Coaches.get(coachIdOrIdx)
+			vault.setSetting("coachId", botPrefs.coach.id)
+		end
+		botPrefs.vsCoach = true
+		twoPlayerMode = false
+		currentPreset = Engine.Coaches.MODEL_PRESET
+		currentWeights = Mods.getWeights("balanced")
+		gambitBook = false
+		vault.setSetting("vsCoach", true)
+		vault.setSetting("preset", currentPreset)
+		vault.setSetting("weights", currentWeights.id)
+		vault.setSetting("gambitBook", false)
+		botPrefs.prevBotScore = nil
+		if #historyMoves > 0 then
+			app.newGame()
+		else
+			emitCoachReaction("greeting", { ply = 1 })
+			syncBoard()
+		end
+		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+		notify(string.format("Challenge Mode: Playing directly vs Coach %s (~1950+)", cName))
+		return botPrefs.coach
+	end
+
+	function app.getCareerStats()
+		return vault.getCareerSummary()
 	end
 
 	function app.setBotName(newName)
@@ -13623,9 +13935,11 @@ function M.mount(context)
 		local p = Engine.preset(presetId)
 		local b = Engine.Bots.forPreset(p.id)
 		botPrefs.bot = b
+		botPrefs.vsCoach = false
 		currentPreset = p.id
 		currentWeights = Mods.getWeights(b.weights or "balanced")
 		gambitBook = (b.gambitBook == true)
+		vault.setSetting("vsCoach", false)
 		vault.setSetting("botId", b.id)
 		vault.setSetting("preset", currentPreset)
 		vault.setSetting("weights", currentWeights.id)
@@ -13700,6 +14014,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		botPrefs.gameRecorded = false
 		clearTrainingModes()
 		pos = parsed
 		startFEN = fen
@@ -13726,6 +14041,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		botPrefs.gameRecorded = false
 		clearTrainingModes()
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
@@ -14007,6 +14323,8 @@ function M.mount(context)
 			preset = currentPreset,
 			moveCount = #historyMoves,
 			fullscreen = win.isFullscreen and win.isFullscreen() or false,
+			vsCoach = botPrefs.vsCoach == true,
+			storageBackend = vault.backend,
 			bot = {
 				id = botPrefs.bot.id,
 				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
@@ -14018,6 +14336,7 @@ function M.mount(context)
 				relayChatText = botPrefs.relayChatText,
 				chatCount = #botPrefs.chatLog,
 				chatMuted = botPrefs.muted,
+				record = vault.getBotMatchup(botPrefs.bot.id),
 			},
 			coach = {
 				id = botPrefs.coach.id,
@@ -14030,7 +14349,9 @@ function M.mount(context)
 				lastEval = botPrefs.lastCoachEval,
 				streak = botPrefs.coachStreak,
 				chatMuted = botPrefs.muted,
+				stats = vault.getCoachStats(botPrefs.coach.id),
 			},
+			career = vault.getCareerSummary(),
 			analysisMode = analysisMode,
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
@@ -14155,9 +14476,10 @@ function M.mount(context)
 		for _, c in ipairs(Engine.Coaches.list()) do
 			local curTag = (botPrefs.coach.id == c.id) and " [ACTIVE]" or ""
 			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+			local cs = vault.getCoachStats(c.id)
 			sub[#sub + 1] = {
 				category = "1950+ AI",
-				label = string.format("Coach %s — %s%s", cName, c.title, curTag),
+				label = string.format("Coach %s — %s · Beat %dx (%d-%d-%d)%s", cName, c.title, cs.vsWins or 0, cs.wins or 0, cs.losses or 0, cs.draws or 0, curTag),
 				keywords = "coach personality mentor expert sunny marco nadia rex " .. c.id .. " " .. c.name .. " " .. cName,
 				run = function() app.setCoach(c.id) end,
 			}
@@ -14168,13 +14490,53 @@ function M.mount(context)
 	local function buildBotSubmenu()
 		local sub = {}
 		for _, b in ipairs(Engine.Bots.list()) do
-			local curTag = (botPrefs.bot.id == b.id) and " [ACTIVE]" or ""
+			local curTag = (not botPrefs.vsCoach and botPrefs.bot.id == b.id) and " [ACTIVE]" or ""
 			local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+			local bm = vault.getBotMatchup(b.id)
 			sub[#sub + 1] = {
 				category = "~" .. tostring(b.elo),
-				label = string.format("%s — %s%s", dName, b.title, curTag),
+				label = string.format("%s — %s (%dW-%dL-%dD)%s", dName, b.title, bm.wins or 0, bm.losses or 0, bm.draws or 0, curTag),
 				keywords = "bot opponent persona " .. b.id .. " " .. b.name .. " " .. dName .. " " .. b.title,
 				run = function() app.setBot(b.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildStatsSubmenu()
+		local s = vault.getCareerSummary()
+		local sub = {
+			{
+				category = "Storage",
+				label = string.format("Backend: %s · Saved PGNs: %d · Graded Moves: %d (!! %d / ?? %d)", tostring(s.backend), s.savedGames, s.movesGraded, s.brilliancies, s.blunders),
+				keywords = "vault backend executor writefile readfile studio memory",
+				run = function() notify("Vault backend: " .. tostring(s.backend)) end,
+			},
+			{
+				category = "Summary",
+				label = string.format("Bots Total: %dW-%dL-%dD (%d games) | Coaches Beaten: %dx (%d games)", s.botWins, s.botLosses, s.botDraws, s.botGames, s.coachBeatenCount, s.coachVsGames),
+				keywords = "career totals bots coaches beaten wins losses",
+				run = function() notify(string.format("Bots %d-%d-%d | Beat Coaches %dx", s.botWins, s.botLosses, s.botDraws, s.coachBeatenCount)) end,
+			},
+		}
+		for _, b in ipairs(Engine.Bots.list()) do
+			local bm = vault.getBotMatchup(b.id)
+			local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+			sub[#sub + 1] = {
+				category = "Bot ~" .. tostring(b.elo),
+				label = string.format("vs %s: %dW-%dL-%dD · Streak %d (Best %d)", dName, bm.wins or 0, bm.losses or 0, bm.draws or 0, bm.streak or 0, bm.bestStreak or 0),
+				keywords = "bot matchup stats " .. b.id .. " " .. dName,
+				run = function() app.setBot(b.id) end,
+			}
+		end
+		for _, c in ipairs(Engine.Coaches.list()) do
+			local cs = vault.getCoachStats(c.id)
+			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+			sub[#sub + 1] = {
+				category = "Coach",
+				label = string.format("Coach %s: Beat %dx (%d-%d-%d) | Coached %dW-%dL-%dD · Graded %d", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0, cs.wins or 0, cs.losses or 0, cs.draws or 0, cs.movesGraded or 0),
+				keywords = "coach beat stats graded " .. c.id .. " " .. cName,
+				run = function() app.challengeCoach(c.id) end,
 			}
 		end
 		return sub
@@ -14293,8 +14655,10 @@ function M.mount(context)
 				return out
 			end },
 			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex)...", keywords = "coach mentor personality sunny marco nadia rex expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (1950+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 1950", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
 			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
 			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
+			{ category = "Vault", label = "Stats: Bot Matchups, Beat-Coach & Graded Moves (Vault)...", keywords = "stats career matchups beat coach wins losses vault writefile readfile", placeholder = "Inspect persisted bot & coach stats...", submenu = buildStatsSubmenu },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
 			{ category = "Bots", label = "Choose Opponent Bot (Pip, Milo, Sora, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip milo sora vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
 			{ category = "Bots", label = "Rename Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")...", keywords = "rename bot custom name nickname", prompt = { title = "Enter custom name for " .. botPrefs.bot.name .. " (blank resets)", initial = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]), placeholder = botPrefs.bot.name, submit = app.setBotName } },
@@ -17116,6 +17480,17 @@ local function boot(explicitOpts)
 		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
 		if app and app.askCoach then return app.askCoach(questionText) end
 		return false, "no-ui"
+	end
+
+	function sdk.ChallengeCoach(coachIdOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.challengeCoach then return app.challengeCoach(coachIdOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.GetCareerStats()
+		if app and app.getCareerStats then return app.getCareerStats() end
+		return vault.getCareerSummary()
 	end
 
 	function sdk.SetBot(botIdOrIdx)

@@ -420,6 +420,45 @@ do
 	local fRelayW = Relay.create({ baseUrl = "file://local-room", playerId = "white", env = fsEnv })
 	local fRelayB = Relay.create({ baseUrl = "file://local-room", playerId = "black", env = fsEnv })
 	check("File relay enabled via file:// URI", fRelayW.enabled and fRelayW.mode == "file" and fRelayW.roomId == "local-room")
+
+	-- Executor writefile/readfile Vault persistence of Bot Matchups, Coach Grades & Beat-Coach Wins + Studio shared fallback
+	do
+		local execVaultA = Storage.createVault({ folder = "ChessRBLX_Test", env = fsEnv })
+		execVaultA.setSetting("customBotNames", { pip = "Pip Jr" })
+		execVaultA.setSetting("customCoachNames", { rex = "Boss Rex" })
+		execVaultA.recordBotMatchup("pip", "win", 100)
+		execVaultA.recordBotMatchup("pip", "win", 200)
+		execVaultA.recordBotMatchup("pip", "loss", 300)
+		execVaultA.recordCoachGame("rex", "win", true, 400)
+		execVaultA.recordCoachGame("sunny", "win", false, 450)
+		execVaultA.recordCoachGrade("rex", "brilliant", false)
+		execVaultA.recordCoachGrade("rex", "blunder", false)
+		execVaultA.recordGame({ pgn = "1. e4 e5 *", result = "1-0", botId = "pip", coachId = "rex", vsCoach = false, mode = "bot", plyCount = 2 })
+
+		local execVaultB = Storage.createVault({ folder = "ChessRBLX_Test", env = fsEnv })
+		local okExecReload = execVaultB.load()
+		local pipStat = execVaultB.getBotMatchup("pip")
+		local rexStat = execVaultB.getCoachStats("rex")
+		local career = execVaultB.getCareerSummary()
+		check("Executor writefile/readfile persists Bot Matchups, Coach Grades, Beat-Coach wins & custom names across reloads",
+			okExecReload and execVaultB.backend == "executor_fs"
+			and pipStat.games == 3 and pipStat.wins == 2 and pipStat.losses == 1 and pipStat.bestStreak == 2
+			and rexStat.vsWins == 1 and rexStat.movesGraded == 2 and rexStat.brilliant == 1 and rexStat.blunder == 1
+			and career.coachBeatenCount == 1 and career.botWins == 2
+			and execVaultB.getSetting("customCoachNames").rex == "Boss Rex")
+
+		_G.shared = {}
+		local studioVaultA = Storage.createVault({ folder = "ChessRBLX_Studio" })
+		studioVaultA.recordBotMatchup("milo", "win", 500)
+		studioVaultA.recordCoachGame("marco", "win", true, 600)
+		local studioVaultB = Storage.createVault({ folder = "ChessRBLX_Studio" })
+		local okStudioLoad = studioVaultB.load()
+		check("Studio fallback persists Vault data across session reloads via shared memory store",
+			okStudioLoad and studioVaultB.backend == "memory"
+			and studioVaultB.getBotMatchup("milo").wins == 1
+			and studioVaultB.getCoachStats("marco").vsWins == 1)
+		_G.shared = nil
+	end
 	fRelayW.sendMove({ ply = 1, uci = "e2e4", san = "e4" })
 	check("File relay guards against echoing own move", fRelayW.pollMove(0) == nil)
 	local oppMove = fRelayB.pollMove(0)
@@ -882,8 +921,20 @@ do
 		app.getState().coach.lastMessage:find("e4", 1, true) ~= nil)
 	local preResignMsg = app.getState().coach.lastMessage
 	app.resign()
-	check("Resigning emits contextual Coach gameover wrap-up",
-		app.getState().coach.lastMessage ~= preResignMsg and #app.getState().coach.lastMessage > 5)
+	check("Resigning emits contextual Coach gameover wrap-up & records Bot Matchup loss",
+		app.getState().coach.lastMessage ~= preResignMsg and #app.getState().coach.lastMessage > 5
+		and app.getCareerStats().botLosses >= 1)
+
+	-- Challenge Coach (~1950+ Boss Match) & win by checkmate -> tracks how many times you beat Coach!
+	app.challengeCoach("rex")
+	checkEq("app.challengeCoach switches into 1950+ VS Coach Boss Match mode", app.getState().vsCoach, true)
+	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 *")
+	findByName(gridPlay, "h5").MouseButton1Click:Fire()
+	findByName(gridPlay, "f7").MouseButton1Click:Fire()
+	check("Delivering checkmate vs Coach Rex increments coachBeatenCount & persists to Vault",
+		app.getState().gameOver == true and app.getCareerStats().coachBeatenCount >= 1 and app.getState().coach.stats.vsWins >= 1)
+	app.setBot("pip")
+	checkEq("app.setBot exits vsCoach challenge back to Opponent Bot mode", app.getState().vsCoach, false)
 	app.palette.close()
 
 	-- Flip Side must swap human side WHITE -> BLACK, flip board, and trigger bot White move
@@ -1181,6 +1232,9 @@ do
 		and sdkRelay.GetBotChat().id == "atlas" and sdkRelay.GetBotChat().name == "Endgame Atlas"
 		and sdkRelay.GetCoachChat().id == "rex" and sdkRelay.GetCoachChat().name == "GM Rex"
 		and sdkRelay.GetCoachChat().modelPreset == "expert")
+	check("SDK ChallengeCoach & GetCareerStats expose Beat-Coach & Vault matchup tracking",
+		sdkRelay.ChallengeCoach("nadia") ~= nil and sdkRelay.App.getState().vsCoach == true
+		and type(sdkRelay.GetCareerStats()) == "table" and sdkRelay.GetCareerStats().coachBeatenCount ~= nil)
 	check("SDK ToggleFullscreen scales window to fullscreen and restores cleanly",
 		sdkRelay.ToggleFullscreen(true) == true and sdkRelay.App.getState().fullscreen == true
 		and sdkRelay.ToggleFullscreen(false) == false and sdkRelay.App.getState().fullscreen == false)
