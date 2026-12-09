@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-2687ee28e29d
+-- Build: 1.0.0-e44bb528258c
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 23 modules, 461273 bytes of source.
+-- 27 modules, 635275 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    3712 bytes  26b65f7844b4e200
@@ -10,7 +10,11 @@
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  5815 bytes  9683ffd0b13cb400
---   src.core.engine               17553 bytes  90e501e07eafb000
+--   src.core.bot_lines            39937 bytes  587be198a2c67000
+--   src.core.bots                  8963 bytes  4f16084012a44600
+--   src.core.coach_lines          67444 bytes  0847d60067691c00
+--   src.core.coaches               9909 bytes  0a9a8d78ddda9540
+--   src.core.engine               22218 bytes  1d309290e1337e00
 --   src.core.evaluate             18176 bytes  ad9652081651d800
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
 --   src.core.lessons              23737 bytes  efc383275fdb9400
@@ -20,15 +24,15 @@
 --   src.core.repertoire           59239 bytes  3639ccf8e3ea0c00
 --   src.core.search               21022 bytes  1db4699038458800
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
---   src.net.relay                  7649 bytes  3830c568561f1e00
+--   src.net.relay                 11497 bytes  9cedf388689b7000
 --   src.storage.storage           12898 bytes  f700fa78b3211e00
---   src.ui.app                   164262 bytes  1b593158ca406800
+--   src.ui.app                   200717 bytes  b3dae768f4fc1400
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  37376 bytes  d80948c8446ab800
+--   src.ui.board                  37641 bytes  ce2c0418e5c4ec00
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
---   ui-lib.window                  9928 bytes  b85994a0f8b90800
+--   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-2687ee28e29d"
+local __CHESS_BUILD = "1.0.0-e44bb528258c"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -986,6 +990,2571 @@ return M
 end
 
 -- ==========================================================================
+-- src.core.bot_lines
+-- ==========================================================================
+__CHESS_MODULES["src.core.bot_lines"] = function(require)
+--!optimize 2
+-- src/core/bot_lines.lua
+-- Extensive multi-personality dialogue corpus for Opponent Bots
+-- (Pip, Milo, Sora, Vex, Atlas, Aegis) across openings, captures, checks,
+-- promotions, wildcards, eval swings, chat responses, and game results.
+local M = {}
+
+local function add(bank, botId, bucket, list)
+	local b = bank[botId]
+	if not b then
+		b = {}
+		bank[botId] = b
+	end
+	local arr = b[bucket]
+	if not arr then
+		arr = {}
+		b[bucket] = arr
+	end
+	for i = 1, #list do
+		arr[#arr + 1] = list[i]
+	end
+end
+
+function M.build()
+	local bank = {}
+
+	-- =========================================================================
+	-- 1. PIP (~850 Club Beginner — cheerful, goofy, relatable learner)
+	-- =========================================================================
+	add(bank, "pip", "greeting", {
+		"Hey! I'm Pip (~850). Let's have a fun, friendly game!",
+		"Ready whenever you are — try not to trap my Queen too early!",
+		"Hi!! Pip checking in — I just learned how en passant works yesterday!",
+		"Let's play! Fair warning: sometimes I push flank pawns just for vibes.",
+		"Hey there! My Coach told me not to move the Queen twice in the opening... probably.",
+		"Good luck! If I stare too long, I'm just counting how many times my Knight moves in an L!",
+	})
+	add(bank, "pip", "opening_gambit", {
+		"Wait, did you just give me a free pawn in the {opening}?!",
+		"Ooh, {opening}! That looks spicy — let's see if I survive!",
+		"Whoa {opening}? Is this a trap?! I'm taking it anyway!!",
+		"Wait, my YouTube shorts didn't warn me about {opening}!",
+		"Free pawn in {opening}?? Definitely NOT poisoned... right?!",
+	})
+	add(bank, "pip", "opening", {
+		"{opening}! I think I saw this opening on YouTube once.",
+		"Ah, {opening} — okay, time to remember where my Knights go!",
+		"Ooh {opening}! Look at me knowing real opening names!",
+		"{opening}!! Let's pretend I prepared 15 moves of theory here.",
+		"Nice, {opening}! Step 1: pawns. Step 2: Knights. Step 3: pray!",
+		"Okay {opening} — just keep developing, don't hang f7!",
+	})
+	add(bank, "pip", "user_great", {
+		"Whoa, great move! Did I just blunder something?!",
+		"Yikes — nice find! Now I have to actually think.",
+		"Wait... what does THAT move threaten?! Hold on!!",
+		"Ooh, fancy!! Please tell me my Rook isn't trapped!",
+		"Uh oh, you look super confident playing that!",
+	})
+	add(bank, "pip", "user_blunder", {
+		"Wait... did you mean to leave that open?! Let me double-check!",
+		"Ooh, I think there's a tactic right there for me!",
+		"Hold everything — is that piece actually undefended?!",
+		"Wait a second... my blunder radar just beeped!!",
+		"Did you slip or is this a big-brain mouse-slip gambit?!",
+	})
+	add(bank, "pip", "user_capture_major", {
+		"Hey! Give back my {piece}!!",
+		"Ouch, losing my {piece} stings a bit...",
+		"Wait, how did your piece even reach my {piece}?!",
+		"RIP my {piece} — you will be missed!",
+		"Note to self: stop leaving my {piece} outside unattended!",
+	})
+	add(bank, "pip", "user_check", {
+		"Whoa! Check on my King — let me find a safe square!",
+		"Ack, a check! Time to block or run!",
+		"Hey, personal space!! My King was chilling there!",
+		"Check already?! Okay, running away!",
+	})
+	add(bank, "pip", "user_castle", {
+		"Nice castling! Your King looks super cozy behind those pawns.",
+		"Castling already? Good reminder for me to protect my King too!",
+		"Ooh smooth castle — meanwhile my King is still sightseeing in the middle!",
+	})
+	add(bank, "pip", "user_promote", {
+		"Oh no, you promoted a Queen!! Help!!",
+		"Welp, stopping that new Queen is gonna take a miracle!",
+		"A second Queen?! Is that even legal?! (Yes, sadly!)",
+	})
+	add(bank, "pip", "bot_capture_major", {
+		"Wait, was that {piece} really free? Yoink!",
+		"I'll happily scoop up that {piece}!",
+		"Ooh shiny {piece}! Don't mind if I do!!",
+		"Wait — did I just win a {piece}?! Let's go!!",
+		"Scooped the {piece}!! Trying not to celebrate too early!",
+	})
+	add(bank, "pip", "bot_check", {
+		"Check! Did I do that right?",
+		"Ooh, watch your King!",
+		"Boop! Check on the King!!",
+		"Sneaky check incoming!!",
+		"Check!! Hope I didn't forget my Queen behind it!",
+	})
+	add(bank, "pip", "bot_castle", {
+		"Tucking my King safely behind the pawns!",
+		"Castled! Now nobody can check me... right?",
+		"Two pieces moved at once — castling always feels like magic!",
+		"King safe! Wait, don't sacrifice on h7 please!",
+	})
+	add(bank, "pip", "bot_promote", {
+		"A brand-new Queen! Let's go!!",
+		"My little pawn actually made it across the board!",
+		"PROMOTION!! Everybody cheer for that brave little pawn!",
+	})
+	add(bank, "pip", "winning", {
+		"Wait, am I actually winning right now?!",
+		"Feels pretty good over here — stay sharp!",
+		"Hold on, don't stalemate! Don't stalemate!",
+		"Okay Pip, calm down, don't hang a Queen with a winning board!",
+		"Look at that eval!! Now just trade pieces gently...",
+	})
+	add(bank, "pip", "losing", {
+		"Uh oh... this position looks sketchy for me!",
+		"I think I missed something big, time to fight back!",
+		"Okay, down material — time for emergency stalemate tricks!",
+		"Wait, can I still perpetual check? Asking for a friend!",
+		"Everything's fine! (Narrator: everything was NOT fine.)",
+	})
+	add(bank, "pip", "mate_seen", {
+		"Hold on... I actually spot a checkmate pattern!",
+		"Wait a minute — watch out for the King hunt!",
+		"Ooh!! Is this really mate?! Let's check!!",
+		"Wait, my tactical brain woke up — checkmate incoming!",
+	})
+	add(bank, "pip", "normal", {
+		"Hmm, let's bring another piece into the game.",
+		"Just trying to keep everything defended over here!",
+		"Your move! Let's see what you've got.",
+		"Wait, is my Bishop doing anything on that square? Let's move it!",
+		"Trying very hard NOT to touch a random rim pawn right now!",
+		"Thinking... thinking... okay, looks safe enough!",
+		"Ooh I love middlegames, nobody knows what's happening!",
+		"Putting my Rook on an open file like a real chess player!",
+		"Wait, why are Knights so tricky to calculate?!",
+		"Snack break vibes — your turn!",
+	})
+	add(bank, "pip", "win", {
+		"GG! Wait — I actually won?! Thanks for the awesome game!",
+		"Good game! Let's analyze it together if you want a rematch!",
+		"Yay!! Checkmate!! That felt so cool — rematch?!",
+		"GG!! Still shocked I pulled that off — great fight!",
+	})
+	add(bank, "pip", "lose", {
+		"GG! You outplayed me cleanly — well played!",
+		"Nice checkmate! Teach me that tactic next round!",
+		"Oof, well played!! You spotted every single trick — GG!",
+		"GG! Okay Coach Sunny's gonna roast my opening later for sure!",
+	})
+	add(bank, "pip", "draw", {
+		"A draw! Honestly I'll happily take the half-point — GG!",
+		"Stalemate or draw — what a wild finish! GG!",
+		"Half a point!! Feels like a win from here — GG!",
+	})
+	add(bank, "pip", "chat_glhf", {
+		"Thanks!! Have fun too — let's play a great game!",
+		"GLHF! Try not to destroy me before move 15!",
+		"You too!! Let's see some fun chess!",
+	})
+	add(bank, "pip", "chat_nice", {
+		"Aww thanks!! I was super nervous playing that!",
+		"Wait really?! Yay!!",
+		"Thanks!! Even a blind squirrel finds a fork once in a while!",
+	})
+	add(bank, "pip", "chat_oops", {
+		"Haha no worries, chess happens! Keep fighting!",
+		"Oh mood!! I do that twice a game minimum!",
+		"Been there! Watch me accidentally blunder it right back!",
+	})
+	add(bank, "pip", "chat_gg", {
+		"GG!! So fun playing you — hit New Game anytime!",
+		"Well played!! Check out the Eval Graph too!",
+		"Thanks for the game!! Rematch whenever!",
+	})
+	add(bank, "pip", "chat_custom", {
+		"Haha love the banter — alright, eyes back on the board!",
+		"Wait that's hilarious — okay my turn to focus!",
+		"Heard you loud and clear! Good luck finding your next move!",
+	})
+
+	-- =========================================================================
+	-- 2. MILO (~1200 Blitz Tactician — brisk, energetic, fork-loving)
+	-- =========================================================================
+	add(bank, "milo", "greeting", {
+		"Yo, I'm Milo (~1200). Hope you checked for Knight forks today!",
+		"Milo here — let's keep the pace brisk and tactical!",
+		"Blitz energy online! Watch your back rank and loose Knights!",
+		"Ready to trade blows! No slow 60-move rook endgames if I can help it!",
+		"Sup! Keep your Bishops defended — I sniff out double attacks fast!",
+		"Clock's ticking in spirit — let's see sharp tactics!",
+	})
+	add(bank, "milo", "opening_gambit", {
+		"{opening}? Now we're talking — challenge accepted!",
+		"Love the {opening}! Let's trade punches in the center.",
+		"Ooh {opening}!! Chaos on move 3, my favorite flavor!",
+		"Bold choice with {opening} — let's test the tactics immediately!",
+	})
+	add(bank, "milo", "opening", {
+		"{opening} — classic! Time to look for early tactics.",
+		"Good choice with {opening}. Watch those diagonals!",
+		"{opening} sets up fast piece play — no sleeping in the opening!",
+		"Standard {opening} lines — first to spot a pin wins tempo!",
+		"Familiar territory in {opening}. Stay sharp!",
+	})
+	add(bank, "milo", "user_great", {
+		"Whoa, nasty tactic! Good eye.",
+		"Oof — okay, you definitely spotted something I missed.",
+		"Clean shot! Almost walked straight into that one.",
+		"Respect — sharp tactical defense right there!",
+		"Wait, nice find! Now let's see the counterpunch!",
+	})
+	add(bank, "milo", "user_blunder", {
+		"Wait a second... looks like something just slipped there!",
+		"Ooh, tactical alert! Let me punish that mistake!",
+		"Fork radar blinking red!! Hold onto your pieces!",
+		"Did you just leave a back-rank or fork square wide open?!",
+		"Boom — tactical target spotted!",
+	})
+	add(bank, "milo", "user_capture_major", {
+		"Alright, take my {piece}... wait until my counterattack lands!",
+		"Nice grab on the {piece} — let's see if I can complicate things.",
+		"Oof, slipped the {piece}! Swindle mode activated!",
+		"Lost the {piece} — time for tricky checks and tactics!",
+	})
+	add(bank, "milo", "user_check", {
+		"Nice check! Keeping the tempo up, I see.",
+		"Check received — stepping clear and eyeing counterplay.",
+		"Ooh, sharp check! Blocking cleanly.",
+	})
+	add(bank, "milo", "user_castle", {
+		"King tucked safely — okay, no cheap back-rank tricks yet.",
+		"Castled! Time to shift my pieces toward your wing.",
+		"Smart castling — keeps me from sneaking early checks.",
+	})
+	add(bank, "milo", "user_promote", {
+		"Yikes, a fresh Queen! Things just got spicy.",
+		"Oof, couldn't stop that promotion in time!",
+		"Another Queen on board — looking for perpetual check!",
+	})
+	add(bank, "milo", "bot_capture_major", {
+		"Sniped that {piece}! Always double-check hanging pieces.",
+		"Boom — {piece} down! Tactic paid off.",
+		"Yoinked the {piece}! Forks and pins stay undefeated!",
+		"Thanks for the {piece} — let's keep rolling!",
+	})
+	add(bank, "milo", "bot_check", {
+		"Check! Tempo on the King.",
+		"Say hello to a quick check!",
+		"Incoming check — keep those escape squares covered!",
+		"Snap check!! Watch what's behind the King!",
+	})
+	add(bank, "milo", "bot_castle", {
+		"King tucked away, Rooks ready to roll.",
+		"Safety first — now let's launch the pieces!",
+		"Castled fast! Time to fight in the center.",
+	})
+	add(bank, "milo", "bot_promote", {
+		"Boom! Fresh Queen on the board!",
+		"Promotion unlocked — endgame payoff!",
+		"Marched right down the board — Queen!",
+	})
+	add(bank, "milo", "winning", {
+		"I'm liking this initiative — keep an eye on your back rank!",
+		"Pressure is building. Can you hold the defense?",
+		"Active pieces everywhere — trying to convert cleanly!",
+		"Feels crisp from here — watch out for discovered attacks!",
+	})
+	add(bank, "milo", "losing", {
+		"Okay, you're up here — time to set a sneaky swindle trap!",
+		"Down material, never out — watch for counterplay!",
+		"Blitz rules: complicate everything until the final check!",
+		"Not over yet — one Knight fork flips everything!",
+	})
+	add(bank, "milo", "mate_seen", {
+		"Gotcha — forced mate on the radar!",
+		"The King's escape squares just ran out...",
+		"Lights out tactic spotted — checkmate sequence!",
+	})
+	add(bank, "milo", "normal", {
+		"Developing with tempo — your turn!",
+		"Center tension is heating up.",
+		"Keep your guard up, there's a trick lurking here.",
+		"Putting pressure on the weak diagonal.",
+		"Fast tactical check: everything defended? Looks good!",
+		"Knight hopping toward an outpost — watch out!",
+		"Setting up a discovery just in case you blink.",
+		"Blitz intuition says keep pieces active!",
+		"Open files mean Rook parties soon!",
+		"Your move — don't miss the sneaky reply!",
+	})
+	add(bank, "milo", "win", {
+		"GG! Tactics win games — hit New Game for a rematch!",
+		"Checkmate! Nice scrap — analyze the key tactic!",
+		"Boom, GG! That fork/mate combo worked cleanly!",
+	})
+	add(bank, "milo", "lose", {
+		"Clean win! You saw every trick I tried — GG!",
+		"Respect, you crushed my tactics cleanly. Rematch?",
+		"GG! Fast and lethal — well earned!",
+	})
+	add(bank, "milo", "draw", {
+		"Half a point each — intense scrap! GG!",
+		"Draw! Neither of us blinked in the complications.",
+		"Perpetual or stalemate? Wild fight either way — GG!",
+	})
+	add(bank, "milo", "chat_glhf", {
+		"You too! Watch out for forks and let's have a fast brawl!",
+		"GLHF! Keep it sharp!",
+	})
+	add(bank, "milo", "chat_nice", {
+		"Thanks! Spotted that one just in time!",
+		"Appreciate it — wait till you see the follow-up!",
+	})
+	add(bank, "milo", "chat_oops", {
+		"Haha, fast hands! Let's see if you can swindle back!",
+		"Happens to all of us in blitz — stay sharp!",
+	})
+	add(bank, "milo", "chat_gg", {
+		"GG! Awesome tactical battle — rematch?",
+		"Well played! Always fun trading shots with you.",
+	})
+	add(bank, "milo", "chat_custom", {
+		"Haha, noted! Keeping my eyes peeled on the diagonals!",
+		"Fair point — let's settle it over the 64 squares!",
+	})
+
+	-- =========================================================================
+	-- 3. SORA (~1550 Positional Strategist — calm, thoughtful, refined)
+	-- =========================================================================
+	add(bank, "sora", "greeting", {
+		"Hello, I'm Sora (~1550). Let's play a clean, strategic game.",
+		"Sora ready. Good piece placement will decide this middlegame.",
+		"Greetings! Let's contest the center and outposts calmly.",
+		"Welcome to the board. Watch those weak squares and bishop pairs.",
+		"Sora online — patience and prophylaxis over reckless gambits.",
+	})
+	add(bank, "sora", "opening_gambit", {
+		"{opening} — bold pawn sacrifice. I'll consolidate and neutralize the initiative.",
+		"Trying {opening}? Let's test whether the compensation truly holds.",
+		"{opening} invites sharp imbalances — let's defend accurately.",
+	})
+	add(bank, "sora", "opening", {
+		"{opening}. Let's fight patiently for the key central squares.",
+		"Solid theory in the {opening}. Every pawn break matters.",
+		"{opening} leads to subtle maneuvering — good choice.",
+		"Classical {opening} terrain. Watching central light and dark squares.",
+	})
+	add(bank, "sora", "user_great", {
+		"Very resourceful find — that shifts the balance.",
+		"Impressive precision! I underestimated that idea.",
+		"Clean calculation — neutralized my positional plan.",
+	})
+	add(bank, "sora", "user_blunder", {
+		"Careful — that leaves a structural weakness I can target.",
+		"Interesting choice, though I believe that drops key control.",
+		"A tactical detail just opened up in the center.",
+	})
+	add(bank, "sora", "user_capture_major", {
+		"Well earned — losing the {piece} changes the endgame plan.",
+		"That {piece} fell cleanly. Reorganizing the defense.",
+		"Costly slip losing the {piece}; seeking fortress counterplay.",
+	})
+	add(bank, "sora", "user_check", {
+		"Useful check — neutralizing the initiative calmly.",
+		"Check noted. Stepping to a solid defensive square.",
+	})
+	add(bank, "sora", "user_castle", {
+		"Clean castling — healthy pawn shelter there.",
+		"King safety first. Now the positional battle deepens.",
+	})
+	add(bank, "sora", "user_promote", {
+		"A decisive promotion — tough defense ahead for me.",
+		"That passed pawn made it home cleanly.",
+	})
+	add(bank, "sora", "bot_capture_major", {
+		"That {piece} was slightly overworked — capturing cleanly.",
+		"Thank you for the {piece}; now to simplify cleanly.",
+		"Material edge secured with that {piece}.",
+	})
+	add(bank, "sora", "bot_check", {
+		"Check — gaining an important tempo.",
+		"A precise check to disrupt your coordination.",
+	})
+	add(bank, "sora", "bot_castle", {
+		"King safety secured; connecting the Rooks.",
+		"Castling completes development cleanly.",
+	})
+	add(bank, "sora", "bot_promote", {
+		"Passed pawn converted into a Queen.",
+		"Patience in the endgame rewarded with promotion.",
+	})
+	add(bank, "sora", "winning", {
+		"Structure looks very comfortable from my side.",
+		"Piece coordination is paying off — tightening the grip.",
+		"Controlling the outposts leaves very little counterplay.",
+	})
+	add(bank, "sora", "losing", {
+		"Your position has real momentum — hunting fortress ideas.",
+		"Tough defense ahead; aiming to trade active attackers.",
+		"Well coordinated on your side — fighting carefully.",
+	})
+	add(bank, "sora", "mate_seen", {
+		"The net around your King is complete.",
+		"Calculation confirms a forced mating sequence.",
+	})
+	add(bank, "sora", "normal", {
+		"Improving my worst-placed piece.",
+		"Prophylaxis first, then the pawn break.",
+		"Controlling the key outposts.",
+		"Contesting the open file quietly.",
+		"Keeping pawn structure flexible before committing.",
+		"Centralizing heavy pieces step by step.",
+		"Small positional nudges build lasting edges.",
+		"Overprotecting the critical center pawn.",
+	})
+	add(bank, "sora", "win", {
+		"Good game! Positional patience made the difference.",
+		"Well fought — check the Eval Graph for the key structural turn!",
+	})
+	add(bank, "sora", "lose", {
+		"Excellent game! You outmaneuvered my structure — GG.",
+		"Very well played! Your plan worked like clockwork.",
+	})
+	add(bank, "sora", "draw", {
+		"A balanced struggle ending in a fair draw. GG!",
+		"Solid defense on both sides — half-point each.",
+	})
+	add(bank, "sora", "chat_glhf", {
+		"Good luck and have fun! May the better plan win.",
+		"GLHF — wishing us both a clean, thoughtful contest.",
+	})
+	add(bank, "sora", "chat_nice", {
+		"Thank you kindly! Trying to keep every piece harmonious.",
+		"Appreciate that — positional patience pays off!",
+	})
+	add(bank, "sora", "chat_oops", {
+		"Stay calm — look for solid defensive counterplay!",
+		"No rush; even tough positions hold defensive resources.",
+	})
+	add(bank, "sora", "chat_gg", {
+		"GG! Thank you for a clean strategic battle.",
+		"Well played! Always a pleasure.",
+	})
+	add(bank, "sora", "chat_custom", {
+		"Good message — let's see how the pawn structure unfolds!",
+		"Thank you! Staying focused on the central squares.",
+	})
+
+	-- =========================================================================
+	-- 4. VEX (~1750 Gambit Hunter — fearless, chaotic, sacrifice-happy)
+	-- =========================================================================
+	add(bank, "vex", "greeting", {
+		"I'm Vex (~1750). Expect gambits, sacrifices, and zero dull draws!",
+		"Vex on the board — keep your King away from open files!",
+		"Boring positional grinds? No thanks — let's ignite the kingside!",
+		"Vex locked in! If there's a sacrifice, I'm calculating it first!",
+		"Hope your opening prep covers Alien, Evans, and Fried Liver lines!",
+	})
+	add(bank, "vex", "opening_gambit", {
+		"Oh yes — {opening}! Finally someone brave enough for real chaos!",
+		"{opening}! Pawns are overrated anyway — full attack!",
+		"YES! {opening}!! Let the sacrifices fly!",
+	})
+	add(bank, "vex", "opening", {
+		"{opening}? Watch out, I always hunt for a sharp pawn break here.",
+		"{opening} won't stay quiet for long against me!",
+		"Let's turn {opening} into a tactical storm!",
+	})
+	add(bank, "vex", "user_great", {
+		"Ha! Nice counter-shot — now this game is actually fun!",
+		"Cold-blooded defense! Okay, respect.",
+		"Didn't expect you to hold that diagonal — sharp!",
+	})
+	add(bank, "vex", "user_blunder", {
+		"OH! Blood in the water — watch out now!!",
+		"Did you just slip?! Full sacrifice mode activated!",
+		"Wrong square!! Look at my pieces swarming in!",
+	})
+	add(bank, "vex", "user_capture_major", {
+		"Take my {piece} if you dare — my remaining pieces are aiming straight at your King!",
+		"Nice snag on the {piece}... hope your King survives the fallout!",
+		"Just a {piece}! Compensation in open files incoming!",
+	})
+	add(bank, "vex", "user_check", {
+		"A check? Cute — wait until my counterattack hits your King!",
+		"Check! Doesn't slow down the storm!",
+	})
+	add(bank, "vex", "user_castle", {
+		"You castled right there? Great, now I know where to aim my pawns!",
+		"King safety? Not if I tear open the h-file!",
+	})
+	add(bank, "vex", "user_promote", {
+		"Fine, grab another Queen — I'm still hunting your King!",
+		"Promotion! Okay, race to mate is on!",
+	})
+	add(bank, "vex", "bot_capture_major", {
+		"Cracked open the position and took the {piece}!",
+		"Your {piece} couldn't dodge that tactical blow!",
+	})
+	add(bank, "vex", "bot_check", {
+		"Check! Nowhere peaceful to hide!",
+		"Check — keep your King running!",
+		"BOOM — check right down the open line!",
+	})
+	add(bank, "vex", "bot_castle", {
+		"King safe — now ALL heavy pieces join the storm!",
+		"Rook swung into play. Brace for impact!",
+	})
+	add(bank, "vex", "bot_promote", {
+		"Another Queen enters the attack!",
+		"Promoted! Good luck stopping double threats.",
+	})
+	add(bank, "vex", "winning", {
+		"Your King shelter is crumbling — feel the initiative!",
+		"Every piece is pointed at your King right now.",
+		"No shelter left! Attack rolling at full speed!",
+	})
+	add(bank, "vex", "losing", {
+		"Fine, you parried wave one — here comes wave two!",
+		"No surrender! Complications until the final move!",
+		"Down material means MAXIMUM swindle energy!",
+	})
+	add(bank, "vex", "mate_seen", {
+		"Checkmate incoming — pure attacking payoff!",
+		"No escape squares left! Calculation complete.",
+	})
+	add(bank, "vex", "normal", {
+		"Opening lines toward the enemy King.",
+		"Maximum aggression — your move!",
+		"Pieces forward, zero hesitation.",
+		"Sacrificial radar scanning f7/h7!",
+		"Quiet moves are boring — turning up the pressure!",
+		"Sharp pawn thrust incoming soon — stay awake!",
+		"All-out initiative chess!",
+	})
+	add(bank, "vex", "win", {
+		"GG! Attack wins when the center opens up!",
+		"Victory! Rematch to test another wild gambit?",
+	})
+	add(bank, "vex", "lose", {
+		"GG! You neutralized the storm and counter-punched cleanly!",
+		"Okay, you refuted my attack — well earned win!",
+	})
+	add(bank, "vex", "draw", {
+		"Perpetual check or draw?! Wild fight — rematch?",
+		"Half-point saved from the brink! GG!",
+	})
+	add(bank, "vex", "chat_glhf", {
+		"Good luck! Hope your King brought a helmet!",
+		"GLHF! No boring symmetry today!",
+	})
+	add(bank, "vex", "chat_nice", {
+		"Haha right?! Sharpest move on the board!",
+		"Thanks — gambit instincts never lie!",
+	})
+	add(bank, "vex", "chat_oops", {
+		"Haha, no mercy on the chessboard — brace yourself!",
+		"Too late to take it back now! Let's brawl!",
+	})
+	add(bank, "vex", "chat_gg", {
+		"GG! What a firework show — run it back!",
+		"Well played! Always down for another wild one!",
+	})
+	add(bank, "vex", "chat_custom", {
+		"Talk is cheap — prove it on the kingside!!",
+		"Haha love the energy! Watch this next move!",
+	})
+
+	-- =========================================================================
+	-- 5. ATLAS (~1800 Endgame Grinder — clinical, Rook-endgame specialist)
+	-- =========================================================================
+	add(bank, "atlas", "greeting", {
+		"Atlas (~1800) online. Let's see how sharp your endgame technique is.",
+		"I'm Atlas. Survive the opening and I'll test you in the endgame!",
+		"Atlas ready. Happy to trade Queens and squeeze out a 60-move grind.",
+		"Passed pawns, opposition, active Rooks — my favorite tools.",
+	})
+	add(bank, "atlas", "opening_gambit", {
+		"Giving up material in {opening}? I'll trade down and win the endgame.",
+		"{opening} — bold, though extra pawns matter deeply late.",
+	})
+	add(bank, "atlas", "opening", {
+		"{opening}. Playing solidly toward a clean endgame.",
+		"{opening} — building a healthy pawn majority.",
+	})
+	add(bank, "atlas", "user_great", {
+		"Precise move — you kept the technical balance.",
+		"Well calculated — no easy simplifications there.",
+	})
+	add(bank, "atlas", "user_blunder", {
+		"That oversight creates a concrete technical target.",
+		"Careful — a weak pawn just became vulnerable.",
+	})
+	add(bank, "atlas", "user_capture_major", {
+		"Losing the {piece} makes my endgame grind tough...",
+		"Cleanly won {piece}. Digging in for fortress chances.",
+	})
+	add(bank, "atlas", "user_check", {
+		"Check noted — activating my King safely.",
+		"Clean tempo check. Adjusting squares.",
+	})
+	add(bank, "atlas", "user_castle", {
+		"Castled cleanly — connecting Rooks for open files.",
+		"Solid King placement ahead of the transition.",
+	})
+	add(bank, "atlas", "user_promote", {
+		"Passed pawn converted — tough mountain to climb.",
+		"Promotion landed cleanly.",
+	})
+	add(bank, "atlas", "bot_capture_major", {
+		"Picked up a clean {piece} — simplifying from here.",
+		"Winning that {piece} makes conversion straightforward.",
+	})
+	add(bank, "atlas", "bot_check", {
+		"Check — nudging your King away from key squares.",
+		"Useful check to gain opposition.",
+	})
+	add(bank, "atlas", "bot_castle", {
+		"King safe; Rooks linked for open files.",
+		"Clean development.",
+	})
+	add(bank, "atlas", "bot_promote", {
+		"Passed pawn marched all the way — Queen!",
+		"Endgame mastery: promotion complete.",
+	})
+	add(bank, "atlas", "winning", {
+		"Passed pawns and an active King — home territory.",
+		"Trading down cleanly works right in my favor.",
+	})
+	add(bank, "atlas", "losing", {
+		"Down material — hunting stalemate or a drawn Rook ending.",
+		"Every tempo matters defending a worse endgame.",
+	})
+	add(bank, "atlas", "mate_seen", {
+		"Technique transitions directly into forced mate.",
+		"No defense left against the mating net.",
+	})
+	add(bank, "atlas", "normal", {
+		"Activating the King and eyeing weak pawns.",
+		"Clean, patient conversion.",
+		"Simplifying into a clearer structure.",
+		"Remember: Rooks belong behind passed pawns!",
+		"Calculating pawn race tempos carefully.",
+		"Trading toward a favorable minor-piece ending.",
+	})
+	add(bank, "atlas", "win", {
+		"GG! Endgame precision always shows up late.",
+		"Converted cleanly — great match!",
+	})
+	add(bank, "atlas", "lose", {
+		"GG! Your technique held firm from start to finish.",
+		"Well played — you beat the endgame grinder cleanly!",
+	})
+	add(bank, "atlas", "draw", {
+		"A textbook theoretical draw — well defended! GG.",
+		"Half-point split cleanly — rematch anytime.",
+	})
+	add(bank, "atlas", "chat_glhf", {
+		"Good luck! Let's see how the endgame unfolds.",
+		"GLHF — may our technique stay sharp.",
+	})
+	add(bank, "atlas", "chat_nice", {
+		"Thanks — clean calculation pays off.",
+		"Appreciate it! Focusing on the small edges.",
+	})
+	add(bank, "atlas", "chat_oops", {
+		"Even a pawn down, active Rooks hold miracles — keep grinding!",
+		"Happens! Look for opposition and fortress chances.",
+	})
+	add(bank, "atlas", "chat_gg", {
+		"GG! Clean battle from opening to endgame.",
+		"Well played — always ready for another grind.",
+	})
+	add(bank, "atlas", "chat_custom", {
+		"Acknowledged — back to calculating the endgame.",
+		"Good chat! Keeping the passed pawns rolling.",
+	})
+
+	-- =========================================================================
+	-- 6. AEGIS (~1950+ Master Automaton — crisp, clinical, deep PVS)
+	-- =========================================================================
+	add(bank, "aegis", "greeting", {
+		"Aegis (~1900+ Master Bot) ready. Show me your sharpest prep.",
+		"Greetings. Depth-8 PVS active — bring your best calculation.",
+		"Aegis calibrated. Precision required from move one.",
+		"Full strength online. Let's test your repertoire.",
+	})
+	add(bank, "aegis", "opening_gambit", {
+		"{opening}. Testing speculative sacrifices at depth.",
+		"{opening} — bold gamble. Concrete defense initiated.",
+	})
+	add(bank, "aegis", "opening", {
+		"{opening}. Mainline theory acknowledged.",
+		"{opening} — entering deep middlegame calculation.",
+	})
+	add(bank, "aegis", "user_great", {
+		"Impressive move — top engine choice.",
+		"Sharp precision. That challenges the evaluation.",
+	})
+	add(bank, "aegis", "user_blunder", {
+		"Inaccuracy detected. Searching decisive tactical refutation.",
+		"Evaluation swing favorable — capitalizing on the error.",
+	})
+	add(bank, "aegis", "user_capture_major", {
+		"Tactical oversight losing the {piece}. Recalculating.",
+		"You caught the {piece}. Well spotted.",
+	})
+	add(bank, "aegis", "user_check", {
+		"Check acknowledged. Calculating forced replies.",
+		"King stepping to optimal shelter.",
+	})
+	add(bank, "aegis", "user_castle", {
+		"King safety secured; evaluating central pawn breaks.",
+		"Castled cleanly.",
+	})
+	add(bank, "aegis", "user_promote", {
+		"Promotion achieved. Material balance shifts sharply.",
+		"New Queen on board — recalculating defense.",
+	})
+	add(bank, "aegis", "bot_capture_major", {
+		"Your {piece} was tactically vulnerable — captured.",
+		"Material gained: {piece}. Evaluation shifts decisively.",
+	})
+	add(bank, "aegis", "bot_check", {
+		"Check.",
+		"Forcing check — precision required.",
+	})
+	add(bank, "aegis", "bot_castle", {
+		"King safety locked in.",
+		"Castling complete; central counterplay follows.",
+	})
+	add(bank, "aegis", "bot_promote", {
+		"Promotion executed.",
+		"Passed pawn converted.",
+	})
+	add(bank, "aegis", "winning", {
+		"Evaluation favors my position cleanly.",
+		"Converting advantage with deep search accuracy.",
+	})
+	add(bank, "aegis", "losing", {
+		"Under significant pressure — seeking maximal resistance.",
+		"You hold a real advantage here. Impressive play.",
+	})
+	add(bank, "aegis", "mate_seen", {
+		"Forced checkmate sequence located.",
+		"Mate confirmed in deep calculation.",
+	})
+	add(bank, "aegis", "normal", {
+		"Deep line selected.",
+		"Maintaining central control and king safety.",
+		"Your move.",
+		"Evaluation steady; seeking optimal square coordination.",
+		"Calculating deep tactical nuances.",
+	})
+	add(bank, "aegis", "win", {
+		"Checkmate. Use 'Analyze Game' to review the critical moments — GG.",
+		"Good game. Check the Eval Graph to inspect the turning point.",
+	})
+	add(bank, "aegis", "lose", {
+		"Outstanding victory against Aegis (~1900+)! Truly well played.",
+		"You defeated my deepest search — well earned GG!",
+	})
+	add(bank, "aegis", "draw", {
+		"Draw against Aegis — impressive accuracy on both sides. GG!",
+		"Zero decisive errors — a clean half-point.",
+	})
+	add(bank, "aegis", "chat_glhf", {
+		"Good luck and have fun. Ready for high-level chess.",
+		"GLHF. Show me your best preparation.",
+	})
+	add(bank, "aegis", "chat_nice", {
+		"Thank you. Deep search located that resource cleanly.",
+		"Appreciated. Precision remains key.",
+	})
+	add(bank, "aegis", "chat_oops", {
+		"Even masters miss tactics — keep fighting for counterplay.",
+		"Stay sharp; the position may still offer resources.",
+	})
+	add(bank, "aegis", "chat_gg", {
+		"GG. Review the critical turning points in the Review tab.",
+		"Well played. Ready for another match anytime.",
+	})
+	add(bank, "aegis", "chat_custom", {
+		"Message received. Returning focus to deep calculation.",
+		"Good luck in the continuation — your move.",
+	})
+
+	-- =========================================================================
+	-- 7. WILDCARD, FLAVOR & EXTRA VARIATIONS ACROSS ALL 6 BOTS
+	-- =========================================================================
+	add(bank, "pip", "wildcard", {
+		"Wait — did I remember to move BOTH Knights toward the center? Kinda!",
+		"Side note: if I had a Blunder Jar I'd be rich by move 12!",
+		"Random thought: why can't Pawns walk backwards?! Life would be way easier!",
+		"My favorite opening strategy is 'looks cute, press click!' (Working on it!)",
+		"Wait, is that a stalemate trick or am I just completely lost?!",
+		"Chess is easy! Step 1: develop. Step 2: forget why. Step 3: chaos!",
+		"Hold on, just admiring how symmetrical the board looked at move 0...",
+		"Friendly reminder from Pip: remember to breathe AND look at the whole board!",
+		"Wait, did you see that invisible tactical laser beam? Neither did I!",
+		"Plot twist: what if I accidentally play a 2000-ELO brilliant move right now?!",
+	})
+	add(bank, "milo", "wildcard", {
+		"Fun blitz trivia: Knights always land on the opposite color square every single hop!",
+		"Wait — look at the clock in spirit! Who's got faster tactical instincts today?!",
+		"Random thought: double attacks are basically chess magic tricks!",
+		"Don't mind my Bishop silently sniping across the entire diagonal...",
+		"Okay, quiet position? Give me 3 moves and I'll find a way to complicate it!",
+		"Always check backwards Knight jumps — nobody EVER sees backward Knight forks!",
+		"Blitz mindset: if in doubt, put a Rook on an open file and ask questions later!",
+		"Wait — is your King totally safe from a smothered mate someday?! Let's check!",
+		"Tactics don't care about pawn structure if the King gets cornered!",
+		"Love fast, sharp games — way better than pushing pawns back and forth!",
+	})
+	add(bank, "sora", "wildcard", {
+		"Notice how controlling just one dark-square diagonal changes the entire board.",
+		"Quiet reminder: an unchallenged outpost often hurts more than losing a wing pawn.",
+		"Thinking two plans ahead — where do the Rooks want to double?",
+		"Patience isn't passivity; it's waiting for the exact pawn break.",
+		"Good chess feels like music when every minor piece works in harmony.",
+		"Watching your minor piece exchanges closely — Bishop pair matters late.",
+		"Slow down and ask: which piece on the board is doing the least right now?",
+		"Prophylaxis: stopping their best move before playing your own.",
+		"Center stability first, wing expansion second.",
+		"Clean structure pays off long after opening fireworks fade.",
+	})
+	add(bank, "sora", "normal", {
+		"Reinforcing central control steadily.",
+		"Preparing a timely central pawn break.",
+		"Denying your Knights strong forward squares.",
+		"Balancing King safety with gradual space gain.",
+	})
+	add(bank, "vex", "wildcard", {
+		"Wait — why play a quiet positional move when a pawn storm is legal?!",
+		"Gambit motto: you don't need extra pawns when you're delivering checkmate!",
+		"Fun fact: every time someone plays h3/h6, my eyes light up for an h-file sacrifice!",
+		"Hold onto your castled King — my Bishops are eyeing both diagonals!",
+		"Safe chess? Never heard of it. Let's open lines immediately!",
+		"Remember Tal: 'There are two types of sacrifices — correct ones, and mine!'",
+		"Pawns are just ammunition for opening files toward your King!",
+		"Watch out — one sleepy defensive move and the whole kingside lights up!",
+		"Zero draws in my heart — playing for fireworks on every square!",
+		"If the center is still closed, expect a flank pawn launch shortly!",
+	})
+	add(bank, "vex", "normal", {
+		"Cranking up the tactical tension!",
+		"Targeting weak dark/light squares around your King.",
+		"Swinging heavy artillery toward open lines.",
+		"Looking for a clean sacrificial breakthrough!",
+	})
+	add(bank, "atlas", "wildcard", {
+		"Endgame proverb: Lucena wins, Philidor draws — know both by heart!",
+		"Fun fact: in K+P endgames, King opposition decides everything by a single square.",
+		"Why gamble in sharp chaos when a clean extra pawn wins in 40 moves?",
+		"Notice how trading Queens suddenly makes every passed pawn terrifying!",
+		"Remember: active Rooks beat extra passive pawns in almost every Rook ending!",
+		"Counting pawn-race tempos down to the exact promotion square.",
+		"Outside passed pawns are like an extra piece once Queens leave the board.",
+		"Technique never tilts — just one quiet King march at a time.",
+		"Always check stalemate tricks before grabbing the final pawn!",
+		"Every exchange brings us closer to pure endgame geometry.",
+	})
+	add(bank, "atlas", "normal", {
+		"Stepping closer toward clean endgame simplification.",
+		"Fixing weak opponent pawns on vulnerable colors.",
+		"Positioning Rooks behind potential passed pawns.",
+		"Patiently tightening the technical squeeze.",
+	})
+	add(bank, "aegis", "wildcard", {
+		"Calculation depth steady; zero tactical oversights tolerated.",
+		"Evaluating candidate continuations across full Alpha-Beta search tree.",
+		"Small centipawn concessions compound rapidly at depth 8.",
+		"Prophylaxis and concrete calculation operating simultaneously.",
+		"King shelter integrity and piece activity remain balanced.",
+		"Scanning forcing checks, captures, and quiet positional improvements.",
+		"Endgame transition parameters continuously updated.",
+		"Only exact defense holds against deep search.",
+		"Zero sentimental attachment to material — only objective evaluation.",
+		"Precision from move 1 through final checkmate.",
+	})
+	add(bank, "aegis", "normal", {
+		"Tightening central square control.",
+		"Maximizing piece coordination at depth.",
+		"Neutralizing counterplay systematically.",
+		"Advancing positional advantage precisely.",
+	})
+	add(bank, "atlas", "opening", {
+		"{opening} — solid foundation for an endgame grind.",
+		"Classical {opening} structure — healthy pawn majority ahead.",
+		"{opening} sets up clean piece trades later.",
+	})
+	add(bank, "atlas", "winning", {
+		"Extra material and healthier pawn islands — textbook conversion.",
+		"Slowly trading down into a trivially won Rook ending.",
+	})
+	add(bank, "atlas", "losing", {
+		"Seeking an active Rook behind your passed pawn for drawing chances.",
+		"Hunting opposite-color Bishop or fortress rescue lines.",
+	})
+	add(bank, "aegis", "opening", {
+		"{opening} — deep preparation active.",
+		"Theory verified in {opening}; entering middlegame search.",
+		"Mainline {opening} precision engaged.",
+	})
+	add(bank, "aegis", "winning", {
+		"Evaluation advantage climbing decisively.",
+		"Converting technical edge cleanly.",
+	})
+	add(bank, "aegis", "losing", {
+		"Defensive resources engaged; maximizing complication resistance.",
+		"Evaluation negative; seeking sharpest practical counterplay.",
+	})
+	add(bank, "sora", "win", {
+		"Thank you for the game — clean structural play paid off. GG!",
+		"GG! Review the turning point on the Eval Graph anytime.",
+	})
+	add(bank, "sora", "lose", {
+		"GG! Cleanly outplayed — your coordination was crisp today.",
+		"Impressive win — well executed plan from start to finish!",
+	})
+	add(bank, "vex", "win", {
+		"BOOM — GG!! Never let the attack build steam!",
+		"Checkmate!! Down for a rematch? Same wild energy!",
+	})
+	add(bank, "vex", "lose", {
+		"GG! Okay, you dodged every tactical bomb I threw — respect!",
+		"Clean defense!! Ready for another chaos match whenever you are!",
+	})
+	add(bank, "atlas", "win", {
+		"GG! Endgame technique closed it out cleanly.",
+		"Textbook conversion — thanks for the match!",
+	})
+	add(bank, "atlas", "lose", {
+		"GG! You denied every single endgame counterchance.",
+		"Impressive technique — defeated the grinder cleanly!",
+	})
+	add(bank, "aegis", "win", {
+		"Checkmate — GG. Inspect the Eval Graph in Review for turning points.",
+		"Game concluded. Precision remained decisive.",
+	})
+	add(bank, "aegis", "lose", {
+		"Exceptional play — defeating Aegis (~1950+) requires serious accuracy. GG!",
+		"GG! Cleanly solved every deep calculation test.",
+	})
+
+	return bank
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.bots
+-- ==========================================================================
+__CHESS_MODULES["src.core.bots"] = function(require)
+--!optimize 2
+-- src/core/bots.lua
+-- Named AI Chess Personalities + Contextual In-Game Bot Messages / Banter.
+-- Backed by 550+ distinct personality lines in src/core/bot_lines.lua with
+-- non-repeating rotation and offbeat wildcard flavor across all 6 opponent bots.
+local BotLines = require("src.core.bot_lines")
+
+local M = {}
+
+M.QUICK_CHATS = {
+	{ id = "glhf", short = "GL!", text = "Good luck, have fun!" },
+	{ id = "nice", short = "Nice!", text = "Nice move!" },
+	{ id = "oops", short = "Oops!", text = "Oops!" },
+	{ id = "gg", short = "GG!", text = "Well played, GG!" },
+}
+
+local LINE_BANK = BotLines.build()
+
+local BOTS = {
+	{
+		id = "pip",
+		name = "Pip",
+		elo = 850,
+		preset = "beginner",
+		weights = "balanced",
+		gambitBook = false,
+		badge = "P",
+		color = { 88, 179, 104 },
+		title = "Club Beginner",
+		bio = "Friendly beginner learning the ropes — loves active pieces and occasionally forgets a pawn!",
+		lines = LINE_BANK.pip,
+	},
+	{
+		id = "milo",
+		name = "Milo",
+		elo = 1200,
+		preset = "casual",
+		weights = "balanced",
+		gambitBook = false,
+		badge = "M",
+		color = { 82, 156, 224 },
+		title = "Blitz Tactician",
+		bio = "Weekend club player who lives for forks, pins, and fast tactical brawls.",
+		lines = LINE_BANK.milo,
+	},
+	{
+		id = "sora",
+		name = "Sora",
+		elo = 1550,
+		preset = "intermediate",
+		weights = "positional",
+		gambitBook = false,
+		badge = "S",
+		color = { 168, 126, 224 },
+		title = "Positional Strategist",
+		bio = "Calm tournament player who prizes bishop pairs, outposts, and clean pawn structure.",
+		lines = LINE_BANK.sora,
+	},
+	{
+		id = "vex",
+		name = "Vex",
+		elo = 1750,
+		preset = "strong",
+		weights = "aggressive",
+		gambitBook = true,
+		badge = "V",
+		color = { 229, 134, 52 },
+		title = "Gambit Daredevil",
+		bio = "Sharp attacking specialist who thrives on King's Gambits, sacrifices, and opposite-side storms.",
+		lines = LINE_BANK.vex,
+	},
+	{
+		id = "atlas",
+		name = "Atlas",
+		elo = 1800,
+		preset = "strong",
+		weights = "endgame",
+		gambitBook = false,
+		badge = "A",
+		color = { 216, 172, 62 },
+		title = "Endgame Grinder",
+		bio = "Relentless technician happy to trade Queens on move 10 and squeeze a half-pawn edge.",
+		lines = LINE_BANK.atlas,
+	},
+	{
+		id = "aegis",
+		name = "Aegis",
+		elo = 1950,
+		preset = "expert",
+		weights = "balanced",
+		gambitBook = false,
+		badge = "Ω",
+		color = { 208, 72, 82 },
+		title = "Grandmaster Engine",
+		bio = "Maximum-depth (~1950+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
+		lines = LINE_BANK.aegis,
+	},
+}
+
+local PRESET_DEFAULT_BOT = {
+	beginner = "pip",
+	casual = "milo",
+	intermediate = "sora",
+	strong = "vex",
+	expert = "aegis",
+}
+
+local PIECE_WORDS = {
+	[1] = "pawn",
+	[2] = "Knight",
+	[3] = "Bishop",
+	[4] = "Rook",
+	[5] = "Queen",
+}
+
+local bucketCursors = {}
+local lastPickedLine = {}
+
+function M.list()
+	return BOTS
+end
+
+function M.count()
+	return #BOTS
+end
+
+function M.get(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return BOTS[((idOrIdx - 1) % #BOTS) + 1]
+	end
+	for i = 1, #BOTS do
+		if BOTS[i].id == idOrIdx then
+			return BOTS[i]
+		end
+	end
+	return BOTS[1]
+end
+
+-- Returns total unique template responses across one bot (or all bots if nil).
+function M.responseCount(idOrIdx)
+	local total = 0
+	if idOrIdx ~= nil then
+		local b = type(idOrIdx) == "table" and idOrIdx or M.get(idOrIdx)
+		for _, pool in pairs(b.lines) do
+			total = total + #pool
+		end
+		return total
+	end
+	for i = 1, #BOTS do
+		for _, pool in pairs(BOTS[i].lines) do
+			total = total + #pool
+		end
+	end
+	return total
+end
+
+function M.forPreset(presetId)
+	local bid = PRESET_DEFAULT_BOT[presetId] or "pip"
+	return M.get(bid)
+end
+
+function M.displayName(bot, customName)
+	local b = type(bot) == "table" and bot or M.get(bot)
+	if type(customName) == "string" then
+		local trimmed = customName:gsub("^%s+", ""):gsub("%s+$", "")
+		if trimmed ~= "" then
+			return trimmed
+		end
+	end
+	return b.name
+end
+
+local function formatTemplate(tpl, vars)
+	return (tpl:gsub("{([%w_]+)}", function(k)
+		return tostring((vars and vars[k]) or k)
+	end))
+end
+
+local function pickPool(bot, bucketName, vars, seed)
+	local pool = bot.lines[bucketName] or bot.lines.normal or bot.lines.wildcard
+	if not pool or #pool == 0 then
+		return "..."
+	end
+	local key = bot.id .. ":" .. tostring(bucketName)
+	local n = #pool
+	local idx
+	if seed ~= nil then
+		idx = ((math.abs(math.floor(tonumber(seed) or 1)) - 1) % n) + 1
+	else
+		local cur = (bucketCursors[key] or 0) + 1
+		if cur > n then cur = 1 end
+		idx = cur
+	end
+	if n > 1 and pool[idx] == lastPickedLine[key] then
+		idx = (idx % n) + 1
+	end
+	bucketCursors[key] = idx
+	lastPickedLine[key] = pool[idx]
+	return formatTemplate(pool[idx], vars)
+end
+
+-- Compute a contextual, non-repetitive message for a bot given event & game telemetry.
+function M.react(botOrId, event, ctx)
+	local bot = type(botOrId) == "table" and botOrId or M.get(botOrId)
+	ctx = ctx or {}
+	local seed = ctx.seed or ctx.ply
+	local sNum = math.abs(math.floor(tonumber(seed) or 1))
+	local vars = {
+		name = M.displayName(bot, ctx.customName),
+		opening = ctx.openingName or "this opening",
+		piece = PIECE_WORDS[math.abs(tonumber(ctx.capturedType) or 0)] or "piece",
+		result = ctx.result or "",
+	}
+
+	if event == "greeting" then
+		local line = pickPool(bot, "greeting", vars, seed)
+		if ctx.customName and ctx.customName ~= "" and ctx.customName ~= bot.name then
+			line = string.format("Hey! I'm %s (%s style, ~%d). Ready whenever you are!", vars.name, bot.name, bot.elo)
+		end
+		return line, "greeting"
+	end
+
+	if event == "wildcard" then
+		return pickPool(bot, "wildcard", vars, seed), "wildcard"
+	end
+
+	if event == "gameover" then
+		local bucket = "draw"
+		if ctx.botWon == true then bucket = "win"
+		elseif ctx.botWon == false then bucket = "lose" end
+		return pickPool(bot, bucket, vars, seed), bucket
+	end
+
+	if event == "player_chat" then
+		local qid = tostring(ctx.quickId or ""):lower()
+		local low = tostring(ctx.text or ""):lower()
+		local bucket = "chat_custom"
+		if qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
+			bucket = "chat_glhf"
+		elseif qid == "nice" or low:find("nice", 1, true) or low:find("great", 1, true) or low:find("good move", 1, true) then
+			bucket = "chat_nice"
+		elseif qid == "oops" or low:find("oops", 1, true) or low:find("blunder", 1, true) or low:find("miss", 1, true) then
+			bucket = "chat_oops"
+		elseif qid == "gg" or low:find("gg", 1, true) or low:find("well played", 1, true) or low:find("thanks", 1, true) then
+			bucket = "chat_gg"
+		elseif (sNum % 5 == 0) and bot.lines.wildcard then
+			bucket = "wildcard"
+		end
+		return pickPool(bot, bucket, vars, seed), bucket
+	end
+
+	if event == "user_move" then
+		if ctx.promoted then
+			return pickPool(bot, "user_promote", vars, seed), "user_promote"
+		end
+		if ctx.capturedType and math.abs(ctx.capturedType) >= 2 then
+			return pickPool(bot, "user_capture_major", vars, seed), "user_capture_major"
+		end
+		if ctx.isCheck then
+			return pickPool(bot, "user_check", vars, seed), "user_check"
+		end
+		if ctx.isCastle then
+			return pickPool(bot, "user_castle", vars, seed), "user_castle"
+		end
+		if ctx.openingName and ctx.openingChanged and (ctx.ply or 0) <= 12 then
+			local b = ctx.openingName:lower():find("gambit", 1, true) and "opening_gambit" or "opening"
+			return pickPool(bot, b, vars, seed), b
+		end
+		return nil, nil
+	end
+
+	-- Default: "bot_move" — prioritize tactical milestones -> eval swings -> openings -> wildcard/normal chatter.
+	local botScore = tonumber(ctx.botScore) or 0
+	local prevBotScore = tonumber(ctx.prevBotScore)
+	local playerSwing = prevBotScore and (prevBotScore - botScore) or 0
+
+	if botScore >= 900000 then
+		return pickPool(bot, "mate_seen", vars, seed), "mate_seen"
+	end
+	if ctx.promoted then
+		return pickPool(bot, "bot_promote", vars, seed), "bot_promote"
+	end
+	if ctx.capturedType and math.abs(ctx.capturedType) >= 2 then
+		return pickPool(bot, "bot_capture_major", vars, seed), "bot_capture_major"
+	end
+	if ctx.isCheck then
+		return pickPool(bot, "bot_check", vars, seed), "bot_check"
+	end
+	if ctx.isCastle then
+		return pickPool(bot, "bot_castle", vars, seed), "bot_castle"
+	end
+	if playerSwing >= 240 and (ctx.ply or 0) >= 6 then
+		return pickPool(bot, "user_great", vars, seed), "user_great"
+	end
+	if playerSwing <= -220 and (ctx.ply or 0) >= 6 then
+		return pickPool(bot, "user_blunder", vars, seed), "user_blunder"
+	end
+	if ctx.openingName and ctx.openingChanged and (ctx.ply or 0) <= 10 then
+		local b = ctx.openingName:lower():find("gambit", 1, true) and "opening_gambit" or "opening"
+		return pickPool(bot, b, vars, seed), b
+	end
+	if botScore >= 280 then
+		return pickPool(bot, "winning", vars, seed), "winning"
+	end
+	if botScore <= -280 then
+		return pickPool(bot, "losing", vars, seed), "losing"
+	end
+	if (sNum % 4 == 0) and bot.lines.wildcard then
+		return pickPool(bot, "wildcard", vars, seed), "wildcard"
+	end
+	return pickPool(bot, "normal", vars, seed), "normal"
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.coach_lines
+-- ==========================================================================
+__CHESS_MODULES["src.core.coach_lines"] = function(require)
+--!optimize 2
+-- src/core/coach_lines.lua
+-- Extensive multi-personality dialogue corpus for Expert-model Coaches
+-- (Sunny, Marco, Nadia, Rex). Organized per-coach in small chunks so LuaJIT/Luau
+-- constant tables remain compact and fast to load.
+local M = {}
+
+local function add(bank, coachId, bucket, list)
+	local c = bank[coachId]
+	if not c then
+		c = {}
+		bank[coachId] = c
+	end
+	local b = c[bucket]
+	if not b then
+		b = {}
+		c[bucket] = b
+	end
+	for i = 1, #list do
+		b[#b + 1] = list[i]
+	end
+end
+
+function M.build()
+	local bank = {}
+
+	-- =========================================================================
+	-- 1. COACH SUNNY (Encouraging Mentor — warm, uplifting, plain-English)
+	-- =========================================================================
+	add(bank, "sunny", "greeting", {
+		"Hi! I'm Coach {name} (~1950+ Expert brain). Playing {vs} — let's build strong habits together!",
+		"Coach {name} in your corner! Whatever {vs} throws at you, we'll read the board calmly.",
+		"Good to see you back on the 64 squares! Remember: king safety first, then active pieces.",
+		"Hey! I'm {name}, running our top engine brain (~1950+). Take your time and trust your instincts!",
+		"Welcome! Today's simple checklist vs {vs}: control the center, castle early, keep pawns healthy.",
+		"Ready for a great session! No stress about mistakes — every game teaches us something new.",
+		"Coach {name} online! I'll quietly grade each move with our strongest model and cheer you on.",
+		"Let's have fun against {vs}! Even if they slip, we're aiming for clean, principled chess.",
+		"Deep breath, clear eyes — let's put our Knights and Bishops on happy squares right out of the gate!",
+		"Hey there! Think of me as your pocket GM friend — ask 'Plan?' or 'Why?' anytime you want.",
+	})
+	add(bank, "sunny", "brilliant", {
+		"!! Brilliant {played}!! What a fearless sacrifice — {pv} shines right at Grandmaster level!",
+		"!! Oh!! Look at {played}!! Giving up material to crack open the position ({pv}) — pure magic!",
+		"!! Double exclamation {played}!! You saw straight through the defenses ({pv})!",
+		"!! That's highlight-reel chess ({played})!! Even top players pause to admire {pv}!",
+		"!! Brilliant find ({played})!! Courage + calculation in perfect harmony ({pv})!",
+		"!! Frame that move on the wall: {played}!! Everything flows cleanly after {pv}!",
+		"!! Wow, {played}!! Sacrificing with concrete precision — {pv} proves it works!",
+		"!! Unbelievable vision on {played}!! You trusted the attack and nailed {pv}!",
+	})
+	add(bank, "sunny", "great", {
+		"! Great move {played}! That was the one resource holding everything together ({pv}).",
+		"! Clutch precision with {played}! Under pressure, you spotted the single best path ({pv})!",
+		"! Only-move alert: {played}! Finding that under live game tension is huge ({pv}).",
+		"! Spot on, {played}! Nothing else kept the balance quite like {pv}!",
+		"! Great calculation on {played}! You didn't settle for an easy-looking move — you found {pv}!",
+		"! Sharp eye! {played} was the lone move keeping your advantage alive ({pv}).",
+		"! Big moment nailed: {played}! That single tempo shifts the whole board ({pv}).",
+		"! You passed a tough tactical test with {played} ({pv}) — awesome focus!",
+	})
+	add(bank, "sunny", "best", {
+		"★ Best move ({played})! Super clean choice{reason}.",
+		"★ Spot on with {played}! {pv} keeps every piece working together.",
+		"★ Engine #1 choice: {played}! You're making strong moves look effortless{reason}.",
+		"★ Textbook {played}! Clean, harmonious, and zero weaknesses left behind.",
+		"★ Nailed it — {played} matches the top ~1950+ move ({pv})!",
+		"★ Love {played} here! Your pieces are pointing right at the important squares.",
+		"★ First-choice {played}! Keep stacking disciplined moves like that.",
+		"★ That's the exact move a master reaches for: {played}{reason}.",
+		"★ Smooth and accurate: {played}! The follow-up {pv} looks super comfortable.",
+		"★ Top marks for {played}! Your position breathes so nicely after this.",
+		"★ Yes! {played} takes full advantage of the board ({pv}).",
+		"★ High-level intuition on {played}! Simple, strong, and hard to argue with.",
+	})
+	add(bank, "sunny", "excellent", {
+		"✓ Strong move ({played}) — right next to the top engine choice {best}{reason}.",
+		"✓ Very clean {played}! Basically equal to {best}, and totally practical in a real game.",
+		"✓ Nice {played}! Only a tiny whisper behind {best}, keeps a really solid position.",
+		"✓ Good eye with {played}! Both this and {best} keep everything under control.",
+		"✓ Really reliable {played}! No harm done skipping {best} — play what you understand clearly.",
+		"✓ Solid as a rock: {played}! Right alongside {best} on the evaluation bar.",
+		"✓ Well played ({played})! Keeps your momentum rolling smoothly alongside {best}.",
+		"✓ Clean decision on {played}! Practically indistinguishable from {best}.",
+		"✓ Nice practical choice ({played}) — super easy to follow up compared to messy {best} lines.",
+		"✓ Keep that rhythm! {played} holds the fort right alongside {best}.",
+	})
+	add(bank, "sunny", "good", {
+		"Solid {played}! Also peek at {best} ({pv}) when reviewing to see an extra pinch of energy.",
+		"Totally playable {played}! Your position stays fine; {best} just nudged a bit faster.",
+		"Safe and steady {played}. Next time, compare it with {best} ({pv}) for even sharper piece play.",
+		"Nice practical move ({played})! {best} was a bit more active, though this keeps things calm.",
+		"Good enough with {played}! You stayed safe — {best} ({pv}) was an extra option to remember.",
+		"Reasonable choice on {played}! Look at how {best} coordinates the heavy pieces too.",
+		"Not bad at all: {played}! Keeping everything defended is always smart.",
+		"Steady {played}. Sometimes solid beats flashy, even when {best} ({pv}) scores slightly higher.",
+		"Your position remains healthy after {played} — keep checking where your quietest piece wants to go!",
+		"Good move ({played})! Little tip: before settling, ask if {best} puts more pressure on.",
+	})
+	add(bank, "sunny", "book", {
+		"BK Classic theory ({played}) in {opening} — awesome foundation!",
+		"BK Right out of the textbook: {played} in {opening}!",
+		"BK Smooth opening knowledge ({played})! {opening} gives your pieces great natural squares.",
+		"BK Theory check passed! {played} keeps {opening} right on track.",
+		"BK Lovely opening discipline ({played}) in {opening} — center & development looking sharp.",
+		"BK Spot-on {played}! Every move in {opening} sets up a cleaner middlegame.",
+		"BK You clearly know your {opening} ideas — {played} is right on the main highway!",
+		"BK Book move ({played})! Now get ready for the moment theory ends and calculation begins.",
+		"BK Crisp {played} in {opening}! Keep developing smoothly and watch your King's safety.",
+		"BK Solid opening rhythm ({played})! {opening} is a reliable friend at every rating.",
+	})
+	add(bank, "sunny", "inaccuracy", {
+		"?! Small slip on {played} (~{cpLoss} cp). Check {best} next time — it builds nice pressure ({pv}).",
+		"?! Slightly passive with {played} (~{cpLoss} cp). {best} kept more pieces active ({pv}).",
+		"?! Tiny inaccuracy ({played}, ~{cpLoss} cp). Totally fixable — {best} ({pv}) stayed a bit tighter.",
+		"?! Almost there! {played} drifted ~{cpLoss} cp; {best} held the key squares better.",
+		"?! Gentle nudge: {played} gives away ~{cpLoss} cp. Peek at {best} ({pv}) — see how active it looks?",
+		"?! Not the end of the world, just ~{cpLoss} cp softer on {played}. {best} kept things snappier.",
+		"?! Watch the tempo on {played} (~{cpLoss} cp). {best} asks sharper questions ({pv})!",
+		"?! Little loosening on {played} (~{cpLoss} cp) — nothing fatal! {best} was slightly cleaner.",
+		"?! {played} was a tiny bit rushed (~{cpLoss} cp). Taking a second for {best} ({pv}) pays off.",
+		"?! Good try, though {played} drops ~{cpLoss} cp. Keep {best} in your back pocket for next time!",
+	})
+	add(bank, "sunny", "mistake", {
+		"? Careful! {played} slipped (~{cpLoss} cp). {best} was much stronger here ({pv}).",
+		"? Oh, {played} left an opening (~{cpLoss} cp). Let's keep our guard up — {best} ({pv}) held firm!",
+		"? Tricky moment: {played} costs ~{cpLoss} cp. Notice how {best} stops the counterplay ({pv}).",
+		"? Mistake on {played} (~{cpLoss} cp), though the game is far from over! {best} was the stabilizer.",
+		"? Hold on — {played} loosened a key defender (~{cpLoss} cp). {best} kept everything stitched together!",
+		"? Tough break on {played} (~{cpLoss} cp). Always ask 'what changes after my move?' — {best} ({pv}) was safer.",
+		"? {played} gave back ~{cpLoss} cp, which happens! Stay calm and fight hard from here.",
+		"? Oops, {played} walked into pressure (~{cpLoss} cp). {best} ({pv}) avoided that headache cleanly.",
+		"? Remember this pattern after {played} (~{cpLoss} cp): {best} neutralized the threat first.",
+		"? Hang in there! {played} dropped ~{cpLoss} cp, so tighten up your defenses and look for tricks.",
+	})
+	add(bank, "sunny", "blunder", {
+		"?? Tough slip on {played} (-{cpLoss} cp)! {best} protected everything cleanly — we'll fix this in Review!",
+		"?? Ouch, {played} dropped -({cpLoss}) cp! Always scan opponent captures before clicking — {best} saved it.",
+		"?? Deep breath! {played} was a big stumble (-{cpLoss} cp), and {best} ({pv}) kept you safe. Keep fighting!",
+		"?? Oh no, {played} left something unguarded (-{cpLoss} cp)! Don't tilt — make {bot} actually prove it!",
+		"?? Tough moment on {played} (-{cpLoss} cp). Quick rule of thumb: check loose pieces first! ({best} worked.)",
+		"?? Everybody blunders sometimes — {played} cost -{cpLoss} cp, while {best} kept the game balanced. Shake it off!",
+		"?? Look carefully at {played} (-{cpLoss} cp) later in 'Fix Mistakes' — {best} ({pv}) dodged the trap!",
+		"?? Yikes, {played} (-{cpLoss} cp) hurts, yet messy positions stay playable! Fight for every square!",
+		"?? Blunder alert on {played} (-{cpLoss} cp)! Remember to check backwards and sideways threats next turn.",
+		"?? Tough turn ({played}, -{cpLoss} cp) — keep your head up! Swindles happen all the time on the board.",
+	})
+	add(bank, "sunny", "missed_mate", {
+		"?? Oh, so close — you actually had forced checkmate starting with {best}! Scan all checks first!",
+		"?? Hidden mate alert! {best} closed the cage cleanly — always peek at King-checking moves first!",
+		"?? There was a knockout mate with {best}! No worries, spotting mates gets easier every puzzle!",
+		"?? Almost! {best} was checkmate in a few moves — keep your radar tuned on the enemy King!",
+		"?? Look back after the game: {best} started a forced mate! Great lesson for next time.",
+		"?? Checks, captures, attacks — {best} was the mating check right on the board!",
+	})
+	add(bank, "sunny", "bot_blunder", {
+		"Heads up! {bot} just made a shaky move — slow down and check every capture and check!",
+		"Ooh, {bot} left the door cracked open! Take a moment to look for a winning tactic!",
+		"Opportunity knocking! {bot} slipped right there — look closely at loose pieces and checks!",
+		"Wait a second... {bot} just gave us a real gift! Scan the whole board before moving.",
+		"Good news! {bot}'s last move has a tactical flaw — hunt for forks, pins, or hanging defenders!",
+		"Stay sharp! {bot} overreached here; a calm, accurate move puts you right in the driver's seat!",
+	})
+	add(bank, "sunny", "advice", {
+		"Expert idea: look at {best} (eval {eval}). Line: {pv}. {tip}",
+		"Coach tip: {best} stands out ({eval}) — try {pv}. {tip}",
+		"Let's lean toward {best} ({eval})! Continuation {pv} flows nicely. {tip}",
+		"Here's the cleanest plan: start with {best} ({eval}) -> {pv}. {tip}",
+		"See how {best} ({eval}) pulls everything together? Follow up with {pv}. {tip}",
+		"My top engine picks {best} ({eval}) right here! {pv}. {tip}",
+		"Calmly calculate {best} ({eval}) -> {pv} — notice how smoothly your pieces cooperate! {tip}",
+		"If you're stuck, {best} ({eval}) is a wonderful anchor move ({pv}). {tip}",
+	})
+	add(bank, "sunny", "why_none", {
+		"Play your first move against {vs} and I'll grade it right away with our ~1950+ engine!",
+		"Nothing graded yet! Push a piece and click 'Why?' anytime for the full breakdown.",
+		"Make a move on the board first — then I'll walk you through every detail!",
+		"Once you play your move, ask 'Why?' and I'll compare it to our ~1950+ Grandmaster line!",
+	})
+	add(bank, "sunny", "oops", {
+		"No stress at all! Even world champions slip — keep looking for active counterplay!",
+		"Shake it off! Chess isn't won in one move — focus on your next best plan.",
+		"Happens to everybody! Protect your King, activate your pieces, and make them earn it.",
+		"Totally okay! Every mistake just shows us one more pattern to master together.",
+		"Deep breath — don't play fast after an 'oops' move! Slow down for two seconds and stabilize.",
+		"Stay resilient! Half of great chess is keeping your cool right after a bumpy move.",
+	})
+	add(bank, "sunny", "gg", {
+		"Awesome work today! Click 'Analyze Game' in Review to check the Eval Graph together.",
+		"Great session! Win or lose, you built real pattern recognition out there.",
+		"Well played! Want to run 'Fix Mistakes' after this so those tricky moments turn into strengths?",
+		"Thank you for a wonderful game! Ready whenever you want another round or a quick puzzle!",
+		"GG! Fun fact: reviewing just 1 critical turning point per game improves rating way faster than blitzing!",
+		"Loved coaching you this round! Coffee break or straight into the next match?",
+	})
+	add(bank, "sunny", "streak_hot", {
+		"★ {streak} top-tier moves in a row!! You're completely dialed in on {played}!",
+		"★ Hot streak ({streak}x accurate moves)! {played} keeps that Grandmaster flow going!",
+		"★ {streak} sharp moves straight — {played} shows serious board vision right now!",
+		"★ You're cruising ({streak} in a row)! {played} fits this position like a glove!",
+		"★ Look at that rhythm: {streak} top moves running! {played} keeps full pressure on {bot}!",
+		"★ Unstoppable focus ({streak} straight accurate moves)! {played} is pure class!",
+	})
+	add(bank, "sunny", "time_scramble", {
+		"Clock's getting low — trust your instincts! {played} keeps things rolling.",
+		"Under 30s! Keep your King safe, make solid moves like {played}, and use premoves if needed!",
+		"Time scramble time! Don't overthink — play natural moves like {played} with confidence!",
+		"Tick-tock! {played} gets the piece moving fast; stay calm in the scramble!",
+	})
+	add(bank, "sunny", "win", {
+		"Congratulations — checkmate victory ({result})!! Your patience and focus shone brightly!",
+		"You did it ({result})!! Clean finish — take a moment to enjoy that win!",
+		"Winner ({result})!! Look at how well your pieces worked together at the end!",
+		"Checkmate win ({result})!! Let's peak at your accuracy % in 'Analyze Game'!",
+		"Amazing victory ({result})! Every single lesson and puzzle paid off right there!",
+		"GG ({result})! That was a joyful, confident game to watch from start to finish!",
+	})
+	add(bank, "sunny", "lose", {
+		"Tough loss ({result}), yet you fought with heart! Click 'Analyze Game' -> 'Fix Mistakes' to level up!",
+		"Rough finish ({result}), and that's totally okay — every tough game sharpens your next win!",
+		"Well fought despite {result}! Let's find the one turning point in Review together.",
+		"Chin up ({result})! Even GMs lose plenty of games while stretching their skills!",
+		"Good effort in {result}! Ready for a rematch or a quick puzzle warm-up?",
+		"Loss ({result}) logged as free XP! Check the Eval Graph — I bet you played great until one tactical twist!",
+	})
+	add(bank, "sunny", "draw", {
+		"Solid draw ({result})! Both sides defended tough spots cleanly.",
+		"Half-point each ({result})! A hard-fought balance all the way to the finish.",
+		"Drawn game ({result})! Check the Eval Graph to see if either side missed a hidden breakthrough.",
+		"Respectable draw ({result})! Holding tough positions is an underrated chess superpower.",
+		"Split point ({result})! Clean chess — rematch anytime!",
+	})
+
+	-- =========================================================================
+	-- 2. COACH MARCO (Tactical Drillmaster — fiery, checks/captures/tactics)
+	-- =========================================================================
+	add(bank, "marco", "greeting", {
+		"Coach {name} ready (~1950+ Tactical Brain)! Scan checks, captures, and threats vs {vs}!",
+		"Let's roll! No sleepy moves vs {vs} — look for loose pieces, pins, and forks every turn!",
+		"Coach {name} online! My golden rule: NEVER skip checking moves before deciding!",
+		"Hey! {vs} thinks they're safe — let's hunt every tactical target with our ~1950+ engine!",
+		"Drills mode ON! Watch undefended Bishops, back-rank weaknesses, and Knight fork squares!",
+		"Tactical radar booted up (~1950+ AI)! Stay sharp on diagonals and open files vs {vs}.",
+		"Coach {name} here! Remember: every pawn move leaves a square behind it — spot and punish!",
+		"Energy up! Put your pieces on active squares and make {vs} solve hard problems every move.",
+		"Look sharp! Checks, captures, threats — run that three-step scan before every click!",
+		"Ready for fireworks against {vs}! Let's calculate concretely instead of guessing.",
+	})
+	add(bank, "marco", "brilliant", {
+		"!! BOOM!! {played}!! Pure tactical dynamite — {pv} blows their camp wide open!!",
+		"!! WHAT A SHOT — {played}!! Sacrificing cleanly into {pv} — textbook brilliance!!",
+		"!! Lightning strike {played}!! You saw the exact tactical refutation ({pv})!!",
+		"!! That's why we scan ALL sacrifices — {played}!! {pv} crushes the defense!",
+		"!! Fireworks!! {played}!! Unstoppable tactical combination ({pv})!",
+		"!! Chef's kiss on {played}!! Double exclam earned cleanly ({pv})!",
+		"!! BAM! {played}!! Shattering the defense right on cue ({pv})!",
+		"!! Cold-blooded tactical gem: {played}!! {pv} leaves zero escape!",
+	})
+	add(bank, "marco", "great", {
+		"! Clutch tactical hit {played}! Literally the only winning move ({pv})!",
+		"! Bullseye! {played} threads the needle when everything else falters ({pv})!",
+		"! Laser calculation on {played}! You didn't flinch — {pv} wins the battle!",
+		"! Only-move sniper: {played}! Sharp eyes under heavy tactical tension ({pv})!",
+		"! Great find ({played})! One false step loses the edge, and you nailed {pv}!",
+		"! Concrete calculation wins again: {played} ({pv})!",
+		"! Nasty precision on {played}! {bot} had no easy answer to {pv}!",
+		"! You spotted the single saving resource: {played} ({pv}) — let's go!",
+	})
+	add(bank, "marco", "best", {
+		"★ Crisp strike! {played} is the #1 engine move{reason}.",
+		"★ Textbook tactical accuracy — {played} ({pv})!",
+		"★ Boom, {played}! Zero wasted tempi{reason}.",
+		"★ Sniper precision on {played}! {pv} keeps {bot} on the ropes.",
+		"★ Exact #1 calculation: {played}! Keep turning up the heat!",
+		"★ Love the urgency on {played}! Forcing chess makes life miserable for opponents.",
+		"★ Dead-on {played}! Right up there with the deepest calculation ({pv}).",
+		"★ Cleanest strike on the board: {played}{reason}!",
+		"★ Fast, sharp, decisive — {played} ({pv})!",
+		"★ Yes! {played} attacks with maximum efficiency.",
+		"★ Calculated like a beast: {played}! Watch how {pv} locks in the edge.",
+		"★ First-choice {played}! Keep checking those active forcing ideas!",
+	})
+	add(bank, "marco", "excellent", {
+		"✓ Sharp {played}! {best} was a hair faster, both keep the initiative sizzling.",
+		"✓ Strong {played}! Practical and punchy right behind {best}.",
+		"✓ Good strike ({played})! Only a sliver off {best}, keeps full pressure.",
+		"✓ Clean {played}! {best} had an extra nuance, yet this packs real punch.",
+		"✓ Nice {played}! Keeps all tactical possibilities alive alongside {best}.",
+		"✓ Solid tactical follow-up ({played})! Right next to {best}.",
+		"✓ Punchy {played}! You kept the initiative firmly in hand.",
+		"✓ Good calculation ({played}) — practically tied with {best}!",
+		"✓ High-tempo {played}! Forces {bot} to solve problems right away.",
+		"✓ Strong practical call ({played}) — no complaints here!",
+	})
+	add(bank, "marco", "good", {
+		"Playable {played}, though {best} ({pv}) swings a bigger hammer!",
+		"Safe {played} — just check if {best} ({pv}) packed an immediate tactic first.",
+		"Decent {played}! Next turn, try scanning {best} for sharper tempo.",
+		"Holds the board ({played}), while {best} ({pv}) asks tougher questions.",
+		"Okay move {played}! Remember: forcing moves before quiet moves — peek at {best}!",
+		"Steady {played}. Keep those tactical antennae up for shots like {best} ({pv})!",
+		"Nothing broken on {played}, just gave {bot} a breather compared to {best}.",
+		"Reasonable {played} — next move, hunt for a way to open lines faster!",
+		"Fair choice ({played}), though {best} really turned up the tactical pressure.",
+		"Fine move {played}; stay hungry for forks and discoveries like {best}!",
+	})
+	add(bank, "marco", "book", {
+		"BK Opening prep ({played}) in {opening} — lock and load for middlegame tactics!",
+		"BK Fast theory ({played}) in {opening}! Pieces flying toward active squares!",
+		"BK Clean {played} in {opening}! Know the tactical traps hidden in this line!",
+		"BK Book check passed ({played})! {opening} breeds sharp fights — stay alert!",
+		"BK Crisp {played} — classic {opening} setup. Watch those diagonals!",
+		"BK Smooth {opening} development ({played})! Time to hunt early tactical targets soon.",
+		"BK Solid theory ({played})! {opening} puts pieces right where tactics happen.",
+		"BK Textbook {played} in {opening}! Don't switch off once book ends!",
+		"BK Well-prepped {played}! {opening} gives great tactical springboards.",
+		"BK Mainline tempo on {played} in {opening} — keep developing with energy!",
+	})
+	add(bank, "marco", "inaccuracy", {
+		"?! Slowed the tempo with {played} (~{cpLoss} cp). {best} kept the heat on ({pv})!",
+		"?! Took the foot off the gas with {played} (~{cpLoss} cp) — {best} ({pv}) struck harder!",
+		"?! A little soft on {played} (~{cpLoss} cp)! {best} created immediate threats ({pv}).",
+		"?! Check your forcing moves first! {played} drops ~{cpLoss} cp vs {best} ({pv}).",
+		"?! Tiny tempo leak on {played} (~{cpLoss} cp). {best} kept {bot} pinned down!",
+		"?! Careful — {played} lets {bot} breathe (~{cpLoss} cp). {best} squeezed tighter!",
+		"?! Not fatal, just imprecise ({played}, ~{cpLoss} cp). {best} had more bite ({pv})!",
+		"?! Missed a sharper chance! {best} beat {played} by ~{cpLoss} cp.",
+		"?! Watch hanging squares after {played} (~{cpLoss} cp) — {best} defended cleanly!",
+		"?! Bit passive ({played}, ~{cpLoss} cp)! Always ask: can I attack instead with {best}?",
+	})
+	add(bank, "marco", "mistake", {
+		"? Missed tactic! After {played} (~{cpLoss} cp), {best} ({pv}) was the real knockout!",
+		"? Oof — {played} walked into trouble (~{cpLoss} cp)! {best} ({pv}) kept tactical control!",
+		"? Check-capture-threat scan failed on {played} (~{cpLoss} cp)! {best} dodged that shot!",
+		"? {played} gave away ~{cpLoss} cp! Watch forks and pins before locking a move ({best} held).",
+		"? Tactical leak on {played} (~{cpLoss} cp)! {best} ({pv}) stopped their counter-punch cold.",
+		"? Careless tempo on {played} (~{cpLoss} cp) — tighten up! {best} kept things locked.",
+		"? Boom goes ~{cpLoss} cp after {played}! Always look one ply deeper at their reply ({best} worked).",
+		"? Slip on {played} (~{cpLoss} cp)! Look for tactical counter-shots to bounce right back!",
+		"? Watch out for loose pieces! {played} drops ~{cpLoss} cp where {best} ({pv}) held firm.",
+		"? Mistake ({played}, ~{cpLoss} cp) — drill this spot later! {best} is the clean tactical pattern.",
+	})
+	add(bank, "marco", "blunder", {
+		"?? ALARM BELLS on {played} (-{cpLoss} cp)!! Always check what {best} stops before moving!!",
+		"?? Tactical wipeout on {played} (-{cpLoss} cp)! You left a target wide open — {best} saved it!",
+		"?? Whoa, {played} hangs -{cpLoss} cp! Rule #1: scan opponent checks & captures BEFORE clicking!",
+		"?? Ouch!! {played} walked straight into a trap (-{cpLoss} cp)! {best} ({pv}) stayed clean.",
+		"?? Major slip ({played}, -{cpLoss} cp)! Now switch into swindle mode — set traps for {bot}!",
+		"?? You blinked on {played} (-{cpLoss} cp)! {best} neutralized every threat on the board.",
+		"?? Brutal tactic missed on {played} (-{cpLoss} cp)! Fix this pattern in Mistake Drill after!",
+		"?? Dropped the tactical guard on {played} (-{cpLoss} cp)! Fight back with active checks!",
+		"?? Tunnel vision struck {played} (-{cpLoss} cp)! Look across the WHOLE board ({best} worked).",
+		"?? Blunder ({played}, -{cpLoss} cp)! Don't resign yet — complicated tactics can turn games around!",
+	})
+	add(bank, "marco", "missed_mate", {
+		"?? YOU MISSED CHECKMATE WITH {best}!! Checks first, EVERY move!!",
+		"?? Forced mate was sitting right there starting {best}!! Always look at King-hunting checks!",
+		"?? Oh man, {best} ended the game by force!! Never walk past a mate-in-few!",
+		"?? Check-radar check! {best} delivered forced mate — hunt the enemy King relentlessly!",
+		"?? Left a knockout checkmate on the table ({best})!! We're drilling mate patterns later!",
+		"?? Look at {best} — zero escapes for the King! Keep scanning forcing checks first!",
+	})
+	add(bank, "marco", "bot_blunder", {
+		"TARGET LOCKED!! {bot} just dropped guard — scan checks and captures RIGHT NOW!!",
+		"Alert!! {bot} blundered! Look for a fork, pin, skewer, or hanging piece immediately!",
+		"Blood in the water! {bot} left something loose — calculate the knockout punch!",
+		"Tactical alarm! {bot} just slipped big — check every forcing line before moving!",
+		"Gift wrapped by {bot}!! Take 5 seconds and find the cleanest tactical strike!",
+		"Bam — {bot} stumbled! Look for undefended pieces or exposed King diagonals!",
+	})
+	add(bank, "marco", "advice", {
+		"Tactical alert: strike with {best} ({eval}) -> {pv}. {tip}",
+		"Look here: {best} ({eval}) brings maximum heat ({pv}). {tip}",
+		"Pull the trigger on {best} ({eval})! Calculation: {pv}. {tip}",
+		"Top engine hammer: {best} ({eval}) -> {pv}. {tip}",
+		"Stop hesitating — {best} ({eval}) crushes the coordination ({pv}). {tip}",
+		"Best tactical line: {best} ({eval}), forcing {pv}. {tip}",
+		"Target their weak spot with {best} ({eval}) -> {pv}! {tip}",
+		"Sharpest move on the board: {best} ({eval}) ({pv}). {tip}",
+	})
+	add(bank, "marco", "why_none", {
+		"Make a move first — then hit 'Why?' anytime for the full tactical breakdown!",
+		"Board's untouched! Play a move and I'll run it through the ~1950+ tactical microscope!",
+		"Zero moves to grade yet — unleash your first strike!",
+		"Push a piece first, then ask 'Why?' to see every hidden tactic!",
+	})
+	add(bank, "marco", "oops", {
+		"Shrug it off and hunt counter-tactics — look for pins, skewers, and sneaky checks!",
+		"Never tilt! Set tactical complications and make {bot} walk a tightrope!",
+		"Fast recovery mindset: check where their King or loose pieces sit right now!",
+		"Even when down, sharp tactics save half-points and steal wins — stay aggressive!",
+		"Take 3 extra seconds on your next move — break any rush habit cold!",
+		"Swindle mode engaged! Look for hidden double attacks!",
+	})
+	add(bank, "marco", "gg", {
+		"Great hustle! Run 'Analyze Game' to catch every missed tactic from this match.",
+		"Fun scrap! Hit 'Fix Mistakes' so you never fall for that same tactical pattern twice!",
+		"GG! Next step: 3-minute Puzzle Rush in Train tab to keep those tactical reflexes razor sharp!",
+		"Solid work! Checking the Eval Graph shows exactly where the sparks flew.",
+		"Respect! Win or lose, forcing yourself to calculate deep builds real chess muscle.",
+		"Back-rank, forks, pins — every game sharpens the tactical toolkit. GG!",
+	})
+	add(bank, "marco", "streak_hot", {
+		"★ {streak}x TACTICAL STREAK!! {played} keeps the combo alive!",
+		"★ You're unstoppable right now ({streak} straight top moves)! {played} hits hard!",
+		"★ Combo x{streak}!! {played} — pure calculation machine mode!",
+		"★ {streak} sharp strikes in a row! {bot} can't breathe after {played}!",
+		"★ On fire ({streak}x)! {played} kept zero loose ends!",
+		"★ Grandmaster tactical streak x{streak}! {played} is ferocious!",
+	})
+	add(bank, "marco", "time_scramble", {
+		"Under 30s! Trust your tactical instincts — {played} keeps the pressure up!",
+		"Blitz scramble!! Play forcing moves like {played}, don't give them time to think!",
+		"Clock ticking! {played} stays active — watch back-rank checks!",
+		"Fast hands mode! {played} keeps the pieces flying!",
+	})
+	add(bank, "marco", "win", {
+		"VICTORY ({result})!! Tactical sharpness closed the deal cleanly!",
+		"CHECKMATE ({result})!! You hunted the King down like a pro!",
+		"Boom — {result} win!! Check your Brilliant/Great count in 'Analyze Game'!",
+		"Clean tactical knockout ({result})!! Ready to step up to a tougher opponent?",
+		"Game over ({result}) — tactical discipline paid off in full!",
+		"Winner ({result})!! Keep that check-capture-threat scan firing every game!",
+	})
+	add(bank, "marco", "lose", {
+		"Rough finish ({result}) — drill the turning point in 'Fix Mistakes' and crush it next round!",
+		"Defeat ({result}) hurts, yet those missed tactics are pure gold in Review!",
+		"Got clipped ({result})! Run 'Analyze Game' — bet one tactical check swung the whole bar!",
+		"Tough break ({result})! Keep hunting sharp positions; your calculation gets stronger every fight.",
+		"Lesson banked ({result})! Load the critical position in Mistake Drill and solve it cleanly!",
+		"Down on the scoreboard ({result}), never out — review, reload, rematch!",
+	})
+	add(bank, "marco", "draw", {
+		"Draw ({result})! Intense tactical battle — check who missed a hidden shot in Review!",
+		"Split point ({result})! Wild tactical sparks without a decisive knockout.",
+		"Half-point ({result})! Inspect the Eval Graph for hidden mating nets!",
+		"Balanced scrap ({result})! Rematch anytime to settle the score!",
+		"Draw ({result}) — solid defense held up under pressure!",
+	})
+
+	-- =========================================================================
+	-- 3. COACH NADIA (GM Strategist — calm, positional, prophylaxis, structure)
+	-- =========================================================================
+	add(bank, "nadia", "greeting", {
+		"Hello, I'm Coach {name} (~1950+ Expert model). Focus on piece harmony and king safety vs {vs}.",
+		"Coach {name} here. Good pawn structure and quiet prophylaxis defeat flashy tricks every time.",
+		"Welcome back. Today's focus against {vs}: improve your worst-placed piece each move.",
+		"I'll evaluate every move using our strongest ~1950+ engine. Prioritize central squares!",
+		"Calm mind, clear plans. Ask 'what is my opponent threatening?' before looking for your own attack.",
+		"Coach {name} ready. Notice how weak color complexes and outposts shape the whole middlegame.",
+		"Let's play refined, principled chess against {vs}. No premature pawn pushes without a reason!",
+		"Good luck. Keep your Bishops open, your Rooks on open files, and your King sheltered.",
+		"Remember: chess is often decided by small positional edges accumulated patiently.",
+		"Whenever you want the objective ~1950+ plan, click 'Plan?' or 'Why?' anytime.",
+	})
+	add(bank, "nadia", "brilliant", {
+		"!! Masterpiece {played}! Concrete tactical timing built cleanly atop strong positional harmony ({pv}).",
+		"!! Extraordinary {played}!! When your pieces stand on optimal squares, sacrifices like {pv} work by themselves!",
+		"!! Remarkable vision ({played})!! Transforming positional dominance directly into {pv}!",
+		"!! Pure Grandmaster craft: {played}!! {pv} justifies the sacrifice completely.",
+		"!! Brilliant synthesis ({played})! Deep structural intuition backed by exact calculation ({pv}).",
+		"!! A truly aesthetic strike: {played}!! {pv} leaves the defense helpless.",
+		"!! Superb {played}!! Even Capablanca or Tal would applaud {pv}!",
+		"!! Flawless timing on {played}!! You recognized the exact moment to strike ({pv}).",
+	})
+	add(bank, "nadia", "great", {
+		"! Exact precision on {played} — the sole move preserving strategic and tactical control ({pv}).",
+		"! Resourceful Grandmaster defense/strike: {played} ({pv})!",
+		"! Only move found: {played}! Keeping your structure intact under pressure ({pv}).",
+		"! Impressive calculation on {played}! Nothing else held the key squares quite like {pv}.",
+		"! High-level accuracy ({played})! You refused passive compromises and chose {pv}.",
+		"! Surgical {played}! Maintains total coordination when a lesser move slips ({pv}).",
+		"! Exceptional clarity: {played} ({pv}) solves every problem in one stroke.",
+		"! Cleanly navigated the critical moment with {played} ({pv}).",
+	})
+	add(bank, "nadia", "best", {
+		"★ Top Grandmaster move: {played}{reason}.",
+		"★ Harmonious choice ({played}) — {pv} keeps every piece smoothly coordinated.",
+		"★ Exact #1 choice: {played}! Balances prophylaxis and initiative effortlessly.",
+		"★ Elegant {played}! Notice how every piece gains breathing room ({pv}).",
+		"★ Textbook positional judgment on {played}{reason}.",
+		"★ {played} claims the critical squares with zero structural concessions.",
+		"★ Masterful patience and precision on {played} ({pv}).",
+		"★ First-choice {played}! Ideal piece placement.",
+		"★ Very clean {played} — restricts {bot}'s counterplay right away.",
+		"★ Sound, deep, and uncompromising: {played}{reason}.",
+		"★ {played} improves your position quietly yet decisively ({pv}).",
+		"★ Grandmaster rhythm on {played}! Everything connects cleanly.",
+	})
+	add(bank, "nadia", "excellent", {
+		"✓ Very clean ({played}), nearly identical in value to {best}{reason}.",
+		"✓ Solid positional call ({played}). Slightly different flavor from {best}, equally healthy.",
+		"✓ Well judged: {played}! Retains all structural advantages alongside {best}.",
+		"✓ Calm and disciplined ({played}) — practically equal to {best}.",
+		"✓ Good coordination on {played}! {best} was a subtle nuance, both maintain control.",
+		"✓ Reliable choice ({played})! Keeps your pawn structure clean and flexible.",
+		"✓ Nice sense of timing on {played} — right beside {best}.",
+		"✓ Thoughtful move ({played}). Preserves your central grip nicely.",
+		"✓ Smooth {played}! Nothing weakened, everything harmonized.",
+		"✓ Consistent play with {played}; virtually tied with {best}.",
+	})
+	add(bank, "nadia", "good", {
+		"Sound {played}. Compare it with {best} ({pv}) in Review to see a slightly tighter square.",
+		"Reasonable choice ({played}). Your structure holds; {best} exerted deeper central pressure.",
+		"Acceptable {played}, though {best} ({pv}) prevented counterplay slightly earlier.",
+		"Steady {played}. Always ask which of your pieces is currently least useful ({best} activated it).",
+		"Calm {played}. Keeps balance, while {best} offered a touch more long-term potential.",
+		"Solid enough ({played}) — guard against drifting passively if {best} ({pv}) gains space.",
+		"Fair move ({played}). Keep eyeing pawn breaks that open lines for your Bishops.",
+		"Workable {played}. Note how {best} coordinates your Rooks more swiftly.",
+		"Safe choice ({played}); look to seize open files before the endgame arrives.",
+		"Balanced {played} — stay alert for structural targets in {bot}'s camp.",
+	})
+	add(bank, "nadia", "book", {
+		"BK Sound theory ({played}) in {opening}.",
+		"BK Classical {opening} move ({played}) — healthy central presence.",
+		"BK Well-known mainline choice ({played}) in {opening}.",
+		"BK Good opening preparation ({played})! {opening} leads to rich strategic middlegames.",
+		"BK Principled {played} in {opening} — fighting for central dark and light squares.",
+		"BK Clean {opening} setup ({played}). Keep piece harmony ahead of premature attacks.",
+		"BK Accurate theory ({played})! Understanding {opening}'s pawn breaks matters more than memorizing.",
+		"BK Solid foundation ({played}) in {opening}. Castle when ready and connect Rooks.",
+		"BK Smooth {played} — classic {opening} structure.",
+		"BK Textbook development ({played}) in {opening}.",
+	})
+	add(bank, "nadia", "inaccuracy", {
+		"?! Slight concession on {played} (~{cpLoss} cp). {best} kept stronger square control ({pv}).",
+		"?! Small structural drift on {played} (~{cpLoss} cp); {best} ({pv}) restrained {bot} more cleanly.",
+		"?! Minor inaccuracy ({played}, ~{cpLoss} cp). Watch weak squares left behind — {best} avoided that.",
+		"?! Slightly imprecise ({played}, ~{cpLoss} cp). {best} kept better prophylaxis ({pv}).",
+		"?! {played} concedes a touch of space (~{cpLoss} cp). {best} fought harder for the center.",
+		"?! Gentle correction: {played} costs ~{cpLoss} cp. {best} ({pv}) maintained superior coordination.",
+		"?! A bit hasty with {played} (~{cpLoss} cp) — {best} kept your pawn structure healthier.",
+		"?! Small edge surrendered (~{cpLoss} cp) on {played}. Study {best} ({pv}) for cleaner technique.",
+		"?! Prophylaxis check: {best} neutralized {bot}'s plan better than {played} (~{cpLoss} cp).",
+		"?! Slight drop (~{cpLoss} cp) after {played}. Stay patient and activate trailing pieces.",
+	})
+	add(bank, "nadia", "mistake", {
+		"? Structural error on {played} (~{cpLoss} cp) — {best} ({pv}) kept the position cohesive.",
+		"? Costly concession ({played}, ~{cpLoss} cp). Notice how {best} protected the weak color complex.",
+		"? {played} surrenders key control (~{cpLoss} cp). {best} ({pv}) maintained strategic balance.",
+		"? Mistake on {played} (~{cpLoss} cp): your pieces lost coordination. {best} held everything cleanly.",
+		"? Slow down around critical pawn breaks — {played} drops ~{cpLoss} cp vs {best} ({pv}).",
+		"? Unforced structural damage on {played} (~{cpLoss} cp). Rebuild defense patiently now.",
+		"? {played} overlooked their counter-idea (~{cpLoss} cp). {best} stopped it prophylactically!",
+		"? Position loosens after {played} (~{cpLoss} cp); {best} ({pv}) was the principled move.",
+		"? Tough inaccuracy turned mistake ({played}, ~{cpLoss} cp). Seek fortress or piece-trade simplifications.",
+		"? Mark ply #{ply} ({played}, ~{cpLoss} cp) — {best} kept the positional advantage intact.",
+	})
+	add(bank, "nadia", "blunder", {
+		"?? Serious oversight on {played} (-{cpLoss} cp). Slow down and verify {best} ({pv}).",
+		"?? Unfortunate tactical blind spot ({played}, -{cpLoss} cp). {best} preserved full harmony.",
+		"?? {played} compromises the whole position (-{cpLoss} cp)! {best} ({pv}) prevented collapse.",
+		"?? Major slip ({played}, -{cpLoss} cp) — pause to check opponent forcing lines before moving.",
+		"?? Strategy cannot survive loose tactical threads: {played} cost -{cpLoss} cp ({best} was sound).",
+		"?? Heavy loss on {played} (-{cpLoss} cp). Look for active counterplay or opposite-color drawing chances!",
+		"?? Overlooked concrete reply on {played} (-{cpLoss} cp). {best} ({pv}) kept control.",
+		"?? Deep breath after {played} (-{cpLoss} cp) — defend your weakest pawns and force {bot} to convert.",
+		"?? Costly error ({played}, -{cpLoss} cp). We'll review why {best} held the balance smoothly.",
+		"?? Even strong strategists get tripped tactically — {played} dropped -{cpLoss} cp ({best} saved it).",
+	})
+	add(bank, "nadia", "missed_mate", {
+		"?? Forced checkmate was available via {best}. Always calculate forcing lines before quiet maneuvers.",
+		"?? Precision missed a forced mate ({best})! Strategic advantages exist to be converted concretely.",
+		"?? Look at {best} — forced mate in calculation! Never postpone concrete King attacks.",
+		"?? You built a winning attack and missed the finish ({best})! Always check mating nets first.",
+		"?? {best} concluded the game by force. Keep concrete checks at the top of your checklist.",
+		"?? Missed mate ({best})! Even positional players strike ruthlessly when the King is cornered.",
+	})
+	add(bank, "nadia", "bot_blunder", {
+		"{bot} just overextended structurally — look calmly at how to exploit the new weakness!",
+		"Notice {bot}'s concession: a target or loose square just opened up. Calculate cleanly!",
+		"Impatience from {bot} created a real flaw — punish it with crisp, unhurried calculation.",
+		"{bot} made an unsound decision; check open files, pins, and weak dark/light squares.",
+		"Calm opportunity: {bot}'s last move weakens key defenses — find the clean refutation!",
+		"When an opponent overreaches as {bot} just did, concrete calculation rewards patience.",
+	})
+	add(bank, "nadia", "advice", {
+		"Strategic recommendation: {best} ({eval}), continuing {pv}. {tip}",
+		"Grandmaster choice here is {best} ({eval}) -> {pv}. {tip}",
+		"Consider {best} ({eval}) to harmonize your pieces ({pv}). {tip}",
+		"Optimal continuation: {best} ({eval}), followed by {pv}. {tip}",
+		"From a ~1950+ perspective, {best} ({eval}) stands clear ({pv}). {tip}",
+		"Quiet strength lies in {best} ({eval}) -> {pv}. {tip}",
+		"Let's prioritize {best} ({eval}) for superior square control ({pv}). {tip}",
+		"Cleanest Grandmaster path: {best} ({eval}) ({pv}). {tip}",
+	})
+	add(bank, "nadia", "why_none", {
+		"Play a move first and I'll provide an objective ~1950+ Grandmaster evaluation.",
+		"No moves analyzed yet — begin play and ask 'Why?' anytime for positional context.",
+		"Once you play your move, I will evaluate both its strategic merit and tactical safety.",
+		"Make your move when ready; the evaluation bar and Coach notes update immediately.",
+	})
+	add(bank, "nadia", "oops", {
+		"Stay composed — improve your worst piece and fight patiently for defensive resources.",
+		"Even in worse positions, solid pawn structure and calm defense create serious resistance.",
+		"Accept the setback objectively and search for the most resilient defensive setup.",
+		"Never panic after an error; make your opponent prove technical conversion step by step.",
+		"Slow your tempo down slightly — accuracy under pressure saves countless half-points.",
+		"Look for piece trades that simplify toward drawable endgames.",
+	})
+	add(bank, "nadia", "gg", {
+		"A thoughtful session. Inspect the Eval Graph in Review for the critical turning points.",
+		"Well played. Review both opening coordination and endgame technique afterward.",
+		"Thank you for the game! Consistent post-game reflection is the hallmark of improving players.",
+		"Consider drilling any inaccuracies in 'Mistake Drill' — mastering one theme per day compounds rapidly.",
+		"Pleasure coaching this round. Whenever you're ready, explore an Opening Blueprint in Openings tab.",
+		"Good game — remember that quiet prophylaxis prevents half of all tactical accidents!",
+	})
+	add(bank, "nadia", "streak_hot", {
+		"★ {streak} consecutive high-precision moves — {played} reflects genuine positional mastery.",
+		"★ Exemplary streak ({streak}x)! {played} maintains flawless coordination.",
+		"★ {streak} top decisions running! {played} keeps {bot} completely outplayed.",
+		"★ Refined consistency ({streak}x straight): {played} gives zero counterplay.",
+		"★ Grandmaster composure — {streak} accurate moves culminating in {played}.",
+		"★ Smooth accumulation of advantage ({streak}x streak) with {played}.",
+	})
+	add(bank, "nadia", "time_scramble", {
+		"Low clock (<30s): choose natural, solid moves like {played} and avoid needless complications.",
+		"Time pressure demands clarity — {played} keeps your structure intact quickly.",
+		"Stay calm below 30 seconds; {played} safeguards the position cleanly.",
+		"Quick, principled decision ({played}) — trust your intuition in time trouble.",
+	})
+	add(bank, "nadia", "win", {
+		"Very well earned win ({result}). Clean coordination from opening through conversion.",
+		"Excellent strategic victory ({result})! Your piece harmony decided the result.",
+		"Congratulations ({result}) — textbook conversion of your positional advantages.",
+		"Win ({result}) achieved cleanly. Inspect your ACPL and Accuracy % in Review!",
+		"Well controlled game ({result}). Patience and structure prevailed.",
+		"Deserved victory ({result}) — poised calculation at every turning point.",
+	})
+	add(bank, "nadia", "lose", {
+		"Challenging result ({result}). Review the critical turning point calmly in 'Analyze Game'.",
+		"Defeat ({result}) offers valuable clarity — examine which structural moment slipped first.",
+		"Tough result ({result}); every game reveals subtle positional ideas to refine next session.",
+		"Step into 'Fix Mistakes' after {result} — turning blind spots into habits builds real rating.",
+		"Respectable resistance despite {result}. Study the opening transition in Review.",
+		"Loss ({result}) noted calmly — keep refining patience and prophylactic thinking.",
+	})
+	add(bank, "nadia", "draw", {
+		"Balanced draw ({result}). Solid defense and respectable accuracy on both sides.",
+		"Fair split ({result}). Check the Eval Graph to see if an endgame edge existed.",
+		"Drawn contest ({result}) — strong prophylactic play neutralized all breakthroughs.",
+		"Half-point ({result}) earned through composed, principled chess.",
+		"Clean draw ({result}); ready for another strategic test whenever you like.",
+	})
+
+	-- =========================================================================
+	-- 4. COACH REX (Blunt Grandmaster — witty, dry humor, tough-love clarity)
+	-- =========================================================================
+	add(bank, "rex", "greeting", {
+		"Coach {name} (~1950+ brain) watching closely. Try not to hang anything silly vs {vs}!",
+		"I'm Coach {name}. I don't sugarcoat blunders — earn my compliments!",
+		"Let's see what you've got against {vs}. Impress a ~1950+ engine, and maybe I'll actually smile.",
+		"Coach {name} clocked in! Remember: hope chess doesn't work when I'm grading every ply.",
+		"Alright, {vs} is across the board. Play real moves, check for forks, and NO lazy pawn pushes!",
+		"Welcome to the hot seat! Ask 'Plan?' if you're lost — I won't judge... much.",
+		"Coach {name} online. Coffee's hot, eval bar's harsh — let's play sharp chess!",
+		"Don't play fast just to look cool vs {vs}. Slow down and find moves that actually work!",
+		"I've seen thousands of blunders — try to go one whole game without adding to my collection!",
+		"Ready! Keep your Queens safe, your Knights off the rim, and your ego checked at the door.",
+	})
+	add(bank, "rex", "brilliant", {
+		"!! Okay, WOW — {played}!! Even I sat up straight watching {pv}!!",
+		"!! Hold everything — {played}?! Did a Grandmaster take over your keyboard?! ({pv})",
+		"!! Actually speechless for once: {played}!! Absolute filth into {pv}!!",
+		"!! Okay fine, {played} is pure brilliance!! {pv} leaves ZERO defense!",
+		"!! Take a bow on {played}!! Even I couldn't roast a move that clean ({pv})!",
+		"!! BRILLIANT {played}!! Wait, were you secretly studying tactics behind my back?! ({pv})",
+		"!! Chefs, artists, and GMs bow down to {played}!! {pv} is devastating!",
+		"!! Okay legend, {played}!! Dropping material to wreck everything with {pv} — huge respect!",
+	})
+	add(bank, "rex", "great", {
+		"! Cold-blooded {played}! Literally the only move that doesn't lose ({pv}) — nicely done!",
+		"! Okay, clutch alert: {played}! Threading the needle cleanly ({pv})!",
+		"! Look at you calculating under pressure — {played} was the lone survivor ({pv})!",
+		"! Respect! Most players panic there; you found {played} ({pv})!",
+		"! Sharp! {played} saved the day when every other move crashed ({pv})!",
+		"! Nailed the single winning resource: {played} ({pv}) — not bad at all!",
+		"! Zero mercy, total precision: {played} ({pv})!",
+		"! Okay, I underestimated you for half a second — {played} ({pv}) is ice cold!",
+	})
+	add(bank, "rex", "best", {
+		"★ Top engine move ({played})! Look at you playing like a Master{reason}.",
+		"★ Textbook {played} ({pv}). Hard to roast perfection!",
+		"★ Spot on: {played}! Literally the #1 computer move — keep going!",
+		"★ Clean {played}. My ~1950+ engine approves wholeheartedly{reason}.",
+		"★ Boom, {played}! Zero complaints from the grumpy GM corner.",
+		"★ Efficient, sharp, accurate — {played} ({pv}). Now don't blunder the next move!",
+		"★ Best move ({played})! You're making this look suspiciously easy.",
+		"★ Exactly {played}! Put that move in a museum{reason}.",
+		"★ Pure engine harmony on {played} ({pv}) — keep your guard up though!",
+		"★ Yes! {played} is crisp. See how easy chess feels when pieces coordinate?",
+		"★ Gold star for {played}! No nonsense, straight to the point.",
+		"★ Cleanest move on the 64 squares: {played} ({pv}). Respect!",
+	})
+	add(bank, "rex", "excellent", {
+		"✓ Clean {played}. Technically {best} was a microscopic hair sharper, still great.",
+		"✓ Solid {played}! You passed the test — {best} only beat it by engine nitpicking.",
+		"✓ Fine move ({played}). I'll let skipping {best} slide this time!",
+		"✓ Very respectable {played}! Keeps everything tight alongside {best}.",
+		"✓ Nice {played}! Practical, strong, and right in {best}'s neighborhood.",
+		"✓ Good decision ({played}) — practically tied with {best}.",
+		"✓ Almost #1 ({played})! Keeps {bot} sweating right next to {best}.",
+		"✓ Zero drama on {played}. Smooth follow-up!",
+		"✓ Clean enough! {played} works great even if {best} scores 0.05 higher.",
+		"✓ Good instincts with {played} — steady hands!",
+	})
+	add(bank, "rex", "good", {
+		"Decent {played}, though {best} ({pv}) was sitting right there begging to be played.",
+		"Okay, {played} survives, yet {best} ({pv}) actually put pressure on!",
+		"Playable {played}... kinda sleepy when {best} ({pv}) had real bite though.",
+		"Fine, {played} doesn't lose — still check {best} next time so you don't play on autopilot.",
+		"Meh, {played} is alright. Not wrong, just less spicy than {best} ({pv}).",
+		"Safe {played}. Sometimes 'safe' just means letting {bot} off the hook compared to {best}.",
+		"Workable {played}, while {best} ({pv}) made {bot} actually sweat.",
+		"You kept things alive with {played}; push harder when {best} is available!",
+		"Acceptable {played}. Just don't get lazy — stay looking for sharper options like {best}!",
+		"Not bad ({played}), not great either — compare {best} later!",
+	})
+	add(bank, "rex", "book", {
+		"BK Opening book ({played}) — alright, let's see what happens when memorization runs out!",
+		"BK Classic {played} in {opening}. Now don't fall asleep once theory stops!",
+		"BK Oh, you read a book on {opening} ({played})! Good — keep playing smart after move 8!",
+		"BK Textbook {played} in {opening}. Safe, fast, zero credit needed yet!",
+		"BK Book theory ({played})! Enjoy the free accuracy while {opening} lasts!",
+		"BK Right down mainline {opening} ({played})! Real chess starts any move now.",
+		"BK Clean {played} in {opening}. Let's hope you know WHY this move gets played!",
+		"BK Standard {opening} prep ({played}). Wake me up when the tactics start!",
+		"BK Good opening habits ({played}) — {opening} sets up a proper brawl.",
+		"BK Book move ({played})! Keep developing instead of moving the same piece 4 times.",
+	})
+	add(bank, "rex", "inaccuracy", {
+		"?! Eh, {played} is a bit sloppy (~{cpLoss} cp). {best} ({pv}) is way cleaner.",
+		"?! Little lazy on {played} (~{cpLoss} cp) — {best} kept way tighter control ({pv})!",
+		"?! Wait, why {played} (~{cpLoss} cp) when {best} ({pv}) was screaming at you?!",
+		"?! Mild cringe on {played} (~{cpLoss} cp). Not fatal, just gave away free breathing room vs {best}.",
+		"?! Slipped ~{cpLoss} cp with {played}. Slow down two seconds — {best} ({pv}) was easy!",
+		"?! Eh, {played} drifts ~{cpLoss} cp. {bot} didn't deserve that courtesy — {best} held firm!",
+		"?! Half-asleep click on {played} (~{cpLoss} cp)? {best} kept the screw turned tight.",
+		"?! Slight concession ({played}, ~{cpLoss} cp) — nothing tragic, fixable next turn!",
+		"?! {played} leaks ~{cpLoss} cp of initiative. Keep {best} ({pv}) in mind!",
+		"?! Meh, {played} missed a crisper tempo ({best}, ~{cpLoss} cp).",
+	})
+	add(bank, "rex", "mistake", {
+		"? Ouch! {played} gave away ~{cpLoss} cp for free! Play {best} ({pv}) next time!",
+		"? Did you check their reply before {played}?! Dropped ~{cpLoss} cp where {best} ({pv}) dominated!",
+		"? Rookie trap walked straight into on {played} (~{cpLoss} cp) — {best} avoided the whole mess!",
+		"? Big sigh on {played} (~{cpLoss} cp). Look at {best} ({pv}) — see why checking threats matters?",
+		"? {played} just handed {bot} a lifeline (~{cpLoss} cp)! Lock back in now!",
+		"? Unforced error ({played}, ~{cpLoss} cp)! Even I winced — {best} kept it crisp.",
+		"? Careless click on {played} (~{cpLoss} cp). Stop moving on vibes and calculate {best}!",
+		"? Mistake on {played} (~{cpLoss} cp) — time to roll up your sleeves and grind!",
+		"? Wait — {played} left that undefended (~{cpLoss} cp)?! {best} ({pv}) was right there!",
+		"? Dropped ~{cpLoss} cp on {played}! Good news: chess isn't over until checkmate.",
+	})
+	add(bank, "rex", "blunder", {
+		"?? WHOA — {played}?! (-{cpLoss} cp!) Even a beginner bot smells blood! {best} saved it!",
+		"?? NOOO, NOT {played}!! (-{cpLoss} cp!!) Did that piece owe you money?! {best} ({pv}) was clean!!",
+		"?? Wait... {played}?! (-{cpLoss} cp!) My ~1950+ circuits just sighed loudly! {best} held everything!",
+		"?? Blunder of the hour: {played} (-{cpLoss} cp)!! Check what's hanging BEFORE clicking!!",
+		"?? YIKES, {played} (-{cpLoss} cp)!! Okay, pray {bot} misses it or set a sneaky trap ASAP!",
+		"?? Dropped -{cpLoss} cp on {played}!! Take your hands off the mouse for 5 seconds next turn!",
+		"?? Oof, {played} (-{cpLoss} cp) hurts my soul! {best} ({pv}) kept you completely fine!",
+		"?? Uh... {played} (-{cpLoss} cp)? Bold strategy giving away free material — let's see the swindle!",
+		"?? Massive stumble on {played} (-{cpLoss} cp)! Only way out now: maximum chaos and counterplay!",
+		"?? Remember {played} (-{cpLoss} cp) in Mistake Drill — {best} dodged the whole disaster!",
+	})
+	add(bank, "rex", "missed_mate", {
+		"?? MATE WAS RIGHT THERE WITH {best}!! How did we walk right past checkmate?!",
+		"?? Hello?! {best} literally ended the game by checkmate!! Checks FIRST, always!!",
+		"?? Wait — you had forced checkmate ({best}) and played THAT instead?! Ouch!!",
+		"?? Enemy King was trapped in a box after {best}!! Keep hunting the King!!",
+		"?? Missed mate ({best})! My coffee almost spilled — scan checking moves every turn!",
+		"?? {best} was lights-out checkmate! Don't let them off the hook!",
+	})
+	add(bank, "rex", "bot_blunder", {
+		"Haha {bot} just gifted you a huge blunder — PUNISH IT IMMEDIATELY!!",
+		"Wait, did {bot} really just play that?! Free tactics — go get 'em!!",
+		"Oh look, {bot} handed you the game on a silver platter! Don't miss it!",
+		"Alarm bells in {bot}'s camp!! Find the check or capture right now!",
+		"{bot} just self-destructed a little — take 5 seconds and cash in cleanly!",
+		"Christmas came early! {bot} slipped hard — look at every hanging square!",
+	})
+	add(bank, "rex", "advice", {
+		"Play {best} ({eval}). Line: {pv}. {tip}",
+		"Obviously {best} ({eval}) -> {pv}. {tip}",
+		"Put the piece on the square: {best} ({eval})! Continuation {pv}. {tip}",
+		"My ~1950+ brain demands {best} ({eval}) -> {pv}. {tip}",
+		"Stop overthinking and calculate {best} ({eval}) ({pv}). {tip}",
+		"Easy recommendation: {best} ({eval}) -> {pv}. {tip}",
+		"Want to win? Start with {best} ({eval}) ({pv}). {tip}",
+		"Here's the cold truth: {best} ({eval}) -> {pv}. {tip}",
+	})
+	add(bank, "rex", "why_none", {
+		"You haven't moved yet! Push a piece first, then ask why!",
+		"Zero moves played — even I can't roast an untouched starting position!",
+		"Play something first, then hit 'Why?' and brace yourself!",
+		"Board's still move 1! Go make a move so I have something to grade!",
+	})
+	add(bank, "rex", "oops", {
+		"Haha yeah, that looked sketchy live — lock in and swindle them!",
+		"Admitting it is step 1! Now stop tilting and look for tricky counterplay!",
+		"Don't cry over spilled pawns — set a back-rank trap or perpetual check!",
+		"Everyone hangs a piece eventually. Now make {bot} prove they know how to win!",
+		"Reset your brain for two seconds — fast tilt-moves double the damage!",
+		"Okay, 'oops' logged. Time to play gritty defense like your ELO depends on it!",
+	})
+	add(bank, "rex", "gg", {
+		"GG! Open 'Analyze Game' if you dare look at the Eval Graph!",
+		"Well played! Don't skip 'Fix Mistakes' — that's where the free rating points hide!",
+		"GG! Fun round — go bump up the opponent bot ELO if that felt too easy!",
+		"Thanks for the session! Grab some water and run one Puzzle Rush before the next match.",
+		"GG — half-respectable chess! Let's review those wild turning points together!",
+		"Good game! Remember: losing fast teaches zero; reviewing slowly gains +200 ELO!",
+	})
+	add(bank, "rex", "streak_hot", {
+		"★ {streak} top moves in a row?! Okay, who are you and what did you do with my student?! ({played})",
+		"★ {streak}x streak!! {played} — okay fine, I'm genuinely impressed right now!",
+		"★ Stop flexing ({streak} straight top moves)! {played} is straight fire!",
+		"★ {streak} engine choices running! {bot} does NOT know what hit them after {played}!",
+		"★ Wait — {streak} accurate moves straight ({played})?! No roasts available right now!",
+		"★ Master mode unlocked ({streak}x): {played} kept the bar pinned!",
+	})
+	add(bank, "rex", "time_scramble", {
+		"Clock under 30s — MOVE! {played} keeps you alive without flagging!",
+		"Tick-tock!! Less thinking, faster {played} — don't lose on time in a playable spot!",
+		"Scramble panic? No! Play {played}, protect your King, use premoves!",
+		"Under 30 seconds left! {played} keeps the game messy!",
+	})
+	add(bank, "rex", "win", {
+		"BOOM — {result} victory!! Not bad at all — step up to a tougher bot next!",
+		"CHECKMATE ({result})!! Even a tough critic like me gives that a standing ovation!",
+		"Winner ({result})!! Go check your Accuracy % in Review — I bet it's spicy!",
+		"GG ({result})!! Crushed them cleanly — ready for Aegis (~1950+) yet?!",
+		"Victory ({result})!! That finish didn't even need my help!",
+		"Clean {result} dub!! Enjoy it before jumping back into puzzles!",
+	})
+	add(bank, "rex", "lose", {
+		"Yikes, {result} defeat! Fix those mistakes in the drill before clicking New Game!",
+		"Lost ({result}) — painful, yet fixable! Check the Eval Graph for the exact blunder!",
+		"Ouch ({result})! Don't rage-queue — spend 60 seconds in 'Fix Mistakes' first!",
+		"Rough loss ({result}). Bet you moved in under 2 seconds on the turning point!",
+		"Scoreboard says {result}. Lesson says: always scan checks and loose pieces!",
+		"Tough break ({result}) — reload, learn the pattern, and come back twice as sharp!",
+	})
+	add(bank, "rex", "draw", {
+		"A draw ({result})? Nobody blinked — check who threw away a win in Review!",
+		"Half-point ({result})! Bet the Eval Graph jumped around like a rollercoaster!",
+		"Draw ({result}) — fine defense, though let's see if you missed a win!",
+		"Split point ({result})! Clean enough, rematch to break the tie!",
+		"Draw ({result})! Stalemate trick or fortress — either way, survived!",
+	})
+
+	-- =========================================================================
+	-- 5. WILDCARD, CONVERSATIONAL & "SOMETHING ELSE" SIDE BANTER (ALL 4 COACHES)
+	-- =========================================================================
+	add(bank, "sunny", "custom_chat", {
+		"Haha, love chatting mid-game! Now let's check our King safety and next big plan!",
+		"That's such a vibe — alright, eyes back on the 64 squares for a second!",
+		"Wait, that actually made me smile! Ready when you are for the next move!",
+		"Pro tip while we chat: ask yourself which piece on your back rank wants a better job!",
+		"Fun chess fact: even Magnus says half of chess is just keeping your pieces connected!",
+		"I'm cheering for you! Remember: slow moves beat fast blunders every single day.",
+		"Coffee + chess + good conversation — honestly the dream combo!",
+		"Totally! Whenever a position gets weird, zoom out and ask where both Kings want to hide.",
+		"Haha fair enough! Quick check: are all your Knights and Bishops defended right now?",
+		"You've got great energy! Let's turn this middlegame into something special.",
+	})
+	add(bank, "sunny", "wildcard", {
+		"Random Coach wisdom: a Knight on the rim really IS dim unless it's springing a mate!",
+		"Side note — notice how Bishops love open highways while Knights thrive in messy traffic!",
+		"Little reminder: you don't need a brilliant sacrifice to win — just zero hanging pieces!",
+		"Have you ever noticed Rooks look happiest standing behind passed pawns or on the 7th rank?",
+		"Quick mental reset: breathe out, look at your opponent's last move, ask WHY they played it!",
+		"Random lore: Morphy won half his famous games simply by developing EVERY piece before attacking!",
+		"Sunny's golden rule: before moving a pawn, check what squares behind it you'll never control again!",
+		"Small secret: most ~1000–1600 games flip right after someone stops paying attention to back-rank air!",
+		"Fun reminder: trading pieces when you're ahead makes your opponent's life 10x harder!",
+		"Remember: every single Grandmaster was once terrified of Knight forks too — keep grinding!",
+	})
+
+	add(bank, "marco", "custom_chat", {
+		"Haha respect! Keep that energy sharp — look for forcing checks every move!",
+		"Wait, real talk: spot the undefended piece before answering that thought!",
+		"Love the mid-game chatter — now let's set a sneaky pin or discovered check!",
+		"Alright, pause the jokes for 2 seconds: what happens if you sacrifice on f7/f2?!",
+		"Blitz mindset activated! Eyes scanning diagonals, files, and Knight outposts!",
+		"Haha fair! Wait — did you check if your Queen is aligned with their Bishop right now?!",
+		"Coach Marco rule #4: never trust a quiet position — there's ALWAYS a tactic hiding somewhere!",
+		"Good vibes! Now hunt down that weakest pawn in their camp!",
+		"I hear you! Fun fact: Tal once said you only have to calculate one move deeper than the opponent!",
+		"Talk your talk — then back it up with a killer fork on the board!",
+	})
+	add(bank, "marco", "wildcard", {
+		"Tactical reminder: when two pieces sit on the same rank/file/diagonal, look for pins and skewers!",
+		"Side thought: a Knight and a Queen together create more checkmates than any other duo!",
+		"Quick drill tip: always look for 'zwischenzug' — an in-between check BEFORE recapturing!",
+		"Mental note: f7 and f2 are the weakest squares on the starting board — guard them early!",
+		"Wild fact: double check forces the King to move 100% of the time — no piece can block two attackers!",
+		"Keep your eyes on overloaded defenders — one piece guarding two targets is a free tactic!",
+		"Random tactical nugget: removing the defender wins more games than fancy Queen sacrifices!",
+		"Blitz secret: a Rook on the 7th rank almost always equals at least a pawn of chaos!",
+		"Always ask: 'What if I ignore their threat and hit something BIGGER?'",
+		"Checks, captures, threats — repeat that mantra until it runs automatically in your sleep!",
+	})
+
+	add(bank, "nadia", "custom_chat", {
+		"Thoughtful point. Returning calmly to the board — evaluate central tension first.",
+		"Interesting perspective. Notice meanwhile how the pawn chain dictates where both sides play.",
+		"Appreciated. Let's channel that focus into improving your weakest-placed minor piece.",
+		"Good conversation. Remember Capablanca's lesson: study endgames BEFORE openings!",
+		"I see what you mean. Stay patient — rushed pawn breaks often leave permanent holes.",
+		"Indeed. When no tactic is immediate, simply ask: where does my King belong in 10 moves?",
+		"Well said. Keep checking whether your opponent's Knights have strong outposts to target.",
+		"Calm mind, sharp eyes. Ask what square your opponent wants most — and take it away first.",
+		"Always enjoy a composed conversation across the board. Your move!",
+		"Agreed — discipline in quiet positions separates steady climbers from tilted blitzers.",
+	})
+	add(bank, "nadia", "wildcard", {
+		"Strategic principle: 'To take is a mistake' — keep tension unless capturing wins a concrete edge!",
+		"Classical insight: two Bishops in an open position steadily outclass Bishop + Knight over time.",
+		"Positional cue: block an isolated Queen's pawn on the square right in front of it with a Knight!",
+		"Remember: attack on the wing only works cleanly when the center is either locked or yours!",
+		"Endgame wisdom: when Queens leave the board, activate your King toward the center immediately!",
+		"Quiet truth: prophylaxis ('preventing their idea first') wins as many games as combinations!",
+		"Pawn structure rule: avoid creating doubled, isolated pawns unless open files compensate immediately.",
+		"Think in plans, not single moves: identify a target, gather pieces, THEN open the position.",
+		"Outposts rule: a Knight anchored on d5/e5 supported by a pawn plays stronger than a passive Rook.",
+		"Small advantages compound: space + bishop pair + safer King slowly crushes resistance.",
+	})
+
+	add(bank, "rex", "custom_chat", {
+		"Uh-huh, cool story — now check if your Rook is hanging before replying to me!!",
+		"Wait, are we playing chess or hosting a podcast?! Make a sharp move!",
+		"Haha okay, that actually earned a smirk — don't let it go to your head!",
+		"I'm listening, though my ~1950+ eval bar strictly cares about whether you protect d4!",
+		"Fair enough! Fun fact: complaining about time trouble burns more seconds than moving!",
+		"Wait — why are we chatting when there's a perfectly good Queen side-eyeing your King?!",
+		"Okay, you're funny — now prove you can spot a 2-move fork too!",
+		"Noted! Also noted: pushing edge pawns on move 4 is still banned while I'm watching!",
+		"Haha respect! Remember, trash talk only counts AFTER the checkmate hits the board!",
+		"Deep thoughts from the chair! Now calculate at least two candidate moves!",
+	})
+	add(bank, "rex", "wildcard", {
+		"Unfiltered GM truth: 80% of chess losses aren't deep strategy — they're moving without checking captures!",
+		"Random roast prevention tip: NEVER leave your Queen and King on the same color diagonal vs a Bishop!",
+		"Hot take: memorizing 20 moves of Sicilian Najdorf while hanging Rooks in 1 is peak comedy!",
+		"Secret shortcut to +200 ELO: literally stop playing 'hope chess' and check forcing replies!",
+		"Funny fact: everyone says they love endgames until they actually have to push a Rook pawn accurately!",
+		"Wait — did you blink?! Good time to double-check every undefended piece on BOTH sides!",
+		"Reality check: blitzing out 1-second moves just gives you more spare time to lose faster!",
+		"Coffee wisdom: if a sacrifice looks sketchy AND you haven't calculated the reply, don't play it!",
+		"GM truth bomb: your opponent is ALSO terrified right now — keep posing hard questions!",
+		"Reminder: stale memes don't win games, active pieces and safe Kings do!",
+	})
+
+	return bank
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.coaches
+-- ==========================================================================
+__CHESS_MODULES["src.core.coaches"] = function(require)
+--!optimize 2
+-- src/core/coaches.lua
+-- Chess Coaches powered strictly by the highest-rated ("expert", ~1950+) engine model,
+-- decoupled from the opponent Bot's ELO rating. Provides distinct coaching personalities,
+-- custom coach renaming, real-time move grading explanations, and 700+ varied responses
+-- backed by src/core/coach_lines.lua with non-repeating rotation and wildcard flavor.
+local CoachLines = require("src.core.coach_lines")
+
+local M = {}
+
+M.MODEL_PRESET = "expert"
+M.MODEL_ELO = 1950
+
+M.QUICK_CHATS = {
+	{ id = "ask_plan", short = "Plan?", text = "What's the best plan here?" },
+	{ id = "why",      short = "Why?",  text = "Why did my last move rate like that?" },
+	{ id = "oops",     short = "Oops!", text = "Oops, what did I miss?" },
+	{ id = "gg",       short = "GG!",   text = "Great game, thanks Coach!" },
+}
+
+local LINE_BANK = CoachLines.build()
+
+local COACHES = {
+	{
+		id = "sunny",
+		name = "Sunny",
+		badge = "S",
+		color = { 88, 179, 104 },
+		title = "Encouraging Mentor",
+		bio = "Warm, plain-English Grandmaster coach (~1950+ model) who explains ideas clearly while you play any opponent.",
+		lines = LINE_BANK.sunny,
+	},
+	{
+		id = "marco",
+		name = "Marco",
+		badge = "M",
+		color = { 229, 134, 52 },
+		title = "Tactical Drillmaster",
+		bio = "Sharp tactical coach (~1950+ model) obsessed with checks, captures, forks, and punishing hanging pieces.",
+		lines = LINE_BANK.marco,
+	},
+	{
+		id = "nadia",
+		name = "Nadia",
+		badge = "N",
+		color = { 168, 126, 224 },
+		title = "GM Strategist",
+		bio = "Calm Grandmaster positional coach (~1950+ model) focused on piece harmony, pawn breaks, and prophylaxis.",
+		lines = LINE_BANK.nadia,
+	},
+	{
+		id = "rex",
+		name = "Rex",
+		badge = "R",
+		color = { 208, 72, 82 },
+		title = "Blunt Challenger",
+		bio = "Witty, brutally honest Grandmaster coach (~1950+ model) who calls out blunders with humor and exact fixes.",
+		lines = LINE_BANK.rex,
+	},
+}
+
+local PIECE_WORDS = {
+	[1] = "pawn",
+	[2] = "Knight",
+	[3] = "Bishop",
+	[4] = "Rook",
+	[5] = "Queen",
+}
+
+-- Per-(coach, bucket) rolling cursor & last-picked tracking so dialogue never feels stale.
+local bucketCursors = {}
+local lastPickedLine = {}
+
+function M.list()
+	return COACHES
+end
+
+function M.count()
+	return #COACHES
+end
+
+function M.get(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return COACHES[((idOrIdx - 1) % #COACHES) + 1]
+	end
+	for i = 1, #COACHES do
+		if COACHES[i].id == idOrIdx then
+			return COACHES[i]
+		end
+	end
+	return COACHES[1]
+end
+
+-- Returns total unique template responses across one coach (or all coaches if nil).
+function M.responseCount(idOrIdx)
+	local total = 0
+	if idOrIdx ~= nil then
+		local c = type(idOrIdx) == "table" and idOrIdx or M.get(idOrIdx)
+		for _, pool in pairs(c.lines) do
+			total = total + #pool
+		end
+		return total
+	end
+	for i = 1, #COACHES do
+		for _, pool in pairs(COACHES[i].lines) do
+			total = total + #pool
+		end
+	end
+	return total
+end
+
+function M.displayName(coachOrId, customName)
+	local c = type(coachOrId) == "table" and coachOrId or M.get(coachOrId)
+	if type(customName) == "string" then
+		local trimmed = customName:gsub("^%s+", ""):gsub("%s+$", "")
+		if trimmed ~= "" then
+			return trimmed
+		end
+	end
+	return c.name
+end
+
+local function formatTpl(tpl, vars)
+	return (tpl:gsub("{([%w_]+)}", function(k)
+		return tostring((vars and vars[k]) or "")
+	end))
+end
+
+local function pickPool(coach, bucketName, vars, seed)
+	local pool = coach.lines[bucketName] or coach.lines.best or coach.lines.wildcard
+	if not pool or #pool == 0 then return "" end
+	local key = coach.id .. ":" .. tostring(bucketName)
+	local n = #pool
+	local idx
+	if seed ~= nil then
+		idx = ((math.abs(math.floor(tonumber(seed) or 1)) - 1) % n) + 1
+	else
+		local cur = (bucketCursors[key] or 0) + 1
+		if cur > n then cur = 1 end
+		idx = cur
+	end
+	-- Avoid back-to-back repetition whenever a bucket has multiple lines.
+	if n > 1 and pool[idx] == lastPickedLine[key] then
+		idx = (idx % n) + 1
+	end
+	bucketCursors[key] = idx
+	lastPickedLine[key] = pool[idx]
+	return formatTpl(pool[idx], vars)
+end
+
+-- Helper to describe why a good move worked based on move context.
+local function buildMoveReason(ctx)
+	local parts = {}
+	if ctx.isCheck then
+		parts[#parts + 1] = "delivers check with tempo"
+	elseif ctx.isCastle then
+		parts[#parts + 1] = "secures King safety & connects Rooks"
+	elseif ctx.promoted then
+		parts[#parts + 1] = "promotes a passed pawn"
+	elseif ctx.capturedType and math.abs(ctx.capturedType) >= 2 then
+		local pw = PIECE_WORDS[math.abs(ctx.capturedType)] or "piece"
+		parts[#parts + 1] = "wins the " .. pw
+	elseif ctx.openingName and ctx.openingName ~= "Starting Position" and (ctx.ply or 0) <= 10 then
+		parts[#parts + 1] = "follows " .. ctx.openingName
+	end
+	if #parts == 0 then return "" end
+	return " — " .. table.concat(parts, ", ")
+end
+
+-- Evaluates a player's move strictly using the highest-rated ("expert") model.
+function M.evaluateMove(engine, posBefore, move, posAfter, opts)
+	if engine == nil or type(engine.evaluateMove) ~= "function" then
+		return nil
+	end
+	local eOpts = {}
+	if type(opts) == "table" then
+		for k, v in pairs(opts) do eOpts[k] = v end
+	end
+	eOpts.preset = M.MODEL_PRESET
+	eOpts.maxDepth = eOpts.maxDepth or 4
+	eOpts.timeLimit = eOpts.timeLimit or 0.14
+	eOpts.maxNodes = eOpts.maxNodes or 4500
+	return engine.evaluateMove(posBefore, move, posAfter, eOpts)
+end
+
+function M.comment(coachOrId, event, ctx)
+	local coach = type(coachOrId) == "table" and coachOrId or M.get(coachOrId)
+	ctx = ctx or {}
+	local seed = ctx.seed or ctx.ply
+	local sNum = math.abs(math.floor(tonumber(seed) or 1))
+	local evalRes = ctx.evalRes or {}
+	local pvText = (evalRes.pvSAN and #evalRes.pvSAN > 0) and table.concat(evalRes.pvSAN, " ", 1, math.min(3, #evalRes.pvSAN))
+		or (ctx.pvText or (evalRes.bestSAN or ""))
+	local vsText = ctx.botName and string.format("%s (~%d)", ctx.botName, tonumber(ctx.botElo) or 1500) or "the engine"
+
+	local vars = {
+		name = M.displayName(coach, ctx.customName),
+		vs = vsText,
+		bot = ctx.botName or "the bot",
+		played = evalRes.playedSAN or ctx.playedSAN or "that move",
+		best = evalRes.bestSAN or ctx.bestSAN or "the top move",
+		pv = pvText ~= "" and pvText or "solid development",
+		cpLoss = tostring(math.floor((evalRes.cpLoss or ctx.cpLoss or 0) + 0.5)),
+		opening = ctx.openingName or "opening theory",
+		reason = buildMoveReason(ctx),
+		result = ctx.result or "*",
+		eval = ctx.evalText or "+0.0",
+		tip = ctx.tip or "",
+		streak = tostring(tonumber(ctx.streak) or 0),
+		ply = tostring(tonumber(ctx.ply) or sNum),
+	}
+
+	if event == "greeting" then
+		return pickPool(coach, "greeting", vars, seed), "greeting"
+	end
+
+	if event == "wildcard" then
+		return pickPool(coach, "wildcard", vars, seed), "wildcard"
+	end
+
+	if event == "move_eval" then
+		if evalRes.missedMate then
+			return pickPool(coach, "missed_mate", vars, seed), "missed_mate"
+		end
+		local cid = evalRes.classId or "good"
+		-- Surface time-scramble urgencies, hot streaks, or occasional offbeat "something else" wildcard tips cleanly.
+		if ctx.clockSec and ctx.clockSec > 0 and ctx.clockSec < 30 and (sNum % 3 == 0) and coach.lines.time_scramble then
+			return pickPool(coach, "time_scramble", vars, seed), "time_scramble"
+		end
+		if (tonumber(ctx.streak) or 0) >= 3 and (cid == "best" or cid == "excellent" or cid == "great" or cid == "brilliant")
+			and (sNum % 2 == 0) and coach.lines.streak_hot then
+			return pickPool(coach, "streak_hot", vars, seed), "streak_hot"
+		end
+		if cid == "good" and (sNum % 7 == 0) and coach.lines.wildcard then
+			return pickPool(coach, "wildcard", vars, seed), "wildcard"
+		end
+		return pickPool(coach, cid, vars, seed), cid
+	end
+
+	if event == "bot_blunder" then
+		return pickPool(coach, "bot_blunder", vars, seed), "bot_blunder"
+	end
+
+	if event == "advice" then
+		return pickPool(coach, "advice", vars, seed), "advice"
+	end
+
+	if event == "player_chat" then
+		local qid = tostring(ctx.quickId or ""):lower()
+		local rawText = tostring(ctx.text or "")
+		local low = rawText:lower()
+		if qid == "why" or low:find("why", 1, true) or low:find("rate", 1, true) then
+			if ctx.lastEval then
+				local oldCtx = {
+					evalRes = ctx.lastEval,
+					openingName = ctx.lastEval.openingName or ctx.openingName,
+					isCheck = ctx.lastEval.isCheck,
+					isCastle = ctx.lastEval.isCastle,
+					promoted = ctx.lastEval.promoted,
+					capturedType = ctx.lastEval.capturedType,
+					ply = ctx.lastEval.ply or seed,
+					customName = ctx.customName,
+					botName = ctx.botName,
+					botElo = ctx.botElo,
+				}
+				return M.comment(coach, "move_eval", oldCtx)
+			end
+			return pickPool(coach, "why_none", vars, seed), "why_none"
+		end
+		if qid == "oops" or low:find("oops", 1, true) or low:find("miss", 1, true) then
+			if ctx.lastEval and (ctx.lastEval.classId == "mistake" or ctx.lastEval.classId == "blunder" or ctx.lastEval.classId == "inaccuracy") then
+				return M.comment(coach, "move_eval", {
+					evalRes = ctx.lastEval,
+					customName = ctx.customName,
+					botName = ctx.botName,
+					botElo = ctx.botElo,
+				})
+			end
+			return pickPool(coach, "oops", vars, seed), "oops"
+		end
+		if qid == "gg" or low:find("gg", 1, true) or low:find("thanks", 1, true) then
+			return pickPool(coach, "gg", vars, seed), "gg"
+		end
+		if ctx.adviceLine then
+			return ctx.adviceLine, "advice"
+		end
+		if rawText ~= "" and qid == "" then
+			if (sNum % 4 == 0) and coach.lines.wildcard then
+				return pickPool(coach, "wildcard", vars, seed), "wildcard"
+			end
+			if coach.lines.custom_chat then
+				return pickPool(coach, "custom_chat", vars, seed), "custom_chat"
+			end
+		end
+		return pickPool(coach, "oops", vars, seed), "oops"
+	end
+
+	if event == "gameover" then
+		local bucket = "draw"
+		if ctx.playerWon == true then bucket = "win"
+		elseif ctx.playerWon == false then bucket = "lose" end
+		return pickPool(coach, bucket, vars, seed), bucket
+	end
+
+	return pickPool(coach, "greeting", vars, seed), "greeting"
+end
+
+return M
+end
+
+-- ==========================================================================
 -- src.core.engine
 -- ==========================================================================
 __CHESS_MODULES["src.core.engine"] = function(require)
@@ -1004,6 +3573,8 @@ local Openings = require("src.core.openings")
 local Puzzles = require("src.core.puzzles")
 local Lessons = require("src.core.lessons")
 local Repertoire = require("src.core.repertoire")
+local Bots = require("src.core.bots")
+local Coaches = require("src.core.coaches")
 
 local M = {}
 
@@ -1057,6 +3628,8 @@ M.listOpenings = Openings.list
 M.Puzzles = Puzzles
 M.Lessons = Lessons
 M.Repertoire = Repertoire
+M.Bots = Bots
+M.Coaches = Coaches
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -1354,6 +3927,141 @@ local function emptyClassCounts()
 		counts[k] = 0
 	end
 	return counts
+end
+
+-- Single-move analysis & classification (defaults to highest-rated "expert" search/weights).
+function M.evaluateMove(posBefore, move, posAfter, opts)
+	opts = opts or {}
+	local depth = opts.maxDepth or 5
+	local timeLimit = opts.timeLimit or 0.16
+	local maxNodes = opts.maxNodes or 6000
+	local weights = opts.weights or M.DEFAULT_WEIGHTS
+	local yieldFn = opts.yield
+	local ply = opts.ply or 1
+
+	local preAna = M.analyze(posBefore, {
+		preset = opts.preset or "expert",
+		maxDepth = depth,
+		timeLimit = timeLimit,
+		maxNodes = maxNodes,
+		weights = weights,
+		repCounts = opts.repCounts,
+		yield = yieldFn,
+	})
+	local bestM = preAna.bestMove
+	local beforeMover = preAna.score or 0
+	local isBestMove = bestM and (bestM.from == move.from and bestM.to == move.to and bestM.promo == move.promo)
+
+	local afterMover
+	if isBestMove then
+		afterMover = beforeMover
+	else
+		local stAfter, resAfter = M.gameStatus(posAfter, opts.repCounts)
+		if resAfter then
+			afterMover = (stAfter == "checkmate") and SR.MATE or 0
+		else
+			local postAna = M.analyze(posAfter, {
+				preset = opts.preset or "expert",
+				maxDepth = math.max(3, depth - 1),
+				timeLimit = math.max(0.08, timeLimit * 0.75),
+				maxNodes = math.max(2500, math.floor(maxNodes * 0.7)),
+				weights = weights,
+				repCounts = opts.repCounts,
+				yield = yieldFn,
+			})
+			afterMover = -(postAna.score or 0)
+		end
+	end
+
+	local mover = posBefore.side
+	local winBefore = M.winProbability(beforeMover)
+	local winAfter = M.winProbability(afterMover)
+	local rawCpLoss = isBestMove and 0 or math.max(0, beforeMover - afterMover)
+	local winLoss = isBestMove and 0 or math.max(0, winBefore - winAfter)
+	local cpLoss = math.min(1200, rawCpLoss)
+
+	local legalBefore = Mv.legal(posBefore)
+	local onlyOneLegal = (#legalBefore == 1)
+	local inBook = (not onlyOneLegal) and (ply <= 20) and (Openings.lookupPosition(posAfter) ~= nil) and (winLoss <= 2.2)
+
+	local matVals = (weights and weights.values) or (M.DEFAULT_WEIGHTS and M.DEFAULT_WEIGHTS.values) or PIECE_MAT
+	local matBefore = staticMaterialBalance(posBefore, mover)
+	local oppSeeGain, oppDestSee = maxOppSeeOnMoveDest(posBefore, posAfter, move, matVals)
+	local isSoundOutcome = ((afterMover >= -80) and (winLoss <= 2.2)) or ((afterMover >= 150) and (winLoss <= 4.5))
+	local isNormalSac = (matBefore <= 550) and (oppSeeGain >= 150) and isSoundOutcome and (beforeMover < 850)
+	local isMateSac = (afterMover >= 900000) and (oppDestSee >= 250) and isSoundOutcome
+	local isBrilliant = (not onlyOneLegal) and (not inBook) and (isNormalSac or isMateSac)
+
+	local isGreat = false
+	if (not onlyOneLegal) and (not inBook) and (not isBrilliant) and isBestMove and #legalBefore > 1 and bestM then
+		local _, secScore = M.search(posBefore, {
+			maxDepth = math.max(2, depth - 1),
+			timeLimit = math.min(0.12, timeLimit * 0.7),
+			maxNodes = math.max(2000, math.floor(maxNodes * 0.5)),
+			weights = weights,
+			exact = true,
+			useBook = false,
+			excludeMoveKey = SR.moveKey(bestM),
+			yield = yieldFn,
+		})
+		if secScore ~= nil then
+			local cmpScore = math.min(afterMover, beforeMover)
+			local winGap = M.winProbability(cmpScore) - M.winProbability(secScore)
+			local cpGap = normalizeScoreForWin(cmpScore) - normalizeScoreForWin(secScore)
+			if (winGap >= 9.0 or cpGap >= 120) and afterMover >= -120 and beforeMover < 850 then
+				isGreat = true
+			end
+		end
+	end
+
+	local missedMate = (beforeMover >= 900000 and afterMover < 250)
+	local classId
+	if isBrilliant then
+		classId = "brilliant"
+	elseif onlyOneLegal then
+		classId = "best"
+	elseif inBook then
+		classId = "book"
+	elseif isGreat then
+		classId = "great"
+	elseif beforeMover > -900000 and afterMover <= -900000 then
+		classId = "blunder"
+	elseif missedMate then
+		classId = "blunder"
+	elseif isBestMove or winLoss <= 0.8 then
+		classId = "best"
+	elseif winLoss <= 2.5 then
+		classId = "excellent"
+	elseif winLoss <= 5.5 then
+		classId = "good"
+	elseif winLoss <= 11.0 then
+		classId = "inaccuracy"
+	elseif winLoss <= 22.0 then
+		classId = "mistake"
+	else
+		classId = "blunder"
+	end
+
+	local cls = M.CLASSIFICATIONS[classId]
+	return {
+		classId = classId,
+		label = cls.label,
+		symbol = cls.symbol,
+		color = cls.color,
+		playedSAN = FEN.toSAN(posBefore, move),
+		playedUCI = FEN.toUCI(move),
+		bestMove = bestM,
+		bestSAN = preAna.bestSAN,
+		bestUCI = preAna.bestUCI,
+		pvSAN = preAna.pvSAN,
+		beforeMover = beforeMover,
+		afterMover = afterMover,
+		cpLoss = cpLoss,
+		winLoss = winLoss,
+		missedMate = missedMate,
+		foundMate = (afterMover >= 900000),
+		modelPreset = opts.preset or "expert",
+	}
 end
 
 function M.reviewGame(moves, opts)
@@ -5989,6 +8697,7 @@ function M.create(opts)
 		roomId = roomId,
 		playerId = playerId,
 		lastPly = 0,
+		lastChatId = 0,
 		fs = fs,
 	}
 
@@ -6033,9 +8742,10 @@ function M.create(opts)
 
 	function adapter.reset()
 		adapter.lastPly = 0
+		adapter.lastChatId = 0
 		if not adapter.enabled then return false end
 		if adapter.mode == "file" then
-			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {} }))
+			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {}, chats = {} }))
 		end
 		return true
 	end
@@ -6054,12 +8764,13 @@ function M.create(opts)
 		}
 		if adapter.mode == "file" then
 			local path = roomFilePath()
-			local state = { roomId = roomId, moves = {} }
+			local state = { roomId = roomId, moves = {}, chats = {} }
 			local existing = fs.readText(path)
 			if existing then
 				local parsed = Storage.decodeJSON(existing)
-				if type(parsed) == "table" and type(parsed.moves) == "table" then
-					state.moves = parsed.moves
+				if type(parsed) == "table" then
+					if type(parsed.moves) == "table" then state.moves = parsed.moves end
+					if type(parsed.chats) == "table" then state.chats = parsed.chats end
 				end
 			end
 			local replaced = false
@@ -6148,6 +8859,126 @@ function M.create(opts)
 			end
 		end
 		return nil
+	end
+
+	function adapter.sendChat(text, extra)
+		if not adapter.enabled then
+			return false, "relay not configured"
+		end
+		local clean = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 240)
+		if clean == "" then
+			return false, "empty chat message"
+		end
+		extra = extra or {}
+
+		if adapter.mode == "file" then
+			local path = roomFilePath()
+			local state = { roomId = roomId, moves = {}, chats = {} }
+			local existing = fs.readText(path)
+			if existing then
+				local parsed = Storage.decodeJSON(existing)
+				if type(parsed) == "table" then
+					if type(parsed.moves) == "table" then state.moves = parsed.moves end
+					if type(parsed.chats) == "table" then state.chats = parsed.chats end
+				end
+			end
+			local prevId = (#state.chats > 0 and tonumber(state.chats[#state.chats].id)) or 0
+			local nextId = prevId + 1
+			local msg = {
+				id = nextId,
+				roomId = roomId,
+				playerId = playerId,
+				text = clean,
+				quickId = extra.quickId or "",
+			}
+			state.chats[#state.chats + 1] = msg
+			if #state.chats > 200 then
+				local trimmed = {}
+				for i = #state.chats - 199, #state.chats do
+					trimmed[#trimmed + 1] = state.chats[i]
+				end
+				state.chats = trimmed
+			end
+			local ok, err = fs.writeText(path, Storage.encodeJSON(state))
+			if ok and nextId > adapter.lastChatId then
+				adapter.lastChatId = nextId
+			end
+			return ok, ok and msg or err
+		end
+
+		local body = Storage.encodeJSON({
+			roomId = roomId,
+			playerId = playerId,
+			text = clean,
+			quickId = extra.quickId or "",
+		})
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/rooms/" .. roomId .. "/chat",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = body,
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local decoded = Storage.decodeJSON(resBody)
+		if type(decoded) == "table" and tonumber(decoded.id) and tonumber(decoded.id) > adapter.lastChatId then
+			adapter.lastChatId = tonumber(decoded.id)
+		end
+		return true, decoded or resBody
+	end
+
+	function adapter.pollChat(afterId)
+		if not adapter.enabled then
+			return nil, "relay not configured"
+		end
+		local since = afterId or adapter.lastChatId
+
+		if adapter.mode == "file" then
+			local raw = fs.readText(roomFilePath())
+			if not raw then return {} end
+			local data = Storage.decodeJSON(raw)
+			if type(data) ~= "table" or type(data.chats) ~= "table" then return {} end
+			local out = {}
+			for i = 1, #data.chats do
+				local msg = data.chats[i]
+				local mid = tonumber(msg.id) or 0
+				if mid > since then
+					if mid > adapter.lastChatId then adapter.lastChatId = mid end
+					if not msg.playerId or msg.playerId ~= playerId then
+						out[#out + 1] = msg
+					end
+				end
+			end
+			return out
+		end
+
+		local url = string.format("%s/rooms/%s/chat?after=%d&player=%s", baseUrl, roomId, since, playerId)
+		local ok, status, resBody = httpTransport({
+			url = url,
+			method = "GET",
+			headers = { ["Accept"] = "application/json" },
+		})
+		if not ok then
+			return nil, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local data, err = Storage.decodeJSON(resBody)
+		if not data then
+			return nil, err or "invalid JSON"
+		end
+		local list = (type(data) == "table" and type(data.messages) == "table") and data.messages or (type(data) == "table" and data) or {}
+		local out = {}
+		for i = 1, #list do
+			local msg = list[i]
+			if type(msg) == "table" and msg.text then
+				local mid = tonumber(msg.id) or 0
+				if mid > adapter.lastChatId then adapter.lastChatId = mid end
+				if (not msg.playerId or msg.playerId ~= playerId) and mid > since then
+					out[#out + 1] = msg
+				end
+			end
+		end
+		return out
 	end
 
 	return adapter
@@ -6682,11 +9513,11 @@ local MAT_VALUES = {
 }
 
 local PRESET_SHORTS = {
-	beginner = "850",
-	casual = "1200",
-	intermediate = "1550",
-	strong = "1750",
-	expert = "1900+",
+	beginner = "Pip 850",
+	casual = "Milo 1200",
+	intermediate = "Sora 1550",
+	strong = "Vex 1750",
+	expert = "Aegis+",
 }
 
 local function spawnTask(fn)
@@ -6783,6 +9614,37 @@ function M.mount(context)
 	local currentTheme = Mods.getTheme(context.theme or vault.getSetting("theme", "slate_dark"))
 	local currentWeights = Mods.getWeights(context.weights or vault.getSetting("weights", "balanced"))
 	local currentPreset = context.preset or vault.getSetting("preset", Engine.DEFAULT_PRESET)
+	local botPrefs = {
+		customNames = vault.getSetting("customBotNames", {}),
+		customCoachNames = vault.getSetting("customCoachNames", {}),
+		muted = (context.botChatMuted ~= nil) and (context.botChatMuted == true) or (vault.getSetting("botChatMuted", false) == true),
+		lastMessage = "",
+		relayChatText = "",
+		chatLog = {},
+		quickBtns = {},
+		lastCoachEval = nil,
+		coachStreak = 0,
+		lastBotLine = "",
+		prevBotScore = nil,
+		lastOpeningName = nil,
+	}
+	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
+	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
+	do
+		local reqBot = context.bot or context.botId or (context.preset and nil) or vault.getSetting("botId", nil)
+		botPrefs.bot = reqBot and Engine.Bots.get(reqBot) or Engine.Bots.forPreset(currentPreset)
+		if (context.bot or context.botId) and not context.preset then
+			currentPreset = botPrefs.bot.preset
+		end
+		if context.botName and type(context.botName) == "string" and context.botName ~= "" then
+			botPrefs.customNames[botPrefs.bot.id] = context.botName
+		end
+		local reqCoach = context.coach or context.coachId or vault.getSetting("coachId", "sunny")
+		botPrefs.coach = Engine.Coaches.get(reqCoach)
+		if context.coachName and type(context.coachName) == "string" and context.coachName ~= "" then
+			botPrefs.customCoachNames[botPrefs.coach.id] = context.coachName
+		end
+	end
 	local humanSide = context.humanSide or Engine.WHITE
 	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", (humanSide == Engine.BLACK))
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
@@ -6898,7 +9760,7 @@ function M.mount(context)
 		{ id = "review",   label = "Review" },
 	}
 	local activeTab = "play"
-	local tabButtons = {}
+	local tabButtons = { _layout = {} }
 	local gns, tabStrip
 	do
 		local topNav = Instance.new("Frame")
@@ -6950,6 +9812,8 @@ function M.mount(context)
 		regSurface(guideBtn, nil)
 		regAccent(guideBtn)
 		tabButtons._guideBtn = guideBtn
+		tabButtons._layout.topNav = topNav
+		tabButtons._layout.guideBtn = guideBtn
 	end
 	local guideNavBtn = tabButtons._guideBtn
 
@@ -7009,6 +9873,9 @@ function M.mount(context)
 		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
 		rightPane.BorderSizePixel = 0
 		rightPane.Parent = win.body
+		tabButtons._layout.leftPane = leftPane
+		tabButtons._layout.evalBarBg = evalBarBg
+		tabButtons._layout.rightPane = rightPane
 		local sideCorner = Instance.new("UICorner")
 		sideCorner.CornerRadius = UDim.new(0, 8)
 		sideCorner.Parent = rightPane
@@ -7301,24 +10168,36 @@ function M.mount(context)
 	end
 
 	local function refreshReviewPanel()
+		local isFull = win.isFullscreen and win.isFullscreen() or false
+		local baseTop = isFull and 140 or 117
+		local summaryTop = isFull and 216 or 183
 		local showSummary = (reviewData ~= nil) and (activeTab == "play" or activeTab == "review")
 		if showSummary then
 			reviewSummaryBox.Visible = true
+			reviewSummaryBox.Position = UDim2.fromOffset(0, baseTop)
+			reviewSummaryBox.Size = UDim2.new(1, 0, 0, isFull and 70 or 62)
 			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
-			playPanel.Position = UDim2.fromOffset(0, 183)
-			playPanel.Size = UDim2.new(1, 0, 1, -183)
-			reviewPanel.Position = UDim2.fromOffset(0, 183)
-			reviewPanel.Size = UDim2.new(1, 0, 1, -183)
+			playPanel.Position = UDim2.fromOffset(0, summaryTop)
+			playPanel.Size = UDim2.new(1, 0, 1, -summaryTop)
+			reviewPanel.Position = UDim2.fromOffset(0, summaryTop)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -summaryTop)
 			renderEvalGraph()
 		else
 			reviewSummaryBox.Visible = false
 			reviewSummaryLabel.Text = ""
-			playPanel.Position = UDim2.fromOffset(0, 117)
-			playPanel.Size = UDim2.new(1, 0, 1, -117)
-			reviewPanel.Position = UDim2.fromOffset(0, 117)
-			reviewPanel.Size = UDim2.new(1, 0, 1, -117)
+			playPanel.Position = UDim2.fromOffset(0, baseTop)
+			playPanel.Size = UDim2.new(1, 0, 1, -baseTop)
+			reviewPanel.Position = UDim2.fromOffset(0, baseTop)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -baseTop)
 			for i = 1, #evalGraphBars do
 				evalGraphBars[i].btn.Visible = false
+			end
+		end
+		for _, id in ipairs({ "learn", "openings", "train" }) do
+			local p = tabPanels[id]
+			if p then
+				p.Position = UDim2.fromOffset(0, baseTop)
+				p.Size = UDim2.new(1, 0, 1, -baseTop)
 			end
 		end
 	end
@@ -7448,10 +10327,158 @@ function M.mount(context)
 			tcPills[tcItem.id] = { btn = b, stroke = st }
 		end
 
+		local botCard = Instance.new("Frame")
+		botCard.Name = "BotChatCard"
+		botCard.Size = UDim2.new(1, 0, 0, 42)
+		botCard.Position = UDim2.fromOffset(0, 80)
+		botCard.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		botCard.BorderSizePixel = 0
+		botCard.Parent = playPanel
+		local bcc = Instance.new("UICorner")
+		bcc.CornerRadius = UDim.new(0, 6)
+		bcc.Parent = botCard
+		local bcs = Instance.new("UIStroke")
+		bcs.Color = Win.color3(currentTheme.border)
+		bcs.Thickness = 1
+		bcs.Parent = botCard
+		regSurface(botCard, bcs)
+
+		local botAvatar = Instance.new("TextLabel")
+		botAvatar.Name = "BotAvatar"
+		botAvatar.Size = UDim2.fromOffset(28, 28)
+		botAvatar.Position = UDim2.fromOffset(6, 7)
+		botAvatar.BackgroundColor3 = Win.color3(botPrefs.coach.color)
+		botAvatar.BorderSizePixel = 0
+		botAvatar.Font = Enum.Font.GothamBlack
+		botAvatar.TextSize = 13
+		botAvatar.TextColor3 = Color3.fromRGB(255, 255, 255)
+		botAvatar.Text = botPrefs.coach.badge
+		botAvatar.Parent = botCard
+		local bac = Instance.new("UICorner")
+		bac.CornerRadius = UDim.new(1, 0)
+		bac.Parent = botAvatar
+
+		local botNameLbl = Instance.new("TextLabel")
+		botNameLbl.Name = "BotNameLabel"
+		botNameLbl.Size = UDim2.new(1, -180, 0, 14)
+		botNameLbl.Position = UDim2.fromOffset(40, 3)
+		botNameLbl.BackgroundTransparency = 1
+		botNameLbl.Font = Enum.Font.GothamBold
+		botNameLbl.TextSize = 10
+		botNameLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		botNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		botNameLbl.TextColor3 = Win.color3(currentTheme.accent)
+		botNameLbl.Text = string.format("Coach %s (1950+ AI) · %s", Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), botPrefs.coach.title)
+		botNameLbl.Parent = botCard
+		regAccent(botNameLbl)
+
+		local switchCoachBtn = makeRoundButton(botCard, "Coach", UDim2.fromOffset(38, 15), UDim2.new(1, -134, 0, 2), function()
+			local allC = Engine.Coaches.list()
+			local nextIdx = 1
+			for idx, c in ipairs(allC) do
+				if c.id == botPrefs.coach.id then
+					nextIdx = (idx % #allC) + 1
+					break
+				end
+			end
+			app.setCoach(allC[nextIdx].id)
+		end)
+		switchCoachBtn.Name = "SwitchCoachBtn"
+		switchCoachBtn.TextSize = 9
+
+		local renameBtn = makeRoundButton(botCard, "Rename", UDim2.fromOffset(46, 15), UDim2.new(1, -93, 0, 2), function()
+			if not app.palette then return end
+			if twoPlayerMode then
+				app.palette.openPrompt("Set Relay Room ID (talk & play with friend):", function(rm)
+					vault.setSetting("relayRoom", rm)
+					relay.configure({ roomId = rm })
+					if relay.enabled then startRelayPoller() end
+					refreshBotCard()
+					notify("Relay Room: " .. relay.roomId)
+				end, {
+					initial = relay.roomId,
+					placeholder = "room-42",
+				})
+			else
+				app.palette.openPrompt("Give Coach " .. botPrefs.coach.name .. " a custom name:", function(val)
+					app.setCoachName(val)
+				end, {
+					initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]),
+					placeholder = botPrefs.coach.name,
+				})
+			end
+		end)
+		renameBtn.TextSize = 9
+
+		local muteBotBtn = makeRoundButton(botCard, botPrefs.muted and "Muted" or "Chat ON", UDim2.fromOffset(42, 15), UDim2.new(1, -44, 0, 2), function()
+			app.toggleBotChat()
+		end)
+		muteBotBtn.TextSize = 9
+
+		local botMsgLbl = Instance.new("TextLabel")
+		botMsgLbl.Name = "BotMessage"
+		botMsgLbl.Size = UDim2.new(1, -46, 0, 23)
+		botMsgLbl.Position = UDim2.fromOffset(40, 17)
+		botMsgLbl.BackgroundTransparency = 1
+		botMsgLbl.Font = Enum.Font.Gotham
+		botMsgLbl.TextSize = 10
+		botMsgLbl.TextWrapped = true
+		botMsgLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		botMsgLbl.TextXAlignment = Enum.TextXAlignment.Left
+		botMsgLbl.TextYAlignment = Enum.TextYAlignment.Top
+		botMsgLbl.TextColor3 = Win.color3(currentTheme.text)
+		botMsgLbl.Text = ""
+		botMsgLbl.Parent = botCard
+		regText(botMsgLbl)
+
+		botPrefs.card = botCard
+		botPrefs.avatar = botAvatar
+		botPrefs.nameLbl = botNameLbl
+		botPrefs.msgLbl = botMsgLbl
+		botPrefs.muteBtn = muteBotBtn
+		botPrefs.renameBtn = renameBtn
+		botPrefs.switchBtn = switchCoachBtn
+
+		local quickChatRow = Instance.new("Frame")
+		quickChatRow.Name = "QuickChatRow"
+		quickChatRow.Size = UDim2.new(1, 0, 0, 22)
+		quickChatRow.Position = UDim2.fromOffset(0, 126)
+		quickChatRow.BackgroundTransparency = 1
+		quickChatRow.Parent = playPanel
+		local qcGrid = Instance.new("UIGridLayout")
+		qcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		qcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		qcGrid.Parent = quickChatRow
+
+		for idx, qc in ipairs(Engine.Coaches.QUICK_CHATS) do
+			local qIdx = idx
+			local qBtn = makeRoundButton(quickChatRow, qc.short, UDim2.fromScale(1, 1), nil, function()
+				local item = twoPlayerMode and Engine.Bots.QUICK_CHATS[qIdx] or Engine.Coaches.QUICK_CHATS[qIdx]
+				if item then
+					app.sendChat(item.text, item.id)
+				end
+			end)
+			qBtn.Name = "QuickChat_" .. tostring(idx)
+			qBtn.TextSize = 10
+			botPrefs.quickBtns[idx] = qBtn
+		end
+		local sayBtn = makeRoundButton(quickChatRow, "Say...", UDim2.fromScale(1, 1), nil, function()
+			if app.palette then
+				local titleTxt = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Say something to " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ":")
+				app.palette.openPrompt(titleTxt, function(txt)
+					app.sendChat(txt)
+				end, {
+					placeholder = twoPlayerMode and "Type a message to your opponent..." or "Nice move! / Good luck!",
+				})
+			end
+		end)
+		sayBtn.Name = "QuickChat_Say"
+		sayBtn.TextSize = 10
+
 		local moveScroll = Instance.new("ScrollingFrame")
 		moveScroll.Name = "MoveList"
-		moveScroll.Size = UDim2.new(1, 0, 1, -178)
-		moveScroll.Position = UDim2.fromOffset(0, 80)
+		moveScroll.Size = UDim2.new(1, 0, 1, -248)
+		moveScroll.Position = UDim2.fromOffset(0, 152)
 		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		moveScroll.BorderSizePixel = 0
 		moveScroll.ScrollBarThickness = 5
@@ -7498,6 +10525,17 @@ function M.mount(context)
 		btnLayout.CellSize = UDim2.new(0.32, 0, 0, 29)
 		btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
 		btnLayout.Parent = btnGrid
+
+		tabButtons._layout.playModeRow = playModeRow
+		tabButtons._layout.eloRow = eloRow
+		tabButtons._layout.tcRow = tcRow
+		tabButtons._layout.quickChatRow = quickChatRow
+		tabButtons._layout.moveScroll = moveScroll
+		tabButtons._layout.btnLayout = btnLayout
+		tabButtons._layout.eloPills = eloPills
+		tabButtons._layout.tcPills = tcPills
+		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playRelayBtn }
+		tabButtons._layout.sayBtn = sayBtn
 
 		makeStyledButton = function(parentFrame, label, onClick)
 			local b = makeRoundButton(parentFrame, label, UDim2.fromScale(1, 1), nil, onClick, true)
@@ -7587,6 +10625,123 @@ function M.mount(context)
 		end
 	end
 
+	local function pushChatLog(fromName, text, kind)
+		botPrefs.chatLog[#botPrefs.chatLog + 1] = {
+			from = tostring(fromName or "System"),
+			text = tostring(text or ""),
+			kind = kind or "system",
+		}
+		if #botPrefs.chatLog > 40 then
+			table.remove(botPrefs.chatLog, 1)
+		end
+	end
+
+	local function refreshBotCard()
+		local qcPool = twoPlayerMode and Engine.Bots.QUICK_CHATS or Engine.Coaches.QUICK_CHATS
+		for i = 1, #botPrefs.quickBtns do
+			local btn = botPrefs.quickBtns[i]
+			if btn and qcPool[i] then
+				btn.Text = qcPool[i].short
+			end
+		end
+
+		if twoPlayerMode then
+			if botPrefs.avatar then
+				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
+				botPrefs.avatar.Text = "2P"
+			end
+			if botPrefs.nameLbl then
+				local modeTag = relay.enabled and (relay.mode == "file" and "Local 2P" or "Live Relay") or "Offline 2P"
+				botPrefs.nameLbl.Text = string.format("Room: %s · %s Chat", tostring(relay.roomId or "default"), modeTag)
+			end
+			if botPrefs.switchBtn then
+				botPrefs.switchBtn.Visible = false
+			end
+			if botPrefs.renameBtn then
+				botPrefs.renameBtn.Text = "Room"
+			end
+			if botPrefs.muteBtn then
+				botPrefs.muteBtn.Text = botPrefs.muted and "Muted" or "Chat ON"
+			end
+			if botPrefs.msgLbl then
+				if botPrefs.muted then
+					botPrefs.msgLbl.Text = "(Chat muted — click 'Chat ON' to enable)"
+				elseif botPrefs.relayChatText ~= "" then
+					botPrefs.msgLbl.Text = botPrefs.relayChatText
+				else
+					botPrefs.msgLbl.Text = relay.enabled
+						and "Click GL!, Nice!, or Say... to talk live with your opponent!"
+						or "Configure Relay URL or Local File Relay to chat live!"
+				end
+			end
+			return
+		end
+
+		local c = botPrefs.coach
+		local custom = botPrefs.customCoachNames[c.id]
+		local cName = Engine.Coaches.displayName(c, custom)
+		if botPrefs.avatar then
+			botPrefs.avatar.BackgroundColor3 = Win.color3(c.color)
+			botPrefs.avatar.Text = (custom and custom ~= "" and custom:sub(1, 1):upper()) or c.badge
+		end
+		if botPrefs.nameLbl then
+			botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s", cName, c.title)
+		end
+		if botPrefs.switchBtn then
+			botPrefs.switchBtn.Visible = true
+		end
+		if botPrefs.renameBtn then
+			botPrefs.renameBtn.Text = "Rename"
+		end
+		if botPrefs.muteBtn then
+			botPrefs.muteBtn.Text = botPrefs.muted and "Muted" or "Chat ON"
+		end
+		if botPrefs.msgLbl then
+			botPrefs.msgLbl.Text = botPrefs.muted and "(Coach messages muted — click 'Chat ON' to enable)" or (botPrefs.lastMessage or "")
+		end
+	end
+
+	local function emitCoachReaction(event, ctx)
+		if not botPrefs or not botPrefs.coach then return nil end
+		local args = {}
+		if type(ctx) == "table" then
+			for k, v in pairs(ctx) do args[k] = v end
+		end
+		args.customName = botPrefs.customCoachNames[botPrefs.coach.id]
+		args.botName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+		args.botElo = botPrefs.bot.elo
+		args.ply = args.ply or #historyMoves
+		local msg = Engine.Coaches.comment(botPrefs.coach, event, args)
+		if msg and msg ~= "" then
+			botPrefs.lastMessage = msg
+			if event ~= "greeting" then
+				local cName = Engine.Coaches.displayName(botPrefs.coach, args.customName)
+				pushChatLog("Coach " .. cName, msg, "coach")
+			end
+			refreshBotCard()
+		end
+		return msg
+	end
+
+	local function emitBotBanter(event, ctx)
+		if not botPrefs or not botPrefs.bot or twoPlayerMode then return nil end
+		local args = {}
+		if type(ctx) == "table" then
+			for k, v in pairs(ctx) do args[k] = v end
+		end
+		args.customName = botPrefs.customNames[botPrefs.bot.id]
+		args.ply = args.ply or #historyMoves
+		local msg, bucket = Engine.Bots.react(botPrefs.bot, event, args)
+		if msg and msg ~= "" then
+			botPrefs.lastBotLine = msg
+			if event ~= "greeting" then
+				local bName = Engine.Bots.displayName(botPrefs.bot, args.customName)
+				pushChatLog(bName, msg, "bot")
+			end
+		end
+		return msg, bucket
+	end
+
 	local function enforceRelayFairPlay(quiet)
 		if isRelayFairPlayLocked() and analysisMode then
 			analysisMode = false
@@ -7674,7 +10829,9 @@ function M.mount(context)
 			modeLabel = card and string.format("%s · SRS Lv %d · Streak %d", repState.course.eco, card.level or 0, card.streak or 0) or repState.course.eco
 		else
 			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
-			modeLabel = string.format("You: %s | Bot: %s", youColor, presetObj.label)
+			local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+			modeLabel = string.format("You: %s | vs %s (~%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, coachDisplay)
 		end
 
 		local whiteEval = (cur.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
@@ -7938,6 +11095,9 @@ function M.mount(context)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
+							if not twoPlayerMode then
+								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.WHITE), result = "0-1", ply = #historyMoves })
+							end
 							syncBoard()
 							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Review Game" or "White flagged — 0-1")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
@@ -7950,6 +11110,9 @@ function M.mount(context)
 						if blackClock <= 0 then
 							clockExpiredResult = "1-0"
 							playSound("gameover")
+							if not twoPlayerMode then
+								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.BLACK), result = "1-0", ply = #historyMoves })
+							end
 							syncBoard()
 							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Review Game" or "Black flagged — 1-0")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
@@ -8012,6 +11175,12 @@ function M.mount(context)
 			local fen = Engine.toFEN(pos)
 			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
 			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
+			if not twoPlayerMode and not analysisMode and not endgameDrill then
+				local pWon = nil
+				if result == "1-0" then pWon = (humanSide == Engine.WHITE)
+				elseif result == "0-1" then pWon = (humanSide == Engine.BLACK) end
+				emitCoachReaction("gameover", { playerWon = pWon, result = result, ply = #historyMoves })
+			end
 			if wasLocked then
 				notify(string.format("Game Over (%s) — Fair Play unlocked! Click Analyze Game", tostring(result)))
 			else
@@ -9363,8 +12532,39 @@ function M.mount(context)
 			botThinking = false
 			lastTelemetry = { score = score or 0, depth = depth or 0, nodes = nodes or 0 }
 			if best then
+				local botCap = best.cap or 0
+				local botPromo = (best.promo and best.promo ~= 0)
+				local botCastle = (best.flag == "k" or best.flag == "q")
 				local san = commitMove(best)
-				notify(string.format("Bot played %s (d%d, %d nodes)", san, depth or 0, nodes or 0))
+				local stAfter = Engine.gameStatus(pos, repCounts)
+				local dName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				if stAfter ~= "checkmate" and stAfter ~= "stalemate" and stAfter ~= "insufficient" and stAfter ~= "threefold" and stAfter ~= "fifty-move" then
+					local prevEval = botPrefs.prevBotScore
+					botPrefs.prevBotScore = score or 0
+					if prevEval and (score or 0) <= -240 and prevEval >= -40 and not botPrefs.muted then
+						emitCoachReaction("bot_blunder", { ply = #historyMoves })
+					end
+					local op = Engine.detectOpening(historyMoves, startFEN)
+					local opName = (op and op.name and op.name ~= "Starting Position") and op.name or nil
+					local opChanged = (opName ~= nil and opName ~= botPrefs.lastOpeningName)
+					if opName then botPrefs.lastOpeningName = opName end
+					local banter = emitBotBanter("bot_move", {
+						botScore = score or 0,
+						prevBotScore = prevEval,
+						isCheck = (stAfter == "check"),
+						isCastle = botCastle,
+						promoted = botPromo,
+						capturedType = (botCap ~= 0) and Engine.typeOf(botCap) or nil,
+						openingName = opName,
+						openingChanged = opChanged,
+						ply = #historyMoves,
+					})
+					if banter and not botPrefs.muted then
+						notify(string.format("%s (%s): %s", dName, san, banter))
+					else
+						notify(string.format("%s played %s (d%d, %d nodes)", dName, san, depth or 0, nodes or 0))
+					end
+				end
 				executeQueuedPremove()
 			else
 				syncBoard()
@@ -9456,8 +12656,7 @@ function M.mount(context)
 		spawnTask(function()
 			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
 				local _, ended = Engine.gameStatus(pos, repCounts)
-				if ended or clockExpiredResult then break end
-				if humanSide == 0 or pos.side ~= humanSide then
+				if not ended and not clockExpiredResult and (humanSide == 0 or pos.side ~= humanSide) then
 					local mv = relay.pollMove(#historyMoves)
 					if not app.alive or myRelay ~= relayToken then break end
 					if mv and mv.uci then
@@ -9466,6 +12665,23 @@ function M.mount(context)
 							local san = commitMove(matched)
 							notify("Opponent played " .. san)
 							executeQueuedPremove()
+						end
+					end
+				end
+				if type(relay.pollChat) == "function" then
+					local incoming = relay.pollChat()
+					if not app.alive or myRelay ~= relayToken then break end
+					if type(incoming) == "table" and #incoming > 0 then
+						for i = 1, #incoming do
+							local m = incoming[i]
+							local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+							local line = string.format("%s: %s", sender, tostring(m.text or ""))
+							pushChatLog(sender, m.text, "opponent")
+							botPrefs.relayChatText = line
+						end
+						refreshBotCard()
+						if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+							notify(botPrefs.relayChatText)
 						end
 					end
 				end
@@ -9870,6 +13086,10 @@ function M.mount(context)
 		end
 
 		-- 5. Normal / Analysis / Endgame / 2P Relay move handler
+		local userCap = move.cap or 0
+		local userPromo = (move.promo and move.promo ~= 0)
+		local userCastle = (move.flag == "k" or move.flag == "q")
+		local preMovePos = (not analysisMode and not twoPlayerMode) and Engine.clone(pos) or nil
 		local san, result = commitMove(move)
 		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
@@ -9883,8 +13103,56 @@ function M.mount(context)
 				notify(ok and ("Sent " .. san .. " to relay") or ("Relay error: " .. tostring(errMsg)))
 			end)
 			if not result then startRelayPoller() end
-		elseif not result and not twoPlayerMode then
-			triggerBotMove()
+		elseif not twoPlayerMode then
+			local postMovePos = Engine.clone(pos)
+			local stAfterUser = Engine.gameStatus(postMovePos, repCounts)
+			local op = Engine.detectOpening(historyMoves, startFEN)
+			local opName = (op and op.name and op.name ~= "Starting Position") and op.name or nil
+			local myPly = #historyMoves
+			local myMoveToken = searchToken
+			spawnTask(function()
+				if not app.alive or myMoveToken ~= searchToken then return end
+				local ev = preMovePos and Engine.Coaches.evaluateMove(Engine, preMovePos, move, postMovePos, {
+					ply = myPly,
+					weights = currentWeights,
+					repCounts = repCounts,
+					maxDepth = 4,
+					timeLimit = 0.14,
+					maxNodes = 4500,
+				}) or nil
+				if not app.alive or myMoveToken ~= searchToken then return end
+				if ev then
+					ev.openingName = opName
+					ev.isCheck = (stAfterUser == "check")
+					ev.isCastle = userCastle
+					ev.promoted = userPromo
+					ev.capturedType = (userCap ~= 0) and Engine.typeOf(userCap) or nil
+					ev.ply = myPly
+					botPrefs.lastCoachEval = ev
+					if ev.classId == "brilliant" or ev.classId == "great" or ev.classId == "best" or ev.classId == "excellent" or ev.classId == "book" then
+						botPrefs.coachStreak = (botPrefs.coachStreak or 0) + 1
+					else
+						botPrefs.coachStreak = 0
+					end
+					local activeClock = (tcObj.base and tcObj.base > 0) and ((humanSide == Engine.WHITE) and whiteClock or blackClock) or nil
+					if not result then
+						emitCoachReaction("move_eval", {
+							evalRes = ev,
+							openingName = opName,
+							isCheck = ev.isCheck,
+							isCastle = ev.isCastle,
+							promoted = ev.promoted,
+							capturedType = ev.capturedType,
+							streak = botPrefs.coachStreak,
+							clockSec = activeClock,
+							ply = myPly,
+						})
+					end
+				end
+				if not result and not endgameDrill then
+					triggerBotMove()
+				end
+			end)
 		end
 	end
 
@@ -9925,6 +13193,11 @@ function M.mount(context)
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
 		analysisLineText = ""
+		botPrefs.prevBotScore = nil
+		botPrefs.lastCoachEval = nil
+		botPrefs.coachStreak = 0
+		botPrefs.lastBotLine = ""
+		botPrefs.lastOpeningName = nil
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
@@ -9933,9 +13206,10 @@ function M.mount(context)
 		else
 			relay.lastPly = 0
 		end
+		emitCoachReaction("greeting", { ply = 1 })
 		syncBoard()
 		startClockLoop()
-		notify("Started new game")
+		notify("Started new game vs " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]))
 		if twoPlayerMode then
 			startRelayPoller()
 		elseif not analysisMode and pos.side ~= humanSide then
@@ -9982,6 +13256,9 @@ function M.mount(context)
 		local losingSide = twoPlayerMode and pos.side or humanSide
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
+		if not twoPlayerMode then
+			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
+		end
 		syncBoard()
 		local msg = (twoPlayerMode and relay.enabled)
 			and string.format("Resigned (%s) — Fair Play unlocked! Click Analyze Game", manualGameResult)
@@ -10009,6 +13286,7 @@ function M.mount(context)
 			relayToken = relayToken + 1
 			notify("Mode: Player vs Bot")
 		end
+		refreshBotCard()
 		syncBoard()
 	end
 
@@ -10152,13 +13430,210 @@ function M.mount(context)
 		notify("No more notable moves in that direction")
 	end
 
-	function app.setPreset(presetId)
-		local p = Engine.preset(presetId)
-		currentPreset = p.id
+	function app.setBot(botIdOrIdx)
+		local b = Engine.Bots.get(botIdOrIdx)
+		botPrefs.bot = b
+		currentPreset = Engine.preset(b.preset).id
+		currentWeights = Mods.getWeights(b.weights or "balanced")
+		gambitBook = (b.gambitBook == true)
+		vault.setSetting("botId", b.id)
 		vault.setSetting("preset", currentPreset)
+		vault.setSetting("weights", currentWeights.id)
+		vault.setSetting("gambitBook", gambitBook)
+		botPrefs.prevBotScore = nil
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
 		updateSidebar(pos)
 		if refreshPlayPills then refreshPlayPills() end
-		notify("Difficulty: " .. p.label)
+		local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+		notify(string.format("Opponent: %s (~%d · %s)", dName, b.elo, b.title))
+		return b
+	end
+
+	function app.setBotName(newName)
+		local b = botPrefs.bot
+		local clean = tostring(newName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" or clean == b.name then
+			botPrefs.customNames[b.id] = nil
+		else
+			botPrefs.customNames[b.id] = clean
+		end
+		vault.setSetting("customBotNames", botPrefs.customNames)
+		updateSidebar(pos)
+		local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+		notify("Opponent renamed to: " .. dName)
+		return dName
+	end
+
+	function app.setCoach(coachIdOrIdx)
+		local c = Engine.Coaches.get(coachIdOrIdx)
+		botPrefs.coach = c
+		vault.setSetting("coachId", c.id)
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
+		updateSidebar(pos)
+		local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+		notify(string.format("Coach: %s (1950+ Expert · %s)", cName, c.title))
+		return c
+	end
+
+	function app.setCoachName(newName)
+		local c = botPrefs.coach
+		local clean = tostring(newName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" or clean == c.name then
+			botPrefs.customCoachNames[c.id] = nil
+		else
+			botPrefs.customCoachNames[c.id] = clean
+		end
+		vault.setSetting("customCoachNames", botPrefs.customCoachNames)
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
+		updateSidebar(pos)
+		local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+		notify("Coach renamed to: " .. cName)
+		return cName
+	end
+
+	function app.askCoach(questionText)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Coach advice disabled during active 2P Relay")
+			return false, "fair-play-lock"
+		end
+		if (lessonState and lessonState.active) or (repState and repState.active and repState.mode == "drill") or (puzzleState and puzzleState.active and not puzzleState.solved) then
+			showHintArrow()
+			return true
+		end
+		local targetPos = (reviewIdx ~= nil) and select(1, buildPositionAt(reviewIdx)) or pos
+		local _, ended = Engine.gameStatus(targetPos, (reviewIdx == nil) and repCounts or nil)
+		if ended then
+			local msg = emitCoachReaction("gg", { ply = #historyMoves + 1 })
+			return true, msg
+		end
+		local ana = Engine.analyze(targetPos, {
+			preset = Engine.Coaches.MODEL_PRESET,
+			maxDepth = 5,
+			timeLimit = 0.25,
+			maxNodes = 10000,
+			weights = currentWeights,
+			repCounts = (reviewIdx == nil) and repCounts or nil,
+		})
+		if not ana or not ana.bestSAN then return false end
+		local sc = ana.score or 0
+		local evalText
+		if math.abs(sc) >= 900000 then
+			evalText = (sc > 0 and "+M" or "-M") .. tostring(math.ceil(math.max(1, 1000000 - math.abs(sc)) / 2))
+		else
+			evalText = string.format("%+.2f", sc / 100)
+		end
+		local pvText = (ana.pvSAN and #ana.pvSAN > 0) and table.concat(ana.pvSAN, " ", 1, math.min(4, #ana.pvSAN)) or ana.bestSAN
+		local tip = (sc >= 900000) and "Forcing checkmate on the board!"
+			or (ana.bestMove and (ana.bestMove.cap or 0) ~= 0 and "Captures material cleanly.")
+			or (ana.bestMove and (ana.bestMove.flag == "k" or ana.bestMove.flag == "q") and "Secures King safety.")
+			or "Improves piece activity and central control."
+		local msg = emitCoachReaction("advice", {
+			bestSAN = ana.bestSAN,
+			evalText = evalText,
+			pvText = pvText,
+			tip = tip,
+			text = questionText,
+			ply = #historyMoves + 1,
+		})
+		if ana.bestMove and boardView then
+			boardView.setArrow(ana.bestMove.from, ana.bestMove.to, botPrefs.coach.color)
+		end
+		if msg and not botPrefs.muted then
+			local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+			notify(string.format("Coach %s: %s", cName, msg))
+		end
+		return { message = msg, analysis = ana }
+	end
+
+	function app.toggleBotChat(flag)
+		botPrefs.muted = (flag ~= nil) and (flag == true) or (not botPrefs.muted)
+		vault.setSetting("botChatMuted", botPrefs.muted)
+		refreshBotCard()
+		notify(botPrefs.muted and "Coach & Chat messages muted" or "Coach & Chat messages enabled")
+		return not botPrefs.muted
+	end
+	app.toggleCoachChat = app.toggleBotChat
+
+	function app.sendChat(text, quickId)
+		local clean = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" then return false end
+		if twoPlayerMode then
+			local sender = (relay.playerId and relay.playerId ~= "") and relay.playerId or "You"
+			pushChatLog(sender, clean, "you")
+			botPrefs.relayChatText = "You: " .. clean
+			refreshBotCard()
+			if relay.enabled and type(relay.sendChat) == "function" then
+				spawnTask(function()
+					local ok, resOrErr = relay.sendChat(clean, { quickId = quickId })
+					notify(ok and ("Sent: " .. clean) or ("Chat relay error: " .. tostring(resOrErr)))
+				end)
+			else
+				notify("Chat (offline 2P): " .. clean)
+			end
+			return true
+		end
+		pushChatLog("You", clean, "you")
+		local low = clean:lower()
+		if quickId == "ask_plan" or low:find("plan", 1, true) or low:find("best", 1, true) or low:find("hint", 1, true) or low:find("what should", 1, true) then
+			local res = app.askCoach(clean)
+			return true, type(res) == "table" and res.message or botPrefs.lastMessage
+		end
+		local reply = emitCoachReaction("player_chat", {
+			text = clean,
+			quickId = quickId,
+			lastEval = botPrefs.lastCoachEval,
+			ply = #historyMoves + 1,
+		})
+		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+		if reply and not botPrefs.muted then
+			notify(string.format("Coach %s: %s", cName, reply))
+		end
+		return true, reply
+	end
+
+	function app.pollChatNow()
+		if not twoPlayerMode or not relay.enabled or type(relay.pollChat) ~= "function" then
+			return {}
+		end
+		local incoming = relay.pollChat()
+		if type(incoming) == "table" and #incoming > 0 then
+			for i = 1, #incoming do
+				local m = incoming[i]
+				local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+				pushChatLog(sender, m.text, "opponent")
+				botPrefs.relayChatText = string.format("%s: %s", sender, tostring(m.text or ""))
+			end
+			refreshBotCard()
+			if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+				notify(botPrefs.relayChatText)
+			end
+		end
+		return incoming or {}
+	end
+
+	function app.getChatHistory()
+		local copy = {}
+		for i = 1, #botPrefs.chatLog do
+			copy[i] = botPrefs.chatLog[i]
+		end
+		return copy
+	end
+
+	function app.setPreset(presetId)
+		local p = Engine.preset(presetId)
+		local b = Engine.Bots.forPreset(p.id)
+		botPrefs.bot = b
+		currentPreset = p.id
+		currentWeights = Mods.getWeights(b.weights or "balanced")
+		gambitBook = (b.gambitBook == true)
+		vault.setSetting("botId", b.id)
+		vault.setSetting("preset", currentPreset)
+		vault.setSetting("weights", currentWeights.id)
+		vault.setSetting("gambitBook", gambitBook)
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
+		updateSidebar(pos)
+		if refreshPlayPills then refreshPlayPills() end
+		notify(string.format("Opponent: %s (%s)", Engine.Bots.displayName(b, botPrefs.customNames[b.id]), p.label))
 	end
 
 	function app.setTimeControl(tcId)
@@ -10530,6 +14005,32 @@ function M.mount(context)
 			humanSide = humanSide,
 			flipped = flipped,
 			preset = currentPreset,
+			moveCount = #historyMoves,
+			fullscreen = win.isFullscreen and win.isFullscreen() or false,
+			bot = {
+				id = botPrefs.bot.id,
+				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
+				defaultName = botPrefs.bot.name,
+				elo = botPrefs.bot.elo,
+				title = botPrefs.bot.title,
+				lastMessage = botPrefs.lastMessage,
+				lastBotLine = botPrefs.lastBotLine,
+				relayChatText = botPrefs.relayChatText,
+				chatCount = #botPrefs.chatLog,
+				chatMuted = botPrefs.muted,
+			},
+			coach = {
+				id = botPrefs.coach.id,
+				name = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]),
+				defaultName = botPrefs.coach.name,
+				title = botPrefs.coach.title,
+				modelPreset = Engine.Coaches.MODEL_PRESET,
+				modelElo = Engine.Coaches.MODEL_ELO,
+				lastMessage = botPrefs.lastMessage,
+				lastEval = botPrefs.lastCoachEval,
+				streak = botPrefs.coachStreak,
+				chatMuted = botPrefs.muted,
+			},
 			analysisMode = analysisMode,
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
@@ -10649,6 +14150,36 @@ function M.mount(context)
 	refreshAnalyzeButtonStyle()
 
 	-- Command Palette submenus & full command registry
+	local function buildCoachSubmenu()
+		local sub = {}
+		for _, c in ipairs(Engine.Coaches.list()) do
+			local curTag = (botPrefs.coach.id == c.id) and " [ACTIVE]" or ""
+			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+			sub[#sub + 1] = {
+				category = "1950+ AI",
+				label = string.format("Coach %s — %s%s", cName, c.title, curTag),
+				keywords = "coach personality mentor expert sunny marco nadia rex " .. c.id .. " " .. c.name .. " " .. cName,
+				run = function() app.setCoach(c.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildBotSubmenu()
+		local sub = {}
+		for _, b in ipairs(Engine.Bots.list()) do
+			local curTag = (botPrefs.bot.id == b.id) and " [ACTIVE]" or ""
+			local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+			sub[#sub + 1] = {
+				category = "~" .. tostring(b.elo),
+				label = string.format("%s — %s%s", dName, b.title, curTag),
+				keywords = "bot opponent persona " .. b.id .. " " .. b.name .. " " .. dName .. " " .. b.title,
+				run = function() app.setBot(b.id) end,
+			}
+		end
+		return sub
+	end
+
 	local function buildLevelSubmenu()
 		local sub = {}
 		for _, preset in ipairs(Engine.PRESETS) do
@@ -10761,7 +14292,33 @@ function M.mount(context)
 				end
 				return out
 			end },
+			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex)...", keywords = "coach mentor personality sunny marco nadia rex expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
+			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
+			{ category = "Bots", label = "Choose Opponent Bot (Pip, Milo, Sora, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip milo sora vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
+			{ category = "Bots", label = "Rename Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")...", keywords = "rename bot custom name nickname", prompt = { title = "Enter custom name for " .. botPrefs.bot.name .. " (blank resets)", initial = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]), placeholder = botPrefs.bot.name, submit = app.setBotName } },
+			{ category = "Bots", label = botPrefs.muted and "Chat: Unmute Coach & 2P Chat Messages" or "Chat: Mute Coach & 2P Chat Messages", keywords = "coach bot chat mute banter messages relay", run = function() app.toggleBotChat() end },
+			{ category = "Chat", label = "Chat: Send Message (Ask Coach or Talk in 2P Relay)...", keywords = "chat say talk message relay opponent coach", prompt = { title = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Ask Coach " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ":"), placeholder = twoPlayerMode and "Good luck, have fun!" or "What's the best plan here?", submit = function(txt) app.sendChat(txt) end } },
+			{ category = "Chat", label = "Chat: Quick Chat Presets...", keywords = "quick chat plan why glhf nice oops gg emote", submenu = function()
+				local q = {}
+				local pool = twoPlayerMode and Engine.Bots.QUICK_CHATS or Engine.Coaches.QUICK_CHATS
+				for _, qc in ipairs(pool) do
+					q[#q + 1] = { category = "Quick Chat", label = qc.short .. " — " .. qc.text, run = function() app.sendChat(qc.text, qc.id) end }
+				end
+				return q
+			end },
+			{ category = "Chat", label = string.format("Chat: View Recent Chat Log (%d messages)...", #botPrefs.chatLog), keywords = "chat log history transcript messages", submenu = function()
+				if #botPrefs.chatLog == 0 then
+					return { { category = "Chat", label = "(No chat messages yet)", run = function() end } }
+				end
+				local out = {}
+				for i = #botPrefs.chatLog, 1, -1 do
+					local c = botPrefs.chatLog[i]
+					out[#out + 1] = { category = c.from, label = c.text, run = function() notify(c.from .. ": " .. c.text) end }
+				end
+				return out
+			end },
 			{ category = "Analysis", label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag, keywords = "analyze engine eval pv arrow stockfish fairplay", run = app.toggleAnalysis },
 			{ category = "Analysis", label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag, keywords = "analyze game review accuracy brilliant great blunder mistake book", run = app.reviewGame },
 			{ category = "Analysis", label = "Review: Jump to Next Key Move (!! / ! / ? / ??)", keywords = "next blunder mistake brilliant great jump review", run = function() app.stepError(1) end },
@@ -10815,15 +14372,18 @@ function M.mount(context)
 			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
 			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
 			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },
-			{ category = "Relay", label = "Poll Opponent Move Now", keywords = "sync fetch network", run = function()
+			{ category = "Relay", label = "Poll Opponent Move & Chat Now", keywords = "sync fetch network chat", run = function()
 				if not relay.enabled then notify("Relay not configured") return end
 				spawnTask(function()
 					local mv, rerr = relay.pollMove(#historyMoves)
 					if mv and mv.uci then
 						local matched = Engine.matchUCI(pos, mv.uci)
-						if matched then commitMove(matched); notify("Applied relay move: " .. mv.uci); return end
+						if matched then commitMove(matched); notify("Applied relay move: " .. mv.uci) end
 					end
-					notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move yet")
+					local chats = app.pollChatNow()
+					if (not mv or not mv.uci) and (#chats == 0) then
+						notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move or chat yet")
+					end
 				end)
 			end },
 		}
@@ -10841,8 +14401,131 @@ function M.mount(context)
 		for _, wt in ipairs(Mods.listWeights()) do
 			cmds[#cmds + 1] = { category = "PST Mod", label = "Eval Weights: " .. (wt.name or wt.id), keywords = "pst evaluation weights mod " .. wt.id, run = function() app.setWeights(wt.id) end }
 		end
+		cmds[#cmds + 1] = { category = "Window", label = (win.isFullscreen and win.isFullscreen()) and "Window: Exit Fullscreen (F11)" or "Window: Maximize Fullscreen (F11)", keywords = "fullscreen maximize resize big fit screen f11", run = function() app.toggleFullscreen() end }
 		cmds[#cmds + 1] = { category = "System", label = "Unload Chess Client Cleanly", keywords = "exit quit close destroy", run = app.unload }
 		return cmds
+	end
+
+	local function applyFullscreenLayout(isFull)
+		local L = tabButtons._layout or {}
+		if L.topNav then
+			L.topNav.Size = UDim2.new(1, -24, 0, isFull and 42 or 34)
+		end
+		if tabStrip then
+			tabStrip.Size = UDim2.new(1, isFull and -112 or -96, 1, isFull and -8 or -6)
+			tabStrip.Position = UDim2.fromOffset(4, isFull and 4 or 3)
+		end
+		if L.guideBtn then
+			L.guideBtn.Size = UDim2.fromOffset(isFull and 96 or 82, isFull and 32 or 26)
+			L.guideBtn.Position = UDim2.new(1, isFull and -102 or -86, 0.5, isFull and -16 or -13)
+			L.guideBtn.TextSize = isFull and 13 or 11
+		end
+		for _, t in ipairs(TABS) do
+			local tb = tabButtons[t.id]
+			if tb and tb.btn then
+				tb.btn.TextSize = isFull and 13 or 11
+			end
+		end
+		if L.leftPane then
+			L.leftPane.Size = UDim2.new(isFull and 0.62 or 0.57, isFull and -16 or -14, 1, isFull and -62 or -54)
+			L.leftPane.Position = UDim2.fromOffset(12, isFull and 54 or 46)
+		end
+		if L.evalBarBg then
+			L.evalBarBg.Size = UDim2.new(0, isFull and 20 or 14, 1, -4)
+		end
+		if boardHolder then
+			boardHolder.Size = UDim2.new(1, isFull and -28 or -20, 1, 0)
+			boardHolder.Position = UDim2.fromOffset(isFull and 28 or 20, 0)
+		end
+		if L.rightPane then
+			L.rightPane.Size = UDim2.new(isFull and 0.38 or 0.43, isFull and -12 or -14, 1, isFull and -62 or -54)
+			L.rightPane.Position = UDim2.new(isFull and 0.62 or 0.57, isFull and 0 or 4, 0, isFull and 54 or 46)
+		end
+		statusTitle.Size = UDim2.new(1, 0, 0, isFull and 26 or 20)
+		statusTitle.TextSize = isFull and 18 or 14
+		metaLabel.Size = UDim2.new(1, 0, 0, isFull and 30 or 26)
+		metaLabel.Position = UDim2.fromOffset(0, isFull and 26 or 20)
+		metaLabel.TextSize = isFull and 13 or 11
+		openingLabel.Size = UDim2.new(1, 0, 0, isFull and 20 or 17)
+		openingLabel.Position = UDim2.fromOffset(0, isFull and 56 or 46)
+		openingLabel.TextSize = isFull and 14 or 11
+		clockCapLabel.Size = UDim2.new(1, 0, 0, isFull and 30 or 26)
+		clockCapLabel.Position = UDim2.fromOffset(0, isFull and 76 or 64)
+		clockCapLabel.TextSize = isFull and 13 or 10
+		toastLabel.Size = UDim2.new(1, 0, 0, isFull and 28 or 22)
+		toastLabel.Position = UDim2.fromOffset(0, isFull and 108 or 91)
+		toastLabel.TextSize = isFull and 13 or 10
+		reviewSummaryLabel.Size = UDim2.new(1, -10, 0, isFull and 40 or 34)
+		reviewSummaryLabel.TextSize = isFull and 12 or 10
+		evalGraphFrame.Position = UDim2.fromOffset(5, isFull and 44 or 38)
+		if L.playModeRow then L.playModeRow.Size = UDim2.new(1, 0, 0, isFull and 30 or 24) end
+		if L.eloRow then
+			L.eloRow.Size = UDim2.new(1, 0, 0, isFull and 26 or 22)
+			L.eloRow.Position = UDim2.fromOffset(0, isFull and 34 or 28)
+		end
+		if L.tcRow then
+			L.tcRow.Size = UDim2.new(1, 0, 0, isFull and 26 or 22)
+			L.tcRow.Position = UDim2.fromOffset(0, isFull and 64 or 54)
+		end
+		for _, b in ipairs(L.playBtns or {}) do b.TextSize = isFull and 13 or 11 end
+		for _, entry in pairs(L.eloPills or {}) do entry.btn.TextSize = isFull and 12 or 10 end
+		for _, entry in pairs(L.tcPills or {}) do entry.btn.TextSize = isFull and 12 or 10 end
+		if botPrefs.card then
+			botPrefs.card.Size = UDim2.new(1, 0, 0, isFull and 54 or 42)
+			botPrefs.card.Position = UDim2.fromOffset(0, isFull and 94 or 80)
+		end
+		if botPrefs.avatar then
+			botPrefs.avatar.Size = UDim2.fromOffset(isFull and 38 or 28, isFull and 38 or 28)
+			botPrefs.avatar.Position = UDim2.fromOffset(isFull and 8 or 6, isFull and 8 or 7)
+			botPrefs.avatar.TextSize = isFull and 16 or 13
+		end
+		if botPrefs.nameLbl then
+			botPrefs.nameLbl.Size = UDim2.new(1, isFull and -200 or -180, 0, isFull and 18 or 14)
+			botPrefs.nameLbl.Position = UDim2.fromOffset(isFull and 52 or 40, isFull and 4 or 3)
+			botPrefs.nameLbl.TextSize = isFull and 13 or 10
+		end
+		if botPrefs.msgLbl then
+			botPrefs.msgLbl.Size = UDim2.new(1, isFull and -58 or -46, 0, isFull and 30 or 23)
+			botPrefs.msgLbl.Position = UDim2.fromOffset(isFull and 52 or 40, isFull and 22 or 17)
+			botPrefs.msgLbl.TextSize = isFull and 12 or 10
+		end
+		if L.quickChatRow then
+			L.quickChatRow.Size = UDim2.new(1, 0, 0, isFull and 28 or 22)
+			L.quickChatRow.Position = UDim2.fromOffset(0, isFull and 152 or 126)
+		end
+		for _, qBtn in ipairs(botPrefs.quickBtns or {}) do qBtn.TextSize = isFull and 12 or 10 end
+		if L.sayBtn then L.sayBtn.TextSize = isFull and 12 or 10 end
+		if L.moveScroll then
+			L.moveScroll.Position = UDim2.fromOffset(0, isFull and 186 or 152)
+			L.moveScroll.Size = UDim2.new(1, 0, 1, isFull and -304 or -248)
+		end
+		moveText.TextSize = isFull and 14 or 11
+		reviewBar.Size = UDim2.new(1, 0, 0, isFull and 30 or 24)
+		reviewBar.Position = UDim2.new(0, 0, 1, isFull and -112 or -94)
+		for _, ch in ipairs(reviewBar:GetChildren()) do
+			if ch.ClassName == "TextButton" then ch.TextSize = isFull and 13 or 11 end
+		end
+		btnGrid.Size = UDim2.new(1, 0, 0, isFull and 76 or 64)
+		btnGrid.Position = UDim2.new(0, 0, 1, isFull and -78 or -66)
+		for _, ch in ipairs(btnGrid:GetChildren()) do
+			if ch.ClassName == "TextButton" then ch.TextSize = isFull and 13 or 11 end
+		end
+		if L.btnLayout then
+			L.btnLayout.CellSize = UDim2.new(0.32, 0, 0, isFull and 35 or 29)
+		end
+		refreshReviewPanel()
+	end
+
+	function app.toggleFullscreen(flag)
+		if not win or not win.setFullscreen then return false end
+		local nextState = (flag ~= nil) and (flag == true) or (not win.isFullscreen())
+		win.setFullscreen(nextState)
+		notify(nextState and "Fullscreen mode ON (click '><' or press F11 to restore)" or "Compact window restored")
+		return nextState
+	end
+
+	if win.onFullscreenChanged then
+		win.onFullscreenChanged(applyFullscreenLayout)
 	end
 
 	app.palette = PaletteUI.create(win, {
@@ -10860,7 +14543,9 @@ function M.mount(context)
 			if app.palette and app.palette.isOpen then return end
 			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 			local kc = input.KeyCode
-			if kc == Enum.KeyCode.Left then
+			if kc == Enum.KeyCode.F11 then
+				app.toggleFullscreen()
+			elseif kc == Enum.KeyCode.Left then
 				app.stepReview(-1)
 			elseif kc == Enum.KeyCode.Right then
 				app.stepReview(1)
@@ -10898,6 +14583,7 @@ function M.mount(context)
 	end
 
 	refreshTabStyles()
+	emitCoachReaction("greeting", { ply = 1 })
 	syncBoard()
 	startClockLoop()
 	if (not onboardingSeen) and (context.skipOnboarding ~= true) and (not twoPlayerMode) and (not analysisMode) then
@@ -11292,12 +14978,19 @@ function M.create(parent, opts)
 	local container = Instance.new("Frame")
 	container.Name = "BoardContainer"
 	container.Size = UDim2.fromScale(1, 1)
+	if Vector2 and Vector2.new then
+		container.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	container.Position = UDim2.fromScale(0.5, 0.5)
 	container.BackgroundTransparency = 1
 	container.Parent = parent
 
 	local aspect = Instance.new("UIAspectRatioConstraint")
 	aspect.AspectRatio = 1
 	aspect.DominantAxis = Enum.DominantAxis.Height
+	if Enum and Enum.AspectType and Enum.AspectType.FitWithinMaxSize then
+		aspect.AspectType = Enum.AspectType.FitWithinMaxSize
+	end
 	aspect.Parent = container
 
 	local boardFrame = Instance.new("Frame")
@@ -12888,7 +16581,7 @@ function M.createWindow(opts)
 	titleLabel.Name = "Title"
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Position = UDim2.fromOffset(14, 0)
-	titleLabel.Size = UDim2.new(1, -240, 1, 0)
+	titleLabel.Size = UDim2.new(1, -244, 1, 0)
 	titleLabel.Font = Enum.Font.GothamBold
 	titleLabel.TextSize = 14
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -12899,7 +16592,7 @@ function M.createWindow(opts)
 	local cmdBtn = Instance.new("TextButton")
 	cmdBtn.Name = "PaletteButton"
 	cmdBtn.Size = UDim2.fromOffset(122, 24)
-	cmdBtn.Position = UDim2.new(1, -196, 0.5, -12)
+	cmdBtn.Position = UDim2.new(1, -226, 0.5, -12)
 	cmdBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 	cmdBtn.BorderSizePixel = 0
 	cmdBtn.Font = Enum.Font.GothamMedium
@@ -12915,6 +16608,25 @@ function M.createWindow(opts)
 	cmdStroke.Color = M.color3(theme.border)
 	cmdStroke.Thickness = 1
 	cmdStroke.Parent = cmdBtn
+
+	local fullBtn = Instance.new("TextButton")
+	fullBtn.Name = "Fullscreen"
+	fullBtn.Size = UDim2.fromOffset(26, 24)
+	fullBtn.Position = UDim2.new(1, -96, 0.5, -12)
+	fullBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
+	fullBtn.BorderSizePixel = 0
+	fullBtn.Font = Enum.Font.GothamBold
+	fullBtn.TextSize = 11
+	fullBtn.TextColor3 = M.color3(theme.text)
+	fullBtn.Text = "[]"
+	fullBtn.Parent = header
+	local fullCorner = Instance.new("UICorner")
+	fullCorner.CornerRadius = UDim.new(0, 6)
+	fullCorner.Parent = fullBtn
+	local fullStroke = Instance.new("UIStroke")
+	fullStroke.Color = M.color3(theme.border)
+	fullStroke.Thickness = 1
+	fullStroke.Parent = fullBtn
 
 	local minBtn = Instance.new("TextButton")
 	minBtn.Name = "Minimize"
@@ -12971,6 +16683,9 @@ function M.createWindow(opts)
 	local dragStartMouse, dragStartPos, dragStartSize
 	local savedHeight = height
 	local minimized = false
+	local fullscreen = false
+	local savedBounds = { size = root.Size, pos = root.Position }
+	local fullscreenCallbacks = {}
 
 	local function clampPosition(x, y, w, h)
 		local viewSize = screen.AbsoluteSize
@@ -12982,6 +16697,7 @@ function M.createWindow(opts)
 
 	if UIS then
 		track(header.InputBegan:Connect(function(input)
+			if fullscreen then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
 				dragging = true
@@ -12991,7 +16707,7 @@ function M.createWindow(opts)
 		end))
 
 		track(grip.InputBegan:Connect(function(input)
-			if minimized then return end
+			if minimized or fullscreen then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
 				resizing = true
@@ -13001,7 +16717,7 @@ function M.createWindow(opts)
 		end))
 
 		track(UIS.InputChanged:Connect(function(input)
-			if not dragging and not resizing then return end
+			if fullscreen or (not dragging and not resizing) then return end
 			if input.UserInputType ~= Enum.UserInputType.MouseMovement
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
@@ -13042,11 +16758,69 @@ function M.createWindow(opts)
 		body = body,
 		titleLabel = titleLabel,
 		cmdButton = cmdBtn,
+		fullscreenButton = fullBtn,
+		minimizeButton = minBtn,
 		closeButton = closeBtn,
 		alive = true,
 	}
 
+	function win.isFullscreen()
+		return fullscreen
+	end
+
+	function win.setFullscreen(flag)
+		local target = (flag == true)
+		if target == fullscreen then
+			return fullscreen
+		end
+		fullscreen = target
+		if fullscreen then
+			if minimized then
+				minimized = false
+				body.Visible = true
+				minBtn.Text = "-"
+				root.Size = UDim2.fromOffset(root.AbsoluteSize.X, math.max(minH, savedHeight))
+			end
+			savedBounds = { size = root.Size, pos = root.Position }
+			dragging = false
+			resizing = false
+			root.Position = UDim2.fromOffset(0, 0)
+			root.Size = UDim2.fromScale(1, 1)
+			rootCorner.CornerRadius = UDim.new(0, 0)
+			grip.Visible = false
+			fullBtn.Text = "><"
+		else
+			local restore = savedBounds or {}
+			root.Size = restore.size or UDim2.fromOffset(width, height)
+			root.Position = restore.pos or (opts.position or UDim2.new(0.5, -math.floor(width / 2), 0.5, -math.floor(height / 2)))
+			rootCorner.CornerRadius = UDim.new(0, 10)
+			grip.Visible = not minimized
+			fullBtn.Text = "[]"
+		end
+		for i = 1, #fullscreenCallbacks do
+			pcall(fullscreenCallbacks[i], fullscreen)
+		end
+		return fullscreen
+	end
+
+	function win.toggleFullscreen()
+		return win.setFullscreen(not fullscreen)
+	end
+
+	function win.onFullscreenChanged(fn)
+		if type(fn) == "function" then
+			fullscreenCallbacks[#fullscreenCallbacks + 1] = fn
+		end
+	end
+
+	track(fullBtn.MouseButton1Click:Connect(function()
+		win.toggleFullscreen()
+	end))
+
 	track(minBtn.MouseButton1Click:Connect(function()
+		if fullscreen then
+			win.setFullscreen(false)
+		end
 		minimized = not minimized
 		if minimized then
 			savedHeight = root.AbsoluteSize.Y
@@ -13085,6 +16859,9 @@ function M.createWindow(opts)
 		cmdBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 		cmdBtn.TextColor3 = M.color3(theme.mutedText)
 		cmdStroke.Color = M.color3(theme.border)
+		fullBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
+		fullBtn.TextColor3 = M.color3(theme.text)
+		fullStroke.Color = M.color3(theme.border)
 		minBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 		minBtn.TextColor3 = M.color3(theme.text)
 		grip.TextColor3 = M.color3(theme.mutedText)
@@ -13311,7 +17088,80 @@ local function boot(explicitOpts)
 	sdk.Puzzles = Engine.Puzzles
 	sdk.Lessons = Engine.Lessons
 	sdk.Repertoire = Engine.Repertoire
+	sdk.Bots = Engine.Bots
+	sdk.Coaches = Engine.Coaches
 	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.SetCoach(coachIdOrIdx)
+		if app and app.setCoach then return app.setCoach(coachIdOrIdx) end
+		local c = Engine.Coaches.get(coachIdOrIdx)
+		vault.setSetting("coachId", c.id)
+		return c
+	end
+
+	function sdk.SetCoachName(customName)
+		if app and app.setCoachName then return app.setCoachName(customName) end
+		return false
+	end
+
+	function sdk.GetCoachChat()
+		if app and app.getState then
+			local st = app.getState()
+			return st.coach
+		end
+		return nil
+	end
+
+	function sdk.AskCoach(questionText)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.askCoach then return app.askCoach(questionText) end
+		return false, "no-ui"
+	end
+
+	function sdk.SetBot(botIdOrIdx)
+		if app and app.setBot then return app.setBot(botIdOrIdx) end
+		local b = Engine.Bots.get(botIdOrIdx)
+		vault.setSetting("botId", b.id)
+		vault.setSetting("preset", b.preset)
+		return b
+	end
+
+	function sdk.SetBotName(customName)
+		if app and app.setBotName then return app.setBotName(customName) end
+		return false
+	end
+
+	function sdk.GetBotChat()
+		if app and app.getState then
+			local st = app.getState()
+			return st.bot
+		end
+		return nil
+	end
+
+	function sdk.ToggleBotChat(flag)
+		if app and app.toggleBotChat then return app.toggleBotChat(flag) end
+		local nextMuted = (flag ~= nil) and (flag == true) or (not vault.getSetting("botChatMuted", false))
+		vault.setSetting("botChatMuted", nextMuted)
+		return not nextMuted
+	end
+
+	function sdk.SendChat(text, quickId)
+		if app and app.sendChat then return app.sendChat(text, quickId) end
+		if relay and relay.enabled then return relay.sendChat(text, { quickId = quickId }) end
+		return false, "no-ui-or-relay"
+	end
+
+	function sdk.PollChat()
+		if app and app.pollChatNow then return app.pollChatNow() end
+		if relay and relay.enabled then return relay.pollChat() end
+		return {}
+	end
+
+	function sdk.GetChatHistory()
+		if app and app.getChatHistory then return app.getChatHistory() end
+		return {}
+	end
 
 	function sdk.ShowWelcome()
 		if app then app.showWelcome(); return true end
@@ -13385,6 +17235,11 @@ local function boot(explicitOpts)
 
 	function sdk.ToggleBlindfold(flag)
 		if app then return app.toggleBlindfold(flag) end
+		return false
+	end
+
+	function sdk.ToggleFullscreen(flag)
+		if app and app.toggleFullscreen then return app.toggleFullscreen(flag) end
 		return false
 	end
 

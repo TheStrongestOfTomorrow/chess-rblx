@@ -46,11 +46,11 @@ local MAT_VALUES = {
 }
 
 local PRESET_SHORTS = {
-	beginner = "850",
-	casual = "1200",
-	intermediate = "1550",
-	strong = "1750",
-	expert = "1900+",
+	beginner = "Pip 850",
+	casual = "Milo 1200",
+	intermediate = "Sora 1550",
+	strong = "Vex 1750",
+	expert = "Aegis+",
 }
 
 local function spawnTask(fn)
@@ -147,6 +147,37 @@ function M.mount(context)
 	local currentTheme = Mods.getTheme(context.theme or vault.getSetting("theme", "slate_dark"))
 	local currentWeights = Mods.getWeights(context.weights or vault.getSetting("weights", "balanced"))
 	local currentPreset = context.preset or vault.getSetting("preset", Engine.DEFAULT_PRESET)
+	local botPrefs = {
+		customNames = vault.getSetting("customBotNames", {}),
+		customCoachNames = vault.getSetting("customCoachNames", {}),
+		muted = (context.botChatMuted ~= nil) and (context.botChatMuted == true) or (vault.getSetting("botChatMuted", false) == true),
+		lastMessage = "",
+		relayChatText = "",
+		chatLog = {},
+		quickBtns = {},
+		lastCoachEval = nil,
+		coachStreak = 0,
+		lastBotLine = "",
+		prevBotScore = nil,
+		lastOpeningName = nil,
+	}
+	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
+	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
+	do
+		local reqBot = context.bot or context.botId or (context.preset and nil) or vault.getSetting("botId", nil)
+		botPrefs.bot = reqBot and Engine.Bots.get(reqBot) or Engine.Bots.forPreset(currentPreset)
+		if (context.bot or context.botId) and not context.preset then
+			currentPreset = botPrefs.bot.preset
+		end
+		if context.botName and type(context.botName) == "string" and context.botName ~= "" then
+			botPrefs.customNames[botPrefs.bot.id] = context.botName
+		end
+		local reqCoach = context.coach or context.coachId or vault.getSetting("coachId", "sunny")
+		botPrefs.coach = Engine.Coaches.get(reqCoach)
+		if context.coachName and type(context.coachName) == "string" and context.coachName ~= "" then
+			botPrefs.customCoachNames[botPrefs.coach.id] = context.coachName
+		end
+	end
 	local humanSide = context.humanSide or Engine.WHITE
 	local flipped = (context.flipped ~= nil) and context.flipped or vault.getSetting("flipped", (humanSide == Engine.BLACK))
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
@@ -262,7 +293,7 @@ function M.mount(context)
 		{ id = "review",   label = "Review" },
 	}
 	local activeTab = "play"
-	local tabButtons = {}
+	local tabButtons = { _layout = {} }
 	local gns, tabStrip
 	do
 		local topNav = Instance.new("Frame")
@@ -314,6 +345,8 @@ function M.mount(context)
 		regSurface(guideBtn, nil)
 		regAccent(guideBtn)
 		tabButtons._guideBtn = guideBtn
+		tabButtons._layout.topNav = topNav
+		tabButtons._layout.guideBtn = guideBtn
 	end
 	local guideNavBtn = tabButtons._guideBtn
 
@@ -373,6 +406,9 @@ function M.mount(context)
 		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
 		rightPane.BorderSizePixel = 0
 		rightPane.Parent = win.body
+		tabButtons._layout.leftPane = leftPane
+		tabButtons._layout.evalBarBg = evalBarBg
+		tabButtons._layout.rightPane = rightPane
 		local sideCorner = Instance.new("UICorner")
 		sideCorner.CornerRadius = UDim.new(0, 8)
 		sideCorner.Parent = rightPane
@@ -665,24 +701,36 @@ function M.mount(context)
 	end
 
 	local function refreshReviewPanel()
+		local isFull = win.isFullscreen and win.isFullscreen() or false
+		local baseTop = isFull and 140 or 117
+		local summaryTop = isFull and 216 or 183
 		local showSummary = (reviewData ~= nil) and (activeTab == "play" or activeTab == "review")
 		if showSummary then
 			reviewSummaryBox.Visible = true
+			reviewSummaryBox.Position = UDim2.fromOffset(0, baseTop)
+			reviewSummaryBox.Size = UDim2.new(1, 0, 0, isFull and 70 or 62)
 			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
-			playPanel.Position = UDim2.fromOffset(0, 183)
-			playPanel.Size = UDim2.new(1, 0, 1, -183)
-			reviewPanel.Position = UDim2.fromOffset(0, 183)
-			reviewPanel.Size = UDim2.new(1, 0, 1, -183)
+			playPanel.Position = UDim2.fromOffset(0, summaryTop)
+			playPanel.Size = UDim2.new(1, 0, 1, -summaryTop)
+			reviewPanel.Position = UDim2.fromOffset(0, summaryTop)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -summaryTop)
 			renderEvalGraph()
 		else
 			reviewSummaryBox.Visible = false
 			reviewSummaryLabel.Text = ""
-			playPanel.Position = UDim2.fromOffset(0, 117)
-			playPanel.Size = UDim2.new(1, 0, 1, -117)
-			reviewPanel.Position = UDim2.fromOffset(0, 117)
-			reviewPanel.Size = UDim2.new(1, 0, 1, -117)
+			playPanel.Position = UDim2.fromOffset(0, baseTop)
+			playPanel.Size = UDim2.new(1, 0, 1, -baseTop)
+			reviewPanel.Position = UDim2.fromOffset(0, baseTop)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -baseTop)
 			for i = 1, #evalGraphBars do
 				evalGraphBars[i].btn.Visible = false
+			end
+		end
+		for _, id in ipairs({ "learn", "openings", "train" }) do
+			local p = tabPanels[id]
+			if p then
+				p.Position = UDim2.fromOffset(0, baseTop)
+				p.Size = UDim2.new(1, 0, 1, -baseTop)
 			end
 		end
 	end
@@ -812,10 +860,158 @@ function M.mount(context)
 			tcPills[tcItem.id] = { btn = b, stroke = st }
 		end
 
+		local botCard = Instance.new("Frame")
+		botCard.Name = "BotChatCard"
+		botCard.Size = UDim2.new(1, 0, 0, 42)
+		botCard.Position = UDim2.fromOffset(0, 80)
+		botCard.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		botCard.BorderSizePixel = 0
+		botCard.Parent = playPanel
+		local bcc = Instance.new("UICorner")
+		bcc.CornerRadius = UDim.new(0, 6)
+		bcc.Parent = botCard
+		local bcs = Instance.new("UIStroke")
+		bcs.Color = Win.color3(currentTheme.border)
+		bcs.Thickness = 1
+		bcs.Parent = botCard
+		regSurface(botCard, bcs)
+
+		local botAvatar = Instance.new("TextLabel")
+		botAvatar.Name = "BotAvatar"
+		botAvatar.Size = UDim2.fromOffset(28, 28)
+		botAvatar.Position = UDim2.fromOffset(6, 7)
+		botAvatar.BackgroundColor3 = Win.color3(botPrefs.coach.color)
+		botAvatar.BorderSizePixel = 0
+		botAvatar.Font = Enum.Font.GothamBlack
+		botAvatar.TextSize = 13
+		botAvatar.TextColor3 = Color3.fromRGB(255, 255, 255)
+		botAvatar.Text = botPrefs.coach.badge
+		botAvatar.Parent = botCard
+		local bac = Instance.new("UICorner")
+		bac.CornerRadius = UDim.new(1, 0)
+		bac.Parent = botAvatar
+
+		local botNameLbl = Instance.new("TextLabel")
+		botNameLbl.Name = "BotNameLabel"
+		botNameLbl.Size = UDim2.new(1, -180, 0, 14)
+		botNameLbl.Position = UDim2.fromOffset(40, 3)
+		botNameLbl.BackgroundTransparency = 1
+		botNameLbl.Font = Enum.Font.GothamBold
+		botNameLbl.TextSize = 10
+		botNameLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		botNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		botNameLbl.TextColor3 = Win.color3(currentTheme.accent)
+		botNameLbl.Text = string.format("Coach %s (1950+ AI) · %s", Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), botPrefs.coach.title)
+		botNameLbl.Parent = botCard
+		regAccent(botNameLbl)
+
+		local switchCoachBtn = makeRoundButton(botCard, "Coach", UDim2.fromOffset(38, 15), UDim2.new(1, -134, 0, 2), function()
+			local allC = Engine.Coaches.list()
+			local nextIdx = 1
+			for idx, c in ipairs(allC) do
+				if c.id == botPrefs.coach.id then
+					nextIdx = (idx % #allC) + 1
+					break
+				end
+			end
+			app.setCoach(allC[nextIdx].id)
+		end)
+		switchCoachBtn.Name = "SwitchCoachBtn"
+		switchCoachBtn.TextSize = 9
+
+		local renameBtn = makeRoundButton(botCard, "Rename", UDim2.fromOffset(46, 15), UDim2.new(1, -93, 0, 2), function()
+			if not app.palette then return end
+			if twoPlayerMode then
+				app.palette.openPrompt("Set Relay Room ID (talk & play with friend):", function(rm)
+					vault.setSetting("relayRoom", rm)
+					relay.configure({ roomId = rm })
+					if relay.enabled then startRelayPoller() end
+					refreshBotCard()
+					notify("Relay Room: " .. relay.roomId)
+				end, {
+					initial = relay.roomId,
+					placeholder = "room-42",
+				})
+			else
+				app.palette.openPrompt("Give Coach " .. botPrefs.coach.name .. " a custom name:", function(val)
+					app.setCoachName(val)
+				end, {
+					initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]),
+					placeholder = botPrefs.coach.name,
+				})
+			end
+		end)
+		renameBtn.TextSize = 9
+
+		local muteBotBtn = makeRoundButton(botCard, botPrefs.muted and "Muted" or "Chat ON", UDim2.fromOffset(42, 15), UDim2.new(1, -44, 0, 2), function()
+			app.toggleBotChat()
+		end)
+		muteBotBtn.TextSize = 9
+
+		local botMsgLbl = Instance.new("TextLabel")
+		botMsgLbl.Name = "BotMessage"
+		botMsgLbl.Size = UDim2.new(1, -46, 0, 23)
+		botMsgLbl.Position = UDim2.fromOffset(40, 17)
+		botMsgLbl.BackgroundTransparency = 1
+		botMsgLbl.Font = Enum.Font.Gotham
+		botMsgLbl.TextSize = 10
+		botMsgLbl.TextWrapped = true
+		botMsgLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		botMsgLbl.TextXAlignment = Enum.TextXAlignment.Left
+		botMsgLbl.TextYAlignment = Enum.TextYAlignment.Top
+		botMsgLbl.TextColor3 = Win.color3(currentTheme.text)
+		botMsgLbl.Text = ""
+		botMsgLbl.Parent = botCard
+		regText(botMsgLbl)
+
+		botPrefs.card = botCard
+		botPrefs.avatar = botAvatar
+		botPrefs.nameLbl = botNameLbl
+		botPrefs.msgLbl = botMsgLbl
+		botPrefs.muteBtn = muteBotBtn
+		botPrefs.renameBtn = renameBtn
+		botPrefs.switchBtn = switchCoachBtn
+
+		local quickChatRow = Instance.new("Frame")
+		quickChatRow.Name = "QuickChatRow"
+		quickChatRow.Size = UDim2.new(1, 0, 0, 22)
+		quickChatRow.Position = UDim2.fromOffset(0, 126)
+		quickChatRow.BackgroundTransparency = 1
+		quickChatRow.Parent = playPanel
+		local qcGrid = Instance.new("UIGridLayout")
+		qcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		qcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		qcGrid.Parent = quickChatRow
+
+		for idx, qc in ipairs(Engine.Coaches.QUICK_CHATS) do
+			local qIdx = idx
+			local qBtn = makeRoundButton(quickChatRow, qc.short, UDim2.fromScale(1, 1), nil, function()
+				local item = twoPlayerMode and Engine.Bots.QUICK_CHATS[qIdx] or Engine.Coaches.QUICK_CHATS[qIdx]
+				if item then
+					app.sendChat(item.text, item.id)
+				end
+			end)
+			qBtn.Name = "QuickChat_" .. tostring(idx)
+			qBtn.TextSize = 10
+			botPrefs.quickBtns[idx] = qBtn
+		end
+		local sayBtn = makeRoundButton(quickChatRow, "Say...", UDim2.fromScale(1, 1), nil, function()
+			if app.palette then
+				local titleTxt = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Say something to " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ":")
+				app.palette.openPrompt(titleTxt, function(txt)
+					app.sendChat(txt)
+				end, {
+					placeholder = twoPlayerMode and "Type a message to your opponent..." or "Nice move! / Good luck!",
+				})
+			end
+		end)
+		sayBtn.Name = "QuickChat_Say"
+		sayBtn.TextSize = 10
+
 		local moveScroll = Instance.new("ScrollingFrame")
 		moveScroll.Name = "MoveList"
-		moveScroll.Size = UDim2.new(1, 0, 1, -178)
-		moveScroll.Position = UDim2.fromOffset(0, 80)
+		moveScroll.Size = UDim2.new(1, 0, 1, -248)
+		moveScroll.Position = UDim2.fromOffset(0, 152)
 		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		moveScroll.BorderSizePixel = 0
 		moveScroll.ScrollBarThickness = 5
@@ -862,6 +1058,17 @@ function M.mount(context)
 		btnLayout.CellSize = UDim2.new(0.32, 0, 0, 29)
 		btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
 		btnLayout.Parent = btnGrid
+
+		tabButtons._layout.playModeRow = playModeRow
+		tabButtons._layout.eloRow = eloRow
+		tabButtons._layout.tcRow = tcRow
+		tabButtons._layout.quickChatRow = quickChatRow
+		tabButtons._layout.moveScroll = moveScroll
+		tabButtons._layout.btnLayout = btnLayout
+		tabButtons._layout.eloPills = eloPills
+		tabButtons._layout.tcPills = tcPills
+		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playRelayBtn }
+		tabButtons._layout.sayBtn = sayBtn
 
 		makeStyledButton = function(parentFrame, label, onClick)
 			local b = makeRoundButton(parentFrame, label, UDim2.fromScale(1, 1), nil, onClick, true)
@@ -951,6 +1158,123 @@ function M.mount(context)
 		end
 	end
 
+	local function pushChatLog(fromName, text, kind)
+		botPrefs.chatLog[#botPrefs.chatLog + 1] = {
+			from = tostring(fromName or "System"),
+			text = tostring(text or ""),
+			kind = kind or "system",
+		}
+		if #botPrefs.chatLog > 40 then
+			table.remove(botPrefs.chatLog, 1)
+		end
+	end
+
+	local function refreshBotCard()
+		local qcPool = twoPlayerMode and Engine.Bots.QUICK_CHATS or Engine.Coaches.QUICK_CHATS
+		for i = 1, #botPrefs.quickBtns do
+			local btn = botPrefs.quickBtns[i]
+			if btn and qcPool[i] then
+				btn.Text = qcPool[i].short
+			end
+		end
+
+		if twoPlayerMode then
+			if botPrefs.avatar then
+				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
+				botPrefs.avatar.Text = "2P"
+			end
+			if botPrefs.nameLbl then
+				local modeTag = relay.enabled and (relay.mode == "file" and "Local 2P" or "Live Relay") or "Offline 2P"
+				botPrefs.nameLbl.Text = string.format("Room: %s · %s Chat", tostring(relay.roomId or "default"), modeTag)
+			end
+			if botPrefs.switchBtn then
+				botPrefs.switchBtn.Visible = false
+			end
+			if botPrefs.renameBtn then
+				botPrefs.renameBtn.Text = "Room"
+			end
+			if botPrefs.muteBtn then
+				botPrefs.muteBtn.Text = botPrefs.muted and "Muted" or "Chat ON"
+			end
+			if botPrefs.msgLbl then
+				if botPrefs.muted then
+					botPrefs.msgLbl.Text = "(Chat muted — click 'Chat ON' to enable)"
+				elseif botPrefs.relayChatText ~= "" then
+					botPrefs.msgLbl.Text = botPrefs.relayChatText
+				else
+					botPrefs.msgLbl.Text = relay.enabled
+						and "Click GL!, Nice!, or Say... to talk live with your opponent!"
+						or "Configure Relay URL or Local File Relay to chat live!"
+				end
+			end
+			return
+		end
+
+		local c = botPrefs.coach
+		local custom = botPrefs.customCoachNames[c.id]
+		local cName = Engine.Coaches.displayName(c, custom)
+		if botPrefs.avatar then
+			botPrefs.avatar.BackgroundColor3 = Win.color3(c.color)
+			botPrefs.avatar.Text = (custom and custom ~= "" and custom:sub(1, 1):upper()) or c.badge
+		end
+		if botPrefs.nameLbl then
+			botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s", cName, c.title)
+		end
+		if botPrefs.switchBtn then
+			botPrefs.switchBtn.Visible = true
+		end
+		if botPrefs.renameBtn then
+			botPrefs.renameBtn.Text = "Rename"
+		end
+		if botPrefs.muteBtn then
+			botPrefs.muteBtn.Text = botPrefs.muted and "Muted" or "Chat ON"
+		end
+		if botPrefs.msgLbl then
+			botPrefs.msgLbl.Text = botPrefs.muted and "(Coach messages muted — click 'Chat ON' to enable)" or (botPrefs.lastMessage or "")
+		end
+	end
+
+	local function emitCoachReaction(event, ctx)
+		if not botPrefs or not botPrefs.coach then return nil end
+		local args = {}
+		if type(ctx) == "table" then
+			for k, v in pairs(ctx) do args[k] = v end
+		end
+		args.customName = botPrefs.customCoachNames[botPrefs.coach.id]
+		args.botName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+		args.botElo = botPrefs.bot.elo
+		args.ply = args.ply or #historyMoves
+		local msg = Engine.Coaches.comment(botPrefs.coach, event, args)
+		if msg and msg ~= "" then
+			botPrefs.lastMessage = msg
+			if event ~= "greeting" then
+				local cName = Engine.Coaches.displayName(botPrefs.coach, args.customName)
+				pushChatLog("Coach " .. cName, msg, "coach")
+			end
+			refreshBotCard()
+		end
+		return msg
+	end
+
+	local function emitBotBanter(event, ctx)
+		if not botPrefs or not botPrefs.bot or twoPlayerMode then return nil end
+		local args = {}
+		if type(ctx) == "table" then
+			for k, v in pairs(ctx) do args[k] = v end
+		end
+		args.customName = botPrefs.customNames[botPrefs.bot.id]
+		args.ply = args.ply or #historyMoves
+		local msg, bucket = Engine.Bots.react(botPrefs.bot, event, args)
+		if msg and msg ~= "" then
+			botPrefs.lastBotLine = msg
+			if event ~= "greeting" then
+				local bName = Engine.Bots.displayName(botPrefs.bot, args.customName)
+				pushChatLog(bName, msg, "bot")
+			end
+		end
+		return msg, bucket
+	end
+
 	local function enforceRelayFairPlay(quiet)
 		if isRelayFairPlayLocked() and analysisMode then
 			analysisMode = false
@@ -1038,7 +1362,9 @@ function M.mount(context)
 			modeLabel = card and string.format("%s · SRS Lv %d · Streak %d", repState.course.eco, card.level or 0, card.streak or 0) or repState.course.eco
 		else
 			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
-			modeLabel = string.format("You: %s | Bot: %s", youColor, presetObj.label)
+			local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+			modeLabel = string.format("You: %s | vs %s (~%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, coachDisplay)
 		end
 
 		local whiteEval = (cur.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
@@ -1302,6 +1628,9 @@ function M.mount(context)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
+							if not twoPlayerMode then
+								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.WHITE), result = "0-1", ply = #historyMoves })
+							end
 							syncBoard()
 							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Review Game" or "White flagged — 0-1")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
@@ -1314,6 +1643,9 @@ function M.mount(context)
 						if blackClock <= 0 then
 							clockExpiredResult = "1-0"
 							playSound("gameover")
+							if not twoPlayerMode then
+								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.BLACK), result = "1-0", ply = #historyMoves })
+							end
 							syncBoard()
 							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Review Game" or "Black flagged — 1-0")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
@@ -1376,6 +1708,12 @@ function M.mount(context)
 			local fen = Engine.toFEN(pos)
 			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
 			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
+			if not twoPlayerMode and not analysisMode and not endgameDrill then
+				local pWon = nil
+				if result == "1-0" then pWon = (humanSide == Engine.WHITE)
+				elseif result == "0-1" then pWon = (humanSide == Engine.BLACK) end
+				emitCoachReaction("gameover", { playerWon = pWon, result = result, ply = #historyMoves })
+			end
 			if wasLocked then
 				notify(string.format("Game Over (%s) — Fair Play unlocked! Click Analyze Game", tostring(result)))
 			else
@@ -2727,8 +3065,39 @@ function M.mount(context)
 			botThinking = false
 			lastTelemetry = { score = score or 0, depth = depth or 0, nodes = nodes or 0 }
 			if best then
+				local botCap = best.cap or 0
+				local botPromo = (best.promo and best.promo ~= 0)
+				local botCastle = (best.flag == "k" or best.flag == "q")
 				local san = commitMove(best)
-				notify(string.format("Bot played %s (d%d, %d nodes)", san, depth or 0, nodes or 0))
+				local stAfter = Engine.gameStatus(pos, repCounts)
+				local dName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				if stAfter ~= "checkmate" and stAfter ~= "stalemate" and stAfter ~= "insufficient" and stAfter ~= "threefold" and stAfter ~= "fifty-move" then
+					local prevEval = botPrefs.prevBotScore
+					botPrefs.prevBotScore = score or 0
+					if prevEval and (score or 0) <= -240 and prevEval >= -40 and not botPrefs.muted then
+						emitCoachReaction("bot_blunder", { ply = #historyMoves })
+					end
+					local op = Engine.detectOpening(historyMoves, startFEN)
+					local opName = (op and op.name and op.name ~= "Starting Position") and op.name or nil
+					local opChanged = (opName ~= nil and opName ~= botPrefs.lastOpeningName)
+					if opName then botPrefs.lastOpeningName = opName end
+					local banter = emitBotBanter("bot_move", {
+						botScore = score or 0,
+						prevBotScore = prevEval,
+						isCheck = (stAfter == "check"),
+						isCastle = botCastle,
+						promoted = botPromo,
+						capturedType = (botCap ~= 0) and Engine.typeOf(botCap) or nil,
+						openingName = opName,
+						openingChanged = opChanged,
+						ply = #historyMoves,
+					})
+					if banter and not botPrefs.muted then
+						notify(string.format("%s (%s): %s", dName, san, banter))
+					else
+						notify(string.format("%s played %s (d%d, %d nodes)", dName, san, depth or 0, nodes or 0))
+					end
+				end
 				executeQueuedPremove()
 			else
 				syncBoard()
@@ -2820,8 +3189,7 @@ function M.mount(context)
 		spawnTask(function()
 			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
 				local _, ended = Engine.gameStatus(pos, repCounts)
-				if ended or clockExpiredResult then break end
-				if humanSide == 0 or pos.side ~= humanSide then
+				if not ended and not clockExpiredResult and (humanSide == 0 or pos.side ~= humanSide) then
 					local mv = relay.pollMove(#historyMoves)
 					if not app.alive or myRelay ~= relayToken then break end
 					if mv and mv.uci then
@@ -2830,6 +3198,23 @@ function M.mount(context)
 							local san = commitMove(matched)
 							notify("Opponent played " .. san)
 							executeQueuedPremove()
+						end
+					end
+				end
+				if type(relay.pollChat) == "function" then
+					local incoming = relay.pollChat()
+					if not app.alive or myRelay ~= relayToken then break end
+					if type(incoming) == "table" and #incoming > 0 then
+						for i = 1, #incoming do
+							local m = incoming[i]
+							local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+							local line = string.format("%s: %s", sender, tostring(m.text or ""))
+							pushChatLog(sender, m.text, "opponent")
+							botPrefs.relayChatText = line
+						end
+						refreshBotCard()
+						if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+							notify(botPrefs.relayChatText)
 						end
 					end
 				end
@@ -3234,6 +3619,10 @@ function M.mount(context)
 		end
 
 		-- 5. Normal / Analysis / Endgame / 2P Relay move handler
+		local userCap = move.cap or 0
+		local userPromo = (move.promo and move.promo ~= 0)
+		local userCastle = (move.flag == "k" or move.flag == "q")
+		local preMovePos = (not analysisMode and not twoPlayerMode) and Engine.clone(pos) or nil
 		local san, result = commitMove(move)
 		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
@@ -3247,8 +3636,56 @@ function M.mount(context)
 				notify(ok and ("Sent " .. san .. " to relay") or ("Relay error: " .. tostring(errMsg)))
 			end)
 			if not result then startRelayPoller() end
-		elseif not result and not twoPlayerMode then
-			triggerBotMove()
+		elseif not twoPlayerMode then
+			local postMovePos = Engine.clone(pos)
+			local stAfterUser = Engine.gameStatus(postMovePos, repCounts)
+			local op = Engine.detectOpening(historyMoves, startFEN)
+			local opName = (op and op.name and op.name ~= "Starting Position") and op.name or nil
+			local myPly = #historyMoves
+			local myMoveToken = searchToken
+			spawnTask(function()
+				if not app.alive or myMoveToken ~= searchToken then return end
+				local ev = preMovePos and Engine.Coaches.evaluateMove(Engine, preMovePos, move, postMovePos, {
+					ply = myPly,
+					weights = currentWeights,
+					repCounts = repCounts,
+					maxDepth = 4,
+					timeLimit = 0.14,
+					maxNodes = 4500,
+				}) or nil
+				if not app.alive or myMoveToken ~= searchToken then return end
+				if ev then
+					ev.openingName = opName
+					ev.isCheck = (stAfterUser == "check")
+					ev.isCastle = userCastle
+					ev.promoted = userPromo
+					ev.capturedType = (userCap ~= 0) and Engine.typeOf(userCap) or nil
+					ev.ply = myPly
+					botPrefs.lastCoachEval = ev
+					if ev.classId == "brilliant" or ev.classId == "great" or ev.classId == "best" or ev.classId == "excellent" or ev.classId == "book" then
+						botPrefs.coachStreak = (botPrefs.coachStreak or 0) + 1
+					else
+						botPrefs.coachStreak = 0
+					end
+					local activeClock = (tcObj.base and tcObj.base > 0) and ((humanSide == Engine.WHITE) and whiteClock or blackClock) or nil
+					if not result then
+						emitCoachReaction("move_eval", {
+							evalRes = ev,
+							openingName = opName,
+							isCheck = ev.isCheck,
+							isCastle = ev.isCastle,
+							promoted = ev.promoted,
+							capturedType = ev.capturedType,
+							streak = botPrefs.coachStreak,
+							clockSec = activeClock,
+							ply = myPly,
+						})
+					end
+				end
+				if not result and not endgameDrill then
+					triggerBotMove()
+				end
+			end)
 		end
 	end
 
@@ -3289,6 +3726,11 @@ function M.mount(context)
 		repCounts = { [Engine.positionKey(pos)] = 1 }
 		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
 		analysisLineText = ""
+		botPrefs.prevBotScore = nil
+		botPrefs.lastCoachEval = nil
+		botPrefs.coachStreak = 0
+		botPrefs.lastBotLine = ""
+		botPrefs.lastOpeningName = nil
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
@@ -3297,9 +3739,10 @@ function M.mount(context)
 		else
 			relay.lastPly = 0
 		end
+		emitCoachReaction("greeting", { ply = 1 })
 		syncBoard()
 		startClockLoop()
-		notify("Started new game")
+		notify("Started new game vs " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]))
 		if twoPlayerMode then
 			startRelayPoller()
 		elseif not analysisMode and pos.side ~= humanSide then
@@ -3346,6 +3789,9 @@ function M.mount(context)
 		local losingSide = twoPlayerMode and pos.side or humanSide
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
+		if not twoPlayerMode then
+			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
+		end
 		syncBoard()
 		local msg = (twoPlayerMode and relay.enabled)
 			and string.format("Resigned (%s) — Fair Play unlocked! Click Analyze Game", manualGameResult)
@@ -3373,6 +3819,7 @@ function M.mount(context)
 			relayToken = relayToken + 1
 			notify("Mode: Player vs Bot")
 		end
+		refreshBotCard()
 		syncBoard()
 	end
 
@@ -3516,13 +3963,210 @@ function M.mount(context)
 		notify("No more notable moves in that direction")
 	end
 
-	function app.setPreset(presetId)
-		local p = Engine.preset(presetId)
-		currentPreset = p.id
+	function app.setBot(botIdOrIdx)
+		local b = Engine.Bots.get(botIdOrIdx)
+		botPrefs.bot = b
+		currentPreset = Engine.preset(b.preset).id
+		currentWeights = Mods.getWeights(b.weights or "balanced")
+		gambitBook = (b.gambitBook == true)
+		vault.setSetting("botId", b.id)
 		vault.setSetting("preset", currentPreset)
+		vault.setSetting("weights", currentWeights.id)
+		vault.setSetting("gambitBook", gambitBook)
+		botPrefs.prevBotScore = nil
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
 		updateSidebar(pos)
 		if refreshPlayPills then refreshPlayPills() end
-		notify("Difficulty: " .. p.label)
+		local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+		notify(string.format("Opponent: %s (~%d · %s)", dName, b.elo, b.title))
+		return b
+	end
+
+	function app.setBotName(newName)
+		local b = botPrefs.bot
+		local clean = tostring(newName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" or clean == b.name then
+			botPrefs.customNames[b.id] = nil
+		else
+			botPrefs.customNames[b.id] = clean
+		end
+		vault.setSetting("customBotNames", botPrefs.customNames)
+		updateSidebar(pos)
+		local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+		notify("Opponent renamed to: " .. dName)
+		return dName
+	end
+
+	function app.setCoach(coachIdOrIdx)
+		local c = Engine.Coaches.get(coachIdOrIdx)
+		botPrefs.coach = c
+		vault.setSetting("coachId", c.id)
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
+		updateSidebar(pos)
+		local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+		notify(string.format("Coach: %s (1950+ Expert · %s)", cName, c.title))
+		return c
+	end
+
+	function app.setCoachName(newName)
+		local c = botPrefs.coach
+		local clean = tostring(newName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" or clean == c.name then
+			botPrefs.customCoachNames[c.id] = nil
+		else
+			botPrefs.customCoachNames[c.id] = clean
+		end
+		vault.setSetting("customCoachNames", botPrefs.customCoachNames)
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
+		updateSidebar(pos)
+		local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+		notify("Coach renamed to: " .. cName)
+		return cName
+	end
+
+	function app.askCoach(questionText)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Coach advice disabled during active 2P Relay")
+			return false, "fair-play-lock"
+		end
+		if (lessonState and lessonState.active) or (repState and repState.active and repState.mode == "drill") or (puzzleState and puzzleState.active and not puzzleState.solved) then
+			showHintArrow()
+			return true
+		end
+		local targetPos = (reviewIdx ~= nil) and select(1, buildPositionAt(reviewIdx)) or pos
+		local _, ended = Engine.gameStatus(targetPos, (reviewIdx == nil) and repCounts or nil)
+		if ended then
+			local msg = emitCoachReaction("gg", { ply = #historyMoves + 1 })
+			return true, msg
+		end
+		local ana = Engine.analyze(targetPos, {
+			preset = Engine.Coaches.MODEL_PRESET,
+			maxDepth = 5,
+			timeLimit = 0.25,
+			maxNodes = 10000,
+			weights = currentWeights,
+			repCounts = (reviewIdx == nil) and repCounts or nil,
+		})
+		if not ana or not ana.bestSAN then return false end
+		local sc = ana.score or 0
+		local evalText
+		if math.abs(sc) >= 900000 then
+			evalText = (sc > 0 and "+M" or "-M") .. tostring(math.ceil(math.max(1, 1000000 - math.abs(sc)) / 2))
+		else
+			evalText = string.format("%+.2f", sc / 100)
+		end
+		local pvText = (ana.pvSAN and #ana.pvSAN > 0) and table.concat(ana.pvSAN, " ", 1, math.min(4, #ana.pvSAN)) or ana.bestSAN
+		local tip = (sc >= 900000) and "Forcing checkmate on the board!"
+			or (ana.bestMove and (ana.bestMove.cap or 0) ~= 0 and "Captures material cleanly.")
+			or (ana.bestMove and (ana.bestMove.flag == "k" or ana.bestMove.flag == "q") and "Secures King safety.")
+			or "Improves piece activity and central control."
+		local msg = emitCoachReaction("advice", {
+			bestSAN = ana.bestSAN,
+			evalText = evalText,
+			pvText = pvText,
+			tip = tip,
+			text = questionText,
+			ply = #historyMoves + 1,
+		})
+		if ana.bestMove and boardView then
+			boardView.setArrow(ana.bestMove.from, ana.bestMove.to, botPrefs.coach.color)
+		end
+		if msg and not botPrefs.muted then
+			local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+			notify(string.format("Coach %s: %s", cName, msg))
+		end
+		return { message = msg, analysis = ana }
+	end
+
+	function app.toggleBotChat(flag)
+		botPrefs.muted = (flag ~= nil) and (flag == true) or (not botPrefs.muted)
+		vault.setSetting("botChatMuted", botPrefs.muted)
+		refreshBotCard()
+		notify(botPrefs.muted and "Coach & Chat messages muted" or "Coach & Chat messages enabled")
+		return not botPrefs.muted
+	end
+	app.toggleCoachChat = app.toggleBotChat
+
+	function app.sendChat(text, quickId)
+		local clean = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if clean == "" then return false end
+		if twoPlayerMode then
+			local sender = (relay.playerId and relay.playerId ~= "") and relay.playerId or "You"
+			pushChatLog(sender, clean, "you")
+			botPrefs.relayChatText = "You: " .. clean
+			refreshBotCard()
+			if relay.enabled and type(relay.sendChat) == "function" then
+				spawnTask(function()
+					local ok, resOrErr = relay.sendChat(clean, { quickId = quickId })
+					notify(ok and ("Sent: " .. clean) or ("Chat relay error: " .. tostring(resOrErr)))
+				end)
+			else
+				notify("Chat (offline 2P): " .. clean)
+			end
+			return true
+		end
+		pushChatLog("You", clean, "you")
+		local low = clean:lower()
+		if quickId == "ask_plan" or low:find("plan", 1, true) or low:find("best", 1, true) or low:find("hint", 1, true) or low:find("what should", 1, true) then
+			local res = app.askCoach(clean)
+			return true, type(res) == "table" and res.message or botPrefs.lastMessage
+		end
+		local reply = emitCoachReaction("player_chat", {
+			text = clean,
+			quickId = quickId,
+			lastEval = botPrefs.lastCoachEval,
+			ply = #historyMoves + 1,
+		})
+		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+		if reply and not botPrefs.muted then
+			notify(string.format("Coach %s: %s", cName, reply))
+		end
+		return true, reply
+	end
+
+	function app.pollChatNow()
+		if not twoPlayerMode or not relay.enabled or type(relay.pollChat) ~= "function" then
+			return {}
+		end
+		local incoming = relay.pollChat()
+		if type(incoming) == "table" and #incoming > 0 then
+			for i = 1, #incoming do
+				local m = incoming[i]
+				local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+				pushChatLog(sender, m.text, "opponent")
+				botPrefs.relayChatText = string.format("%s: %s", sender, tostring(m.text or ""))
+			end
+			refreshBotCard()
+			if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+				notify(botPrefs.relayChatText)
+			end
+		end
+		return incoming or {}
+	end
+
+	function app.getChatHistory()
+		local copy = {}
+		for i = 1, #botPrefs.chatLog do
+			copy[i] = botPrefs.chatLog[i]
+		end
+		return copy
+	end
+
+	function app.setPreset(presetId)
+		local p = Engine.preset(presetId)
+		local b = Engine.Bots.forPreset(p.id)
+		botPrefs.bot = b
+		currentPreset = p.id
+		currentWeights = Mods.getWeights(b.weights or "balanced")
+		gambitBook = (b.gambitBook == true)
+		vault.setSetting("botId", b.id)
+		vault.setSetting("preset", currentPreset)
+		vault.setSetting("weights", currentWeights.id)
+		vault.setSetting("gambitBook", gambitBook)
+		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
+		updateSidebar(pos)
+		if refreshPlayPills then refreshPlayPills() end
+		notify(string.format("Opponent: %s (%s)", Engine.Bots.displayName(b, botPrefs.customNames[b.id]), p.label))
 	end
 
 	function app.setTimeControl(tcId)
@@ -3894,6 +4538,32 @@ function M.mount(context)
 			humanSide = humanSide,
 			flipped = flipped,
 			preset = currentPreset,
+			moveCount = #historyMoves,
+			fullscreen = win.isFullscreen and win.isFullscreen() or false,
+			bot = {
+				id = botPrefs.bot.id,
+				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
+				defaultName = botPrefs.bot.name,
+				elo = botPrefs.bot.elo,
+				title = botPrefs.bot.title,
+				lastMessage = botPrefs.lastMessage,
+				lastBotLine = botPrefs.lastBotLine,
+				relayChatText = botPrefs.relayChatText,
+				chatCount = #botPrefs.chatLog,
+				chatMuted = botPrefs.muted,
+			},
+			coach = {
+				id = botPrefs.coach.id,
+				name = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]),
+				defaultName = botPrefs.coach.name,
+				title = botPrefs.coach.title,
+				modelPreset = Engine.Coaches.MODEL_PRESET,
+				modelElo = Engine.Coaches.MODEL_ELO,
+				lastMessage = botPrefs.lastMessage,
+				lastEval = botPrefs.lastCoachEval,
+				streak = botPrefs.coachStreak,
+				chatMuted = botPrefs.muted,
+			},
 			analysisMode = analysisMode,
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
@@ -4013,6 +4683,36 @@ function M.mount(context)
 	refreshAnalyzeButtonStyle()
 
 	-- Command Palette submenus & full command registry
+	local function buildCoachSubmenu()
+		local sub = {}
+		for _, c in ipairs(Engine.Coaches.list()) do
+			local curTag = (botPrefs.coach.id == c.id) and " [ACTIVE]" or ""
+			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+			sub[#sub + 1] = {
+				category = "1950+ AI",
+				label = string.format("Coach %s — %s%s", cName, c.title, curTag),
+				keywords = "coach personality mentor expert sunny marco nadia rex " .. c.id .. " " .. c.name .. " " .. cName,
+				run = function() app.setCoach(c.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildBotSubmenu()
+		local sub = {}
+		for _, b in ipairs(Engine.Bots.list()) do
+			local curTag = (botPrefs.bot.id == b.id) and " [ACTIVE]" or ""
+			local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+			sub[#sub + 1] = {
+				category = "~" .. tostring(b.elo),
+				label = string.format("%s — %s%s", dName, b.title, curTag),
+				keywords = "bot opponent persona " .. b.id .. " " .. b.name .. " " .. dName .. " " .. b.title,
+				run = function() app.setBot(b.id) end,
+			}
+		end
+		return sub
+	end
+
 	local function buildLevelSubmenu()
 		local sub = {}
 		for _, preset in ipairs(Engine.PRESETS) do
@@ -4125,7 +4825,33 @@ function M.mount(context)
 				end
 				return out
 			end },
+			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex)...", keywords = "coach mentor personality sunny marco nadia rex expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
+			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
+			{ category = "Bots", label = "Choose Opponent Bot (Pip, Milo, Sora, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip milo sora vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
+			{ category = "Bots", label = "Rename Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")...", keywords = "rename bot custom name nickname", prompt = { title = "Enter custom name for " .. botPrefs.bot.name .. " (blank resets)", initial = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]), placeholder = botPrefs.bot.name, submit = app.setBotName } },
+			{ category = "Bots", label = botPrefs.muted and "Chat: Unmute Coach & 2P Chat Messages" or "Chat: Mute Coach & 2P Chat Messages", keywords = "coach bot chat mute banter messages relay", run = function() app.toggleBotChat() end },
+			{ category = "Chat", label = "Chat: Send Message (Ask Coach or Talk in 2P Relay)...", keywords = "chat say talk message relay opponent coach", prompt = { title = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Ask Coach " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ":"), placeholder = twoPlayerMode and "Good luck, have fun!" or "What's the best plan here?", submit = function(txt) app.sendChat(txt) end } },
+			{ category = "Chat", label = "Chat: Quick Chat Presets...", keywords = "quick chat plan why glhf nice oops gg emote", submenu = function()
+				local q = {}
+				local pool = twoPlayerMode and Engine.Bots.QUICK_CHATS or Engine.Coaches.QUICK_CHATS
+				for _, qc in ipairs(pool) do
+					q[#q + 1] = { category = "Quick Chat", label = qc.short .. " — " .. qc.text, run = function() app.sendChat(qc.text, qc.id) end }
+				end
+				return q
+			end },
+			{ category = "Chat", label = string.format("Chat: View Recent Chat Log (%d messages)...", #botPrefs.chatLog), keywords = "chat log history transcript messages", submenu = function()
+				if #botPrefs.chatLog == 0 then
+					return { { category = "Chat", label = "(No chat messages yet)", run = function() end } }
+				end
+				local out = {}
+				for i = #botPrefs.chatLog, 1, -1 do
+					local c = botPrefs.chatLog[i]
+					out[#out + 1] = { category = c.from, label = c.text, run = function() notify(c.from .. ": " .. c.text) end }
+				end
+				return out
+			end },
 			{ category = "Analysis", label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag, keywords = "analyze engine eval pv arrow stockfish fairplay", run = app.toggleAnalysis },
 			{ category = "Analysis", label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag, keywords = "analyze game review accuracy brilliant great blunder mistake book", run = app.reviewGame },
 			{ category = "Analysis", label = "Review: Jump to Next Key Move (!! / ! / ? / ??)", keywords = "next blunder mistake brilliant great jump review", run = function() app.stepError(1) end },
@@ -4179,15 +4905,18 @@ function M.mount(context)
 			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
 			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
 			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },
-			{ category = "Relay", label = "Poll Opponent Move Now", keywords = "sync fetch network", run = function()
+			{ category = "Relay", label = "Poll Opponent Move & Chat Now", keywords = "sync fetch network chat", run = function()
 				if not relay.enabled then notify("Relay not configured") return end
 				spawnTask(function()
 					local mv, rerr = relay.pollMove(#historyMoves)
 					if mv and mv.uci then
 						local matched = Engine.matchUCI(pos, mv.uci)
-						if matched then commitMove(matched); notify("Applied relay move: " .. mv.uci); return end
+						if matched then commitMove(matched); notify("Applied relay move: " .. mv.uci) end
 					end
-					notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move yet")
+					local chats = app.pollChatNow()
+					if (not mv or not mv.uci) and (#chats == 0) then
+						notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move or chat yet")
+					end
 				end)
 			end },
 		}
@@ -4205,8 +4934,131 @@ function M.mount(context)
 		for _, wt in ipairs(Mods.listWeights()) do
 			cmds[#cmds + 1] = { category = "PST Mod", label = "Eval Weights: " .. (wt.name or wt.id), keywords = "pst evaluation weights mod " .. wt.id, run = function() app.setWeights(wt.id) end }
 		end
+		cmds[#cmds + 1] = { category = "Window", label = (win.isFullscreen and win.isFullscreen()) and "Window: Exit Fullscreen (F11)" or "Window: Maximize Fullscreen (F11)", keywords = "fullscreen maximize resize big fit screen f11", run = function() app.toggleFullscreen() end }
 		cmds[#cmds + 1] = { category = "System", label = "Unload Chess Client Cleanly", keywords = "exit quit close destroy", run = app.unload }
 		return cmds
+	end
+
+	local function applyFullscreenLayout(isFull)
+		local L = tabButtons._layout or {}
+		if L.topNav then
+			L.topNav.Size = UDim2.new(1, -24, 0, isFull and 42 or 34)
+		end
+		if tabStrip then
+			tabStrip.Size = UDim2.new(1, isFull and -112 or -96, 1, isFull and -8 or -6)
+			tabStrip.Position = UDim2.fromOffset(4, isFull and 4 or 3)
+		end
+		if L.guideBtn then
+			L.guideBtn.Size = UDim2.fromOffset(isFull and 96 or 82, isFull and 32 or 26)
+			L.guideBtn.Position = UDim2.new(1, isFull and -102 or -86, 0.5, isFull and -16 or -13)
+			L.guideBtn.TextSize = isFull and 13 or 11
+		end
+		for _, t in ipairs(TABS) do
+			local tb = tabButtons[t.id]
+			if tb and tb.btn then
+				tb.btn.TextSize = isFull and 13 or 11
+			end
+		end
+		if L.leftPane then
+			L.leftPane.Size = UDim2.new(isFull and 0.62 or 0.57, isFull and -16 or -14, 1, isFull and -62 or -54)
+			L.leftPane.Position = UDim2.fromOffset(12, isFull and 54 or 46)
+		end
+		if L.evalBarBg then
+			L.evalBarBg.Size = UDim2.new(0, isFull and 20 or 14, 1, -4)
+		end
+		if boardHolder then
+			boardHolder.Size = UDim2.new(1, isFull and -28 or -20, 1, 0)
+			boardHolder.Position = UDim2.fromOffset(isFull and 28 or 20, 0)
+		end
+		if L.rightPane then
+			L.rightPane.Size = UDim2.new(isFull and 0.38 or 0.43, isFull and -12 or -14, 1, isFull and -62 or -54)
+			L.rightPane.Position = UDim2.new(isFull and 0.62 or 0.57, isFull and 0 or 4, 0, isFull and 54 or 46)
+		end
+		statusTitle.Size = UDim2.new(1, 0, 0, isFull and 26 or 20)
+		statusTitle.TextSize = isFull and 18 or 14
+		metaLabel.Size = UDim2.new(1, 0, 0, isFull and 30 or 26)
+		metaLabel.Position = UDim2.fromOffset(0, isFull and 26 or 20)
+		metaLabel.TextSize = isFull and 13 or 11
+		openingLabel.Size = UDim2.new(1, 0, 0, isFull and 20 or 17)
+		openingLabel.Position = UDim2.fromOffset(0, isFull and 56 or 46)
+		openingLabel.TextSize = isFull and 14 or 11
+		clockCapLabel.Size = UDim2.new(1, 0, 0, isFull and 30 or 26)
+		clockCapLabel.Position = UDim2.fromOffset(0, isFull and 76 or 64)
+		clockCapLabel.TextSize = isFull and 13 or 10
+		toastLabel.Size = UDim2.new(1, 0, 0, isFull and 28 or 22)
+		toastLabel.Position = UDim2.fromOffset(0, isFull and 108 or 91)
+		toastLabel.TextSize = isFull and 13 or 10
+		reviewSummaryLabel.Size = UDim2.new(1, -10, 0, isFull and 40 or 34)
+		reviewSummaryLabel.TextSize = isFull and 12 or 10
+		evalGraphFrame.Position = UDim2.fromOffset(5, isFull and 44 or 38)
+		if L.playModeRow then L.playModeRow.Size = UDim2.new(1, 0, 0, isFull and 30 or 24) end
+		if L.eloRow then
+			L.eloRow.Size = UDim2.new(1, 0, 0, isFull and 26 or 22)
+			L.eloRow.Position = UDim2.fromOffset(0, isFull and 34 or 28)
+		end
+		if L.tcRow then
+			L.tcRow.Size = UDim2.new(1, 0, 0, isFull and 26 or 22)
+			L.tcRow.Position = UDim2.fromOffset(0, isFull and 64 or 54)
+		end
+		for _, b in ipairs(L.playBtns or {}) do b.TextSize = isFull and 13 or 11 end
+		for _, entry in pairs(L.eloPills or {}) do entry.btn.TextSize = isFull and 12 or 10 end
+		for _, entry in pairs(L.tcPills or {}) do entry.btn.TextSize = isFull and 12 or 10 end
+		if botPrefs.card then
+			botPrefs.card.Size = UDim2.new(1, 0, 0, isFull and 54 or 42)
+			botPrefs.card.Position = UDim2.fromOffset(0, isFull and 94 or 80)
+		end
+		if botPrefs.avatar then
+			botPrefs.avatar.Size = UDim2.fromOffset(isFull and 38 or 28, isFull and 38 or 28)
+			botPrefs.avatar.Position = UDim2.fromOffset(isFull and 8 or 6, isFull and 8 or 7)
+			botPrefs.avatar.TextSize = isFull and 16 or 13
+		end
+		if botPrefs.nameLbl then
+			botPrefs.nameLbl.Size = UDim2.new(1, isFull and -200 or -180, 0, isFull and 18 or 14)
+			botPrefs.nameLbl.Position = UDim2.fromOffset(isFull and 52 or 40, isFull and 4 or 3)
+			botPrefs.nameLbl.TextSize = isFull and 13 or 10
+		end
+		if botPrefs.msgLbl then
+			botPrefs.msgLbl.Size = UDim2.new(1, isFull and -58 or -46, 0, isFull and 30 or 23)
+			botPrefs.msgLbl.Position = UDim2.fromOffset(isFull and 52 or 40, isFull and 22 or 17)
+			botPrefs.msgLbl.TextSize = isFull and 12 or 10
+		end
+		if L.quickChatRow then
+			L.quickChatRow.Size = UDim2.new(1, 0, 0, isFull and 28 or 22)
+			L.quickChatRow.Position = UDim2.fromOffset(0, isFull and 152 or 126)
+		end
+		for _, qBtn in ipairs(botPrefs.quickBtns or {}) do qBtn.TextSize = isFull and 12 or 10 end
+		if L.sayBtn then L.sayBtn.TextSize = isFull and 12 or 10 end
+		if L.moveScroll then
+			L.moveScroll.Position = UDim2.fromOffset(0, isFull and 186 or 152)
+			L.moveScroll.Size = UDim2.new(1, 0, 1, isFull and -304 or -248)
+		end
+		moveText.TextSize = isFull and 14 or 11
+		reviewBar.Size = UDim2.new(1, 0, 0, isFull and 30 or 24)
+		reviewBar.Position = UDim2.new(0, 0, 1, isFull and -112 or -94)
+		for _, ch in ipairs(reviewBar:GetChildren()) do
+			if ch.ClassName == "TextButton" then ch.TextSize = isFull and 13 or 11 end
+		end
+		btnGrid.Size = UDim2.new(1, 0, 0, isFull and 76 or 64)
+		btnGrid.Position = UDim2.new(0, 0, 1, isFull and -78 or -66)
+		for _, ch in ipairs(btnGrid:GetChildren()) do
+			if ch.ClassName == "TextButton" then ch.TextSize = isFull and 13 or 11 end
+		end
+		if L.btnLayout then
+			L.btnLayout.CellSize = UDim2.new(0.32, 0, 0, isFull and 35 or 29)
+		end
+		refreshReviewPanel()
+	end
+
+	function app.toggleFullscreen(flag)
+		if not win or not win.setFullscreen then return false end
+		local nextState = (flag ~= nil) and (flag == true) or (not win.isFullscreen())
+		win.setFullscreen(nextState)
+		notify(nextState and "Fullscreen mode ON (click '><' or press F11 to restore)" or "Compact window restored")
+		return nextState
+	end
+
+	if win.onFullscreenChanged then
+		win.onFullscreenChanged(applyFullscreenLayout)
 	end
 
 	app.palette = PaletteUI.create(win, {
@@ -4224,7 +5076,9 @@ function M.mount(context)
 			if app.palette and app.palette.isOpen then return end
 			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 			local kc = input.KeyCode
-			if kc == Enum.KeyCode.Left then
+			if kc == Enum.KeyCode.F11 then
+				app.toggleFullscreen()
+			elseif kc == Enum.KeyCode.Left then
 				app.stepReview(-1)
 			elseif kc == Enum.KeyCode.Right then
 				app.stepReview(1)
@@ -4262,6 +5116,7 @@ function M.mount(context)
 	end
 
 	refreshTabStyles()
+	emitCoachReaction("greeting", { ply = 1 })
 	syncBoard()
 	startClockLoop()
 	if (not onboardingSeen) and (context.skipOnboarding ~= true) and (not twoPlayerMode) and (not analysisMode) then

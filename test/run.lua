@@ -424,16 +424,27 @@ do
 	check("File relay guards against echoing own move", fRelayW.pollMove(0) == nil)
 	local oppMove = fRelayB.pollMove(0)
 	check("File relay delivers move to opponent via readfile", oppMove ~= nil and oppMove.uci == "e2e4")
+	fRelayW.sendChat("Good luck!")
+	check("File relay guards against echoing own chat message", #fRelayW.pollChat(0) == 0)
+	local oppChats = fRelayB.pollChat(0)
+	check("File relay delivers chat message to opponent via readfile", #oppChats == 1 and oppChats[1].text == "Good luck!" and oppChats[1].playerId == "white")
 
-	local sentBody
+	local sentBody, sentUrl
 	local relay = Relay.create({
 		baseUrl = "https://relay.example.local",
 		roomId = "room42",
 		playerId = "white",
 		transport = function(req)
+			sentUrl = req.url
 			if req.method == "POST" then
 				sentBody = req.body
+				if req.url:find("/chat", 1, true) then
+					return true, 200, '{"ok":true,"id":3}'
+				end
 				return true, 200, '{"ok":true}'
+			end
+			if req.url:find("/chat", 1, true) then
+				return true, 200, '{"messages":[{"id":4,"playerId":"black","text":"Nice move!"}]}'
 			end
 			return true, 200, '{"ply":2,"playerId":"black","uci":"e7e5","san":"e5"}'
 		end,
@@ -442,6 +453,10 @@ do
 	check("Relay sendMove succeeds with mock transport", okSend and sentBody and sentBody:find("e2e4", 1, true) ~= nil)
 	local mv = relay.pollMove(1)
 	check("Relay pollMove decodes opponent move", mv ~= nil and mv.uci == "e7e5")
+	local okChatSend = relay.sendChat("GLHF!", { quickId = "glhf" })
+	check("HTTP relay sendChat posts to /rooms/<id>/chat", okChatSend and sentUrl:find("/rooms/room42/chat", 1, true) ~= nil and sentBody:find("GLHF!", 1, true) ~= nil)
+	local httpChats = relay.pollChat(3)
+	check("HTTP relay pollChat decodes unread opponent chat messages", httpChats ~= nil and #httpChats == 1 and httpChats[1].text == "Nice move!")
 
 	-- Piece PNG auto-caching loader tests (Studio fallback + executor cache hit/miss)
 	local Assets = require("src.ui.assets")
@@ -584,8 +599,9 @@ do
 		ZIndexBehavior = { Sibling = "Sibling" },
 		SortOrder = { LayoutOrder = "LayoutOrder" },
 		DominantAxis = { Height = "Height" },
+		AspectType = { FitWithinMaxSize = "FitWithinMaxSize" },
 		UserInputType = { MouseButton1 = "M1", MouseButton2 = "M2", Touch = "Touch", MouseMovement = "MM", Keyboard = "KB" },
-		KeyCode = { K = "K", Escape = "Esc", Up = "Up", Down = "Down", Left = "Left", Right = "Right", Home = "Home", End = "End", F = "F", Z = "Z", H = "H", N = "N", B = "B", Return = "Return", LeftControl = "LC", RightControl = "RC" },
+		KeyCode = { K = "K", Escape = "Esc", Up = "Up", Down = "Down", Left = "Left", Right = "Right", Home = "Home", End = "End", F = "F", F11 = "F11", Z = "Z", H = "H", N = "N", B = "B", Return = "Return", LeftControl = "LC", RightControl = "RC" },
 	}
 
 	local BoardUI = require("src.ui.board")
@@ -707,11 +723,167 @@ do
 	-- Ctrl+K palette visibility check (must include all commands > 28 and AI ELO options)
 	app.palette.open()
 	local palItems = app.palette.getFiltered()
-	local hasBotDifficulty = false
+	local hasBotDifficulty, hasBotCategory, hasCoachCategory = false, false, false
 	for _, item in ipairs(palItems) do
-		if item.category == "AI ELO" then hasBotDifficulty = true break end
+		if item.category == "AI ELO" then hasBotDifficulty = true end
+		if item.category == "Bots" then hasBotCategory = true end
+		if item.category == "Coaches" then hasCoachCategory = true end
 	end
-	check("Ctrl+K unfiltered list shows all commands (>28) including AI ELO", #palItems > 28 and hasBotDifficulty)
+	check("Ctrl+K unfiltered list shows all commands (>28) including AI ELO, Bots & Coaches", #palItems > 28 and hasBotDifficulty and hasBotCategory and hasCoachCategory)
+
+	-- Named AI Bots (Opponent ELOs) + Expert-Model Coaches (1950+ Personalities)
+	check("Engine.Bots exposes 6 opponent personalities mapped across presets",
+		Engine.Bots ~= nil and #Engine.Bots.list() == 6 and Engine.Bots.forPreset("intermediate").id == "sora" and Engine.Bots.forPreset("expert").id == "aegis")
+	check("Engine.Coaches exposes 4 personalities strictly backed by highest-rated expert (~1950+) model",
+		Engine.Coaches ~= nil and #Engine.Coaches.list() == 4 and Engine.Coaches.MODEL_PRESET == "expert" and Engine.Coaches.MODEL_ELO >= 1900)
+	local scholarPre = Engine.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 *")
+	local blunderPos = Engine.initialPosition()
+	for _, mv in ipairs(scholarPre.moves) do Engine.applyMove(blunderPos, mv) end
+	local badNf6 = Engine.matchSAN(blunderPos, "Nf6")
+	local afterBadPos = Engine.clone(blunderPos)
+	Engine.applyMove(afterBadPos, badNf6)
+	local expertVerdict = Engine.Coaches.evaluateMove(Engine, blunderPos, badNf6, afterBadPos, { ply = 6, maxDepth = 4, timeLimit = 0.25, maxNodes = 8000 })
+	check("Expert Coach detects 3...Nf6?? blunder even when opponent bot is Beginner",
+		expertVerdict ~= nil and expertVerdict.modelPreset == "expert" and expertVerdict.classId == "blunder" and (expertVerdict.bestSAN == "Qe7" or expertVerdict.bestSAN == "g6"))
+	check("Engine.Coaches.comment formats tailored personality advice for move_eval/advice/chat/gameover",
+		#Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 850 }) > 5
+		and Engine.Coaches.comment("rex", "move_eval", { evalRes = expertVerdict, botName = "Pip" }):find("Nf6", 1, true) ~= nil
+		and #Engine.Coaches.comment("marco", "advice", { bestSAN = "Nf3", evalText = "+0.35", pvText = "Nf3 Nc6" }) > 5
+		and #Engine.Coaches.comment("nadia", "gameover", { playerWon = true, result = "1-0" }) > 5)
+
+	-- Dialogue Scale & Variety Checks: 1,000+ genuinely distinct responses, non-repeating rotation & offbeat/wildcard branches
+	do
+		local coachTotal = Engine.Coaches.responseCount()
+		local botTotal = Engine.Bots.responseCount()
+		local uniqSet, uniqTotal = {}, 0
+		local minCoach, minBot = 999999, 999999
+		for _, c in ipairs(Engine.Coaches.list()) do
+			local cc = Engine.Coaches.responseCount(c.id)
+			if cc < minCoach then minCoach = cc end
+			for _, pool in pairs(c.lines) do
+				for _, line in ipairs(pool) do
+					if not uniqSet[line] then
+						uniqSet[line] = true
+						uniqTotal = uniqTotal + 1
+					end
+				end
+			end
+		end
+		for _, b in ipairs(Engine.Bots.list()) do
+			local bc = Engine.Bots.responseCount(b.id)
+			if bc < minBot then minBot = bc end
+			for _, pool in pairs(b.lines) do
+				for _, line in ipairs(pool) do
+					if not uniqSet[line] then
+						uniqSet[line] = true
+						uniqTotal = uniqTotal + 1
+					end
+				end
+			end
+		end
+		check("Dialogue bank exceeds 1,000+ genuinely unique responses across Coaches & Bots (total=" .. tostring(uniqTotal) .. ")",
+			coachTotal >= 700 and botTotal >= 500 and uniqTotal >= 1200 and minCoach >= 150 and minBot >= 70)
+
+		local allowedCoachVars = { name=true, vs=true, bot=true, played=true, best=true, pv=true, cpLoss=true, opening=true, reason=true, result=true, eval=true, tip=true, streak=true, ply=true }
+		local allowedBotVars = { name=true, opening=true, piece=true, result=true }
+		local badPlaceholders = 0
+		for _, c in ipairs(Engine.Coaches.list()) do
+			for _, pool in pairs(c.lines) do
+				for _, s in ipairs(pool) do
+					for k in s:gmatch("{([%w_]+)}") do
+						if not allowedCoachVars[k] then badPlaceholders = badPlaceholders + 1 end
+					end
+				end
+			end
+		end
+		for _, b in ipairs(Engine.Bots.list()) do
+			for _, pool in pairs(b.lines) do
+				for _, s in ipairs(pool) do
+					for k in s:gmatch("{([%w_]+)}") do
+						if not allowedBotVars[k] then badPlaceholders = badPlaceholders + 1 end
+					end
+				end
+			end
+		end
+		checkEq("All 1,276 Coach & Bot dialogue templates have valid known placeholders", badPlaceholders, 0)
+
+		local greetSeen, greetUniq = {}, 0
+		for _ = 1, 10 do
+			local msg = Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 850 })
+			if not greetSeen[msg] then greetSeen[msg] = true; greetUniq = greetUniq + 1 end
+		end
+		checkEq("Non-repeating rolling cursor yields 10 distinct Sunny greetings in a row", greetUniq, 10)
+
+		local vexSeen, vexUniq = {}, 0
+		for _ = 1, 8 do
+			local msg, bk = Engine.Bots.react("vex", "wildcard", { openingName = "King's Gambit" })
+			if bk == "wildcard" and not vexSeen[msg] then vexSeen[msg] = true; vexUniq = vexUniq + 1 end
+		end
+		checkEq("Non-repeating rolling cursor yields 8 distinct Vex wildcard lines in a row", vexUniq, 8)
+
+		local _, bkStreak = Engine.Coaches.comment("marco", "move_eval", { evalRes = { classId = "best", playedSAN = "Nf3", bestSAN = "Nf3" }, streak = 4, seed = 2 })
+		local _, bkScram = Engine.Coaches.comment("rex", "move_eval", { evalRes = { classId = "good", playedSAN = "a3", bestSAN = "d4" }, clockSec = 12, seed = 3 })
+		local _, bkWild = Engine.Coaches.comment("nadia", "move_eval", { evalRes = { classId = "good", playedSAN = "h3", bestSAN = "d4" }, seed = 7 })
+		local _, bkCustom = Engine.Coaches.comment("sunny", "player_chat", { text = "love your coffee tips!", seed = 1 })
+		local _, bkBotCustom = Engine.Bots.react("aegis", "player_chat", { text = "coffee break midgame!", seed = 5 })
+		check("Special Coach & Bot buckets (streak_hot, time_scramble, wildcard, custom_chat) fire properly",
+			bkStreak == "streak_hot" and bkScram == "time_scramble" and bkWild == "wildcard"
+			and bkCustom == "custom_chat" and bkBotCustom == "wildcard")
+	end
+
+	check("App mounts Coach Card with initial expert-model greeting",
+		app.getState().coach ~= nil and app.getState().coach.id == "sunny" and app.getState().coach.modelPreset == "expert" and #app.getState().coach.lastMessage > 5)
+	app.setBot("vex")
+	check("app.setBot('vex') updates opponent bot ELO (~1750) while keeping Coach brain expert",
+		app.getState().bot.id == "vex" and app.getState().bot.elo == 1750 and app.getState().coach.modelPreset == "expert")
+	app.setCoach("marco")
+	checkEq("app.setCoach('marco') switches Coach personality to Tactical Drillmaster", app.getState().coach.id, "marco")
+	app.setCoachName("Sensei Marco")
+	checkEq("app.setCoachName renames active Coach", app.getState().coach.name, "Sensei Marco")
+	app.setBotName("Captain Vex")
+	checkEq("app.setBotName renames opponent Bot", app.getState().bot.name, "Captain Vex")
+	local function findByName(root, target)
+		if root.Name == target then return root end
+		for _, c in ipairs(root:GetChildren()) do
+			local hit = findByName(c, target)
+			if hit then return hit end
+		end
+		return nil
+	end
+	local coachNameLabel = findByName(guiContainer, "BotNameLabel")
+	check("Coach Card BotNameLabel displays custom Coach name & 1950+ AI label",
+		coachNameLabel ~= nil and coachNameLabel.Text:find("Sensei Marco", 1, true) ~= nil and coachNameLabel.Text:find("1950+", 1, true) ~= nil)
+	app.toggleBotChat(true)
+	checkEq("app.toggleBotChat(true) mutes Coach/Chat Card display", app.getState().coach.chatMuted, true)
+	app.toggleBotChat(false)
+	checkEq("app.toggleBotChat(false) unmutes Coach/Chat Card display", app.getState().coach.chatMuted, false)
+	app.newGame()
+	local prePlayMsg = app.getState().coach.lastMessage
+	app.setBot("pip")
+	local gridPlay = guiContainer:FindFirstChild("ChessRBLX_ScreenGui")
+	local e2Btn = findByName(gridPlay, "e2")
+	local e4Btn = findByName(gridPlay, "e4")
+	if e2Btn and e4Btn then
+		e2Btn.MouseButton1Click:Fire()
+		e4Btn.MouseButton1Click:Fire()
+	end
+	check("Playing 1. e4 against Pip (~850) grades move on Expert Coach (1950+) AND lets Pip reply with banter",
+		app.getState().moveCount >= 2 and app.getState().coach.lastEval ~= nil and app.getState().coach.lastEval.modelPreset == "expert"
+		and app.getState().coach.lastMessage ~= prePlayMsg and #tostring(app.getState().bot.lastBotLine or "") > 5)
+	local planBtn = findByName(gridPlay, "QuickChat_1")
+	local whyBtn = findByName(gridPlay, "QuickChat_2")
+	check("QuickChatRow mounts Plan? / Why? / Say... Coach chat controls", planBtn ~= nil and whyBtn ~= nil and findByName(gridPlay, "QuickChat_Say") ~= nil)
+	local prePlanMsg = app.getState().coach.lastMessage
+	planBtn.MouseButton1Click:Fire()
+	check("Clicking Plan? asks Expert Coach for concrete ~1950+ plan & PV line",
+		app.getState().coach.lastMessage ~= prePlanMsg and #app.getChatHistory() >= 2)
+	whyBtn.MouseButton1Click:Fire()
+	check("Clicking Why? gets Coach explanation for last rated move",
+		app.getState().coach.lastMessage:find("e4", 1, true) ~= nil)
+	local preResignMsg = app.getState().coach.lastMessage
+	app.resign()
+	check("Resigning emits contextual Coach gameover wrap-up",
+		app.getState().coach.lastMessage ~= preResignMsg and #app.getState().coach.lastMessage > 5)
 	app.palette.close()
 
 	-- Flip Side must swap human side WHITE -> BLACK, flip board, and trigger bot White move
@@ -781,6 +953,21 @@ do
 		app.getState().blindfold == true and gridApp:FindFirstChild("e1"):FindFirstChild("PieceBadge").Visible == false and gridApp:FindFirstChild("e1"):FindFirstChild("PieceImage").Visible == false)
 	app.toggleBlindfold(false)
 	check("toggleBlindfold(false) restores visible pieces", app.getState().blindfold == false)
+
+	-- Top-bar Fullscreen / Maximize window toggle (UI scales cleanly to fit full screen & restores)
+	local fullBtn = app.window.fullscreenButton
+	check("Top-bar mounts Fullscreen toggle button next to Minimize & Close",
+		fullBtn ~= nil and fullBtn.Name == "Fullscreen" and fullBtn.Text == "[]" and app.getState().fullscreen == false)
+	fullBtn.MouseButton1Click:Fire()
+	check("Clicking top-bar Fullscreen maximizes window to 100% scale and enlarges board/sidebar layout",
+		app.getState().fullscreen == true and fullBtn.Text == "><"
+		and app.window.root.Size[1] == 1 and app.window.root.Size[3] == 1
+		and app.window.body:FindFirstChild("BoardPane").Size[1] == 0.62)
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.F11 }, false)
+	check("Pressing F11 restores compact 900x600 window & proportions cleanly",
+		app.getState().fullscreen == false and fullBtn.Text == "[]"
+		and app.window.root.Size[2] == 900 and app.window.root.Size[4] == 600
+		and app.window.body:FindFirstChild("BoardPane").Size[1] == 0.57)
 
 	-- Practice Any ECO Opening / Gambit vs Bot & Theoretical Endgame Drill
 	if app.getState().analysisMode then app.toggleAnalysis() end
@@ -969,16 +1156,34 @@ do
 	local sdkRelay = Boot.boot({ twoPlayer = true, reload = true, relayConfig = { baseUrl = "file://sdk-fairplay", playerId = "white" }, analysisMode = true })
 	check("SDK live 2P Relay boot forces Fair Play Lock even if analysisMode=true requested",
 		sdkRelay.App ~= nil and sdkRelay.IsRelayLocked() == true and sdkRelay.App.getState().analysisMode == false)
-	check("SDK Search/Analyze/ToggleAnalysis/ReviewGame/Trainers blocked while Relay live",
+	local blackPeerRelay = Relay.create({ baseUrl = "file://sdk-fairplay", playerId = "black", fs = sdkRelay.Relay.fs })
+	sdkRelay.SendChat("GLHF friend!", "glhf")
+	local peerSaw = blackPeerRelay.pollChat(0)
+	check("SDK SendChat delivers 2P Relay chat message to opponent peer", #peerSaw == 1 and peerSaw[1].text == "GLHF friend!")
+	blackPeerRelay.sendChat("You too, watch out!")
+	local whitePolled = sdkRelay.PollChat()
+	check("SDK PollChat receives opponent 2P message into Chat Card & log",
+		#whitePolled == 1 and sdkRelay.App.getState().bot.relayChatText:find("You too, watch out!", 1, true) ~= nil)
+	check("SDK Search/Analyze/ToggleAnalysis/ReviewGame/Trainers/AskCoach blocked while Relay live",
 		sdkRelay.ToggleAnalysis() == false and sdkRelay.ReviewGame() == false and sdkRelay.Analyze() == nil
+		and sdkRelay.AskCoach() == false
 		and sdkRelay.StartPuzzle("back_rank_1") == false and sdkRelay.StartPuzzleRush(60) == false
 		and sdkRelay.StartCoordDrill(30) == false and sdkRelay.StartEndgameDrill("lucena") == false
 		and sdkRelay.StartOpeningPractice("e2e4", "King Pawn") == false)
-	check("SDK resign unlocks Fair Play and restores post-game Analyze",
+	check("SDK resign unlocks Fair Play and restores post-game Analyze & AskCoach",
 		sdkRelay.App.resign() == true and sdkRelay.IsRelayLocked() == false and sdkRelay.Analyze() ~= nil)
 	check("SDK StartPuzzle & StartOpeningPractice work once Relay ends",
 		sdkRelay.StartPuzzle("arabian_mate") == true and sdkRelay.App.getState().puzzle.id == "arabian_mate"
 		and sdkRelay.StartOpeningPractice("e2e4 c7c5", "B20 Sicilian") == true and sdkRelay.App.getState().opening.eco == "B20")
+	check("SDK SetBot, SetCoach, SetCoachName, GetCoachChat control opponent & expert Coach",
+		sdkRelay.SetBot("atlas") ~= nil and sdkRelay.SetBotName("Endgame Atlas") == "Endgame Atlas"
+		and sdkRelay.SetCoach("rex") ~= nil and sdkRelay.SetCoachName("GM Rex") == "GM Rex"
+		and sdkRelay.GetBotChat().id == "atlas" and sdkRelay.GetBotChat().name == "Endgame Atlas"
+		and sdkRelay.GetCoachChat().id == "rex" and sdkRelay.GetCoachChat().name == "GM Rex"
+		and sdkRelay.GetCoachChat().modelPreset == "expert")
+	check("SDK ToggleFullscreen scales window to fullscreen and restores cleanly",
+		sdkRelay.ToggleFullscreen(true) == true and sdkRelay.App.getState().fullscreen == true
+		and sdkRelay.ToggleFullscreen(false) == false and sdkRelay.App.getState().fullscreen == false)
 	sdkRelay.Unload()
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
@@ -1012,8 +1217,10 @@ do
 				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
 				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
 				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
-				check("Bundled dist/chess.lua exposes 20 puzzles, 6 endgames, 16 lessons, 10 repertoire courses & 250+ openings",
-					bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 20 and #bSdk.Puzzles.listEndgames() >= 6
+				check("Bundled dist/chess.lua exposes 6 bots, 4 expert coaches, 1,200+ dialogue lines, 20 puzzles, 6 endgames, 16 lessons, 10 repertoire courses & 250+ openings",
+					bSdk.Bots ~= nil and #bSdk.Bots.list() == 6 and bSdk.Bots.responseCount() >= 500
+					and bSdk.Coaches ~= nil and #bSdk.Coaches.list() == 4 and bSdk.Coaches.MODEL_PRESET == "expert" and bSdk.Coaches.responseCount() >= 700
+					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 20 and #bSdk.Puzzles.listEndgames() >= 6
 					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 16
 					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 10
 					and #bSdk.ListOpenings() >= 250)

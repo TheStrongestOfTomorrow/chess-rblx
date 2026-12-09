@@ -157,12 +157,19 @@ function M.create(parent, opts)
 	local container = Instance.new("Frame")
 	container.Name = "BoardContainer"
 	container.Size = UDim2.fromScale(1, 1)
+	if Vector2 and Vector2.new then
+		container.AnchorPoint = Vector2.new(0.5, 0.5)
+	end
+	container.Position = UDim2.fromScale(0.5, 0.5)
 	container.BackgroundTransparency = 1
 	container.Parent = parent
 
 	local aspect = Instance.new("UIAspectRatioConstraint")
 	aspect.AspectRatio = 1
 	aspect.DominantAxis = Enum.DominantAxis.Height
+	if Enum and Enum.AspectType and Enum.AspectType.FitWithinMaxSize then
+		aspect.AspectType = Enum.AspectType.FitWithinMaxSize
+	end
 	aspect.Parent = container
 
 	local boardFrame = Instance.new("Frame")

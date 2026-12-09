@@ -13,6 +13,8 @@ local Openings = require("src.core.openings")
 local Puzzles = require("src.core.puzzles")
 local Lessons = require("src.core.lessons")
 local Repertoire = require("src.core.repertoire")
+local Bots = require("src.core.bots")
+local Coaches = require("src.core.coaches")
 
 local M = {}
 
@@ -66,6 +68,8 @@ M.listOpenings = Openings.list
 M.Puzzles = Puzzles
 M.Lessons = Lessons
 M.Repertoire = Repertoire
+M.Bots = Bots
+M.Coaches = Coaches
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -363,6 +367,141 @@ local function emptyClassCounts()
 		counts[k] = 0
 	end
 	return counts
+end
+
+-- Single-move analysis & classification (defaults to highest-rated "expert" search/weights).
+function M.evaluateMove(posBefore, move, posAfter, opts)
+	opts = opts or {}
+	local depth = opts.maxDepth or 5
+	local timeLimit = opts.timeLimit or 0.16
+	local maxNodes = opts.maxNodes or 6000
+	local weights = opts.weights or M.DEFAULT_WEIGHTS
+	local yieldFn = opts.yield
+	local ply = opts.ply or 1
+
+	local preAna = M.analyze(posBefore, {
+		preset = opts.preset or "expert",
+		maxDepth = depth,
+		timeLimit = timeLimit,
+		maxNodes = maxNodes,
+		weights = weights,
+		repCounts = opts.repCounts,
+		yield = yieldFn,
+	})
+	local bestM = preAna.bestMove
+	local beforeMover = preAna.score or 0
+	local isBestMove = bestM and (bestM.from == move.from and bestM.to == move.to and bestM.promo == move.promo)
+
+	local afterMover
+	if isBestMove then
+		afterMover = beforeMover
+	else
+		local stAfter, resAfter = M.gameStatus(posAfter, opts.repCounts)
+		if resAfter then
+			afterMover = (stAfter == "checkmate") and SR.MATE or 0
+		else
+			local postAna = M.analyze(posAfter, {
+				preset = opts.preset or "expert",
+				maxDepth = math.max(3, depth - 1),
+				timeLimit = math.max(0.08, timeLimit * 0.75),
+				maxNodes = math.max(2500, math.floor(maxNodes * 0.7)),
+				weights = weights,
+				repCounts = opts.repCounts,
+				yield = yieldFn,
+			})
+			afterMover = -(postAna.score or 0)
+		end
+	end
+
+	local mover = posBefore.side
+	local winBefore = M.winProbability(beforeMover)
+	local winAfter = M.winProbability(afterMover)
+	local rawCpLoss = isBestMove and 0 or math.max(0, beforeMover - afterMover)
+	local winLoss = isBestMove and 0 or math.max(0, winBefore - winAfter)
+	local cpLoss = math.min(1200, rawCpLoss)
+
+	local legalBefore = Mv.legal(posBefore)
+	local onlyOneLegal = (#legalBefore == 1)
+	local inBook = (not onlyOneLegal) and (ply <= 20) and (Openings.lookupPosition(posAfter) ~= nil) and (winLoss <= 2.2)
+
+	local matVals = (weights and weights.values) or (M.DEFAULT_WEIGHTS and M.DEFAULT_WEIGHTS.values) or PIECE_MAT
+	local matBefore = staticMaterialBalance(posBefore, mover)
+	local oppSeeGain, oppDestSee = maxOppSeeOnMoveDest(posBefore, posAfter, move, matVals)
+	local isSoundOutcome = ((afterMover >= -80) and (winLoss <= 2.2)) or ((afterMover >= 150) and (winLoss <= 4.5))
+	local isNormalSac = (matBefore <= 550) and (oppSeeGain >= 150) and isSoundOutcome and (beforeMover < 850)
+	local isMateSac = (afterMover >= 900000) and (oppDestSee >= 250) and isSoundOutcome
+	local isBrilliant = (not onlyOneLegal) and (not inBook) and (isNormalSac or isMateSac)
+
+	local isGreat = false
+	if (not onlyOneLegal) and (not inBook) and (not isBrilliant) and isBestMove and #legalBefore > 1 and bestM then
+		local _, secScore = M.search(posBefore, {
+			maxDepth = math.max(2, depth - 1),
+			timeLimit = math.min(0.12, timeLimit * 0.7),
+			maxNodes = math.max(2000, math.floor(maxNodes * 0.5)),
+			weights = weights,
+			exact = true,
+			useBook = false,
+			excludeMoveKey = SR.moveKey(bestM),
+			yield = yieldFn,
+		})
+		if secScore ~= nil then
+			local cmpScore = math.min(afterMover, beforeMover)
+			local winGap = M.winProbability(cmpScore) - M.winProbability(secScore)
+			local cpGap = normalizeScoreForWin(cmpScore) - normalizeScoreForWin(secScore)
+			if (winGap >= 9.0 or cpGap >= 120) and afterMover >= -120 and beforeMover < 850 then
+				isGreat = true
+			end
+		end
+	end
+
+	local missedMate = (beforeMover >= 900000 and afterMover < 250)
+	local classId
+	if isBrilliant then
+		classId = "brilliant"
+	elseif onlyOneLegal then
+		classId = "best"
+	elseif inBook then
+		classId = "book"
+	elseif isGreat then
+		classId = "great"
+	elseif beforeMover > -900000 and afterMover <= -900000 then
+		classId = "blunder"
+	elseif missedMate then
+		classId = "blunder"
+	elseif isBestMove or winLoss <= 0.8 then
+		classId = "best"
+	elseif winLoss <= 2.5 then
+		classId = "excellent"
+	elseif winLoss <= 5.5 then
+		classId = "good"
+	elseif winLoss <= 11.0 then
+		classId = "inaccuracy"
+	elseif winLoss <= 22.0 then
+		classId = "mistake"
+	else
+		classId = "blunder"
+	end
+
+	local cls = M.CLASSIFICATIONS[classId]
+	return {
+		classId = classId,
+		label = cls.label,
+		symbol = cls.symbol,
+		color = cls.color,
+		playedSAN = FEN.toSAN(posBefore, move),
+		playedUCI = FEN.toUCI(move),
+		bestMove = bestM,
+		bestSAN = preAna.bestSAN,
+		bestUCI = preAna.bestUCI,
+		pvSAN = preAna.pvSAN,
+		beforeMover = beforeMover,
+		afterMover = afterMover,
+		cpLoss = cpLoss,
+		winLoss = winLoss,
+		missedMate = missedMate,
+		foundMate = (afterMover >= 900000),
+		modelPreset = opts.preset or "expert",
+	}
 end
 
 function M.reviewGame(moves, opts)

@@ -107,7 +107,7 @@ function M.createWindow(opts)
 	titleLabel.Name = "Title"
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Position = UDim2.fromOffset(14, 0)
-	titleLabel.Size = UDim2.new(1, -240, 1, 0)
+	titleLabel.Size = UDim2.new(1, -244, 1, 0)
 	titleLabel.Font = Enum.Font.GothamBold
 	titleLabel.TextSize = 14
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -118,7 +118,7 @@ function M.createWindow(opts)
 	local cmdBtn = Instance.new("TextButton")
 	cmdBtn.Name = "PaletteButton"
 	cmdBtn.Size = UDim2.fromOffset(122, 24)
-	cmdBtn.Position = UDim2.new(1, -196, 0.5, -12)
+	cmdBtn.Position = UDim2.new(1, -226, 0.5, -12)
 	cmdBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 	cmdBtn.BorderSizePixel = 0
 	cmdBtn.Font = Enum.Font.GothamMedium
@@ -134,6 +134,25 @@ function M.createWindow(opts)
 	cmdStroke.Color = M.color3(theme.border)
 	cmdStroke.Thickness = 1
 	cmdStroke.Parent = cmdBtn
+
+	local fullBtn = Instance.new("TextButton")
+	fullBtn.Name = "Fullscreen"
+	fullBtn.Size = UDim2.fromOffset(26, 24)
+	fullBtn.Position = UDim2.new(1, -96, 0.5, -12)
+	fullBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
+	fullBtn.BorderSizePixel = 0
+	fullBtn.Font = Enum.Font.GothamBold
+	fullBtn.TextSize = 11
+	fullBtn.TextColor3 = M.color3(theme.text)
+	fullBtn.Text = "[]"
+	fullBtn.Parent = header
+	local fullCorner = Instance.new("UICorner")
+	fullCorner.CornerRadius = UDim.new(0, 6)
+	fullCorner.Parent = fullBtn
+	local fullStroke = Instance.new("UIStroke")
+	fullStroke.Color = M.color3(theme.border)
+	fullStroke.Thickness = 1
+	fullStroke.Parent = fullBtn
 
 	local minBtn = Instance.new("TextButton")
 	minBtn.Name = "Minimize"
@@ -190,6 +209,9 @@ function M.createWindow(opts)
 	local dragStartMouse, dragStartPos, dragStartSize
 	local savedHeight = height
 	local minimized = false
+	local fullscreen = false
+	local savedBounds = { size = root.Size, pos = root.Position }
+	local fullscreenCallbacks = {}
 
 	local function clampPosition(x, y, w, h)
 		local viewSize = screen.AbsoluteSize
@@ -201,6 +223,7 @@ function M.createWindow(opts)
 
 	if UIS then
 		track(header.InputBegan:Connect(function(input)
+			if fullscreen then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
 				dragging = true
@@ -210,7 +233,7 @@ function M.createWindow(opts)
 		end))
 
 		track(grip.InputBegan:Connect(function(input)
-			if minimized then return end
+			if minimized or fullscreen then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
 				resizing = true
@@ -220,7 +243,7 @@ function M.createWindow(opts)
 		end))
 
 		track(UIS.InputChanged:Connect(function(input)
-			if not dragging and not resizing then return end
+			if fullscreen or (not dragging and not resizing) then return end
 			if input.UserInputType ~= Enum.UserInputType.MouseMovement
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
@@ -261,11 +284,69 @@ function M.createWindow(opts)
 		body = body,
 		titleLabel = titleLabel,
 		cmdButton = cmdBtn,
+		fullscreenButton = fullBtn,
+		minimizeButton = minBtn,
 		closeButton = closeBtn,
 		alive = true,
 	}
 
+	function win.isFullscreen()
+		return fullscreen
+	end
+
+	function win.setFullscreen(flag)
+		local target = (flag == true)
+		if target == fullscreen then
+			return fullscreen
+		end
+		fullscreen = target
+		if fullscreen then
+			if minimized then
+				minimized = false
+				body.Visible = true
+				minBtn.Text = "-"
+				root.Size = UDim2.fromOffset(root.AbsoluteSize.X, math.max(minH, savedHeight))
+			end
+			savedBounds = { size = root.Size, pos = root.Position }
+			dragging = false
+			resizing = false
+			root.Position = UDim2.fromOffset(0, 0)
+			root.Size = UDim2.fromScale(1, 1)
+			rootCorner.CornerRadius = UDim.new(0, 0)
+			grip.Visible = false
+			fullBtn.Text = "><"
+		else
+			local restore = savedBounds or {}
+			root.Size = restore.size or UDim2.fromOffset(width, height)
+			root.Position = restore.pos or (opts.position or UDim2.new(0.5, -math.floor(width / 2), 0.5, -math.floor(height / 2)))
+			rootCorner.CornerRadius = UDim.new(0, 10)
+			grip.Visible = not minimized
+			fullBtn.Text = "[]"
+		end
+		for i = 1, #fullscreenCallbacks do
+			pcall(fullscreenCallbacks[i], fullscreen)
+		end
+		return fullscreen
+	end
+
+	function win.toggleFullscreen()
+		return win.setFullscreen(not fullscreen)
+	end
+
+	function win.onFullscreenChanged(fn)
+		if type(fn) == "function" then
+			fullscreenCallbacks[#fullscreenCallbacks + 1] = fn
+		end
+	end
+
+	track(fullBtn.MouseButton1Click:Connect(function()
+		win.toggleFullscreen()
+	end))
+
 	track(minBtn.MouseButton1Click:Connect(function()
+		if fullscreen then
+			win.setFullscreen(false)
+		end
 		minimized = not minimized
 		if minimized then
 			savedHeight = root.AbsoluteSize.Y
@@ -304,6 +385,9 @@ function M.createWindow(opts)
 		cmdBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 		cmdBtn.TextColor3 = M.color3(theme.mutedText)
 		cmdStroke.Color = M.color3(theme.border)
+		fullBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
+		fullBtn.TextColor3 = M.color3(theme.text)
+		fullStroke.Color = M.color3(theme.border)
 		minBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 		minBtn.TextColor3 = M.color3(theme.text)
 		grip.TextColor3 = M.color3(theme.mutedText)
