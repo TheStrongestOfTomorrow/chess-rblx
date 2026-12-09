@@ -249,11 +249,23 @@ function M.decodeJSON(str)
 end
 
 -- General file-system helper supporting executor writefile/readfile/isfile/makefolder,
--- optional lua io.open, or an in-memory fallback table.
+-- optional lua io.open, Studio plugin settings / shared Studio memory fallback,
+-- or an isolated in-memory table for tests.
 function M.createFS(opts)
 	opts = opts or {}
 	local envOverride = opts.env
-	local memoryStore = opts.memoryStore or {}
+	local studioShared = (type(rawget(_G, "shared")) == "table") and rawget(_G, "shared") or nil
+	local memoryStore = opts.memoryStore
+	if not memoryStore then
+		if studioShared then
+			if type(studioShared.__CHESS_RBLX_STUDIO_FS) ~= "table" then
+				studioShared.__CHESS_RBLX_STUDIO_FS = {}
+			end
+			memoryStore = studioShared.__CHESS_RBLX_STUDIO_FS
+		else
+			memoryStore = {}
+		end
+	end
 
 	local writeFn = lookupGlobal("writefile", envOverride)
 	local readFn = lookupGlobal("readfile", envOverride)
@@ -261,17 +273,23 @@ function M.createFS(opts)
 	local makefolderFn = lookupGlobal("makefolder", envOverride)
 	local isfolderFn = lookupGlobal("isfolder", envOverride)
 	local listfilesFn = lookupGlobal("listfiles", envOverride)
+	local studioPlugin = lookupGlobal("plugin", envOverride)
+	local hasPluginSettings = (studioPlugin ~= nil)
+		and (pcall(function() return type(studioPlugin.GetSetting) == "function" and type(studioPlugin.SetSetting) == "function" end))
+		and (type(studioPlugin.GetSetting) == "function" and type(studioPlugin.SetSetting) == "function")
 
 	local backend = "memory"
 	if opts.disabled ~= true and type(writeFn) == "function" and type(readFn) == "function" then
 		backend = "executor_fs"
 	elseif opts.useLuaIO and type(io) == "table" and type(io.open) == "function" then
 		backend = "lua_io"
+	elseif opts.disabled ~= true and hasPluginSettings then
+		backend = "studio_plugin"
 	end
 
 	local fs = {
 		backend = backend,
-		supported = (backend ~= "memory"),
+		supported = (backend == "executor_fs" or backend == "lua_io" or backend == "studio_plugin"),
 	}
 
 	function fs.ensureDir(dirPath)
@@ -327,6 +345,10 @@ function M.createFS(opts)
 			fh:write(content)
 			fh:close()
 			return true
+		elseif backend == "studio_plugin" then
+			memoryStore[filePath] = content
+			local ok, err = pcall(function() studioPlugin:SetSetting("ChessRBLX_FS:" .. filePath, content) end)
+			return ok, err
 		else
 			memoryStore[filePath] = content
 			return true
@@ -351,6 +373,14 @@ function M.createFS(opts)
 			if not fh then return nil, "file not found: " .. tostring(filePath) end
 			local body = fh:read("*a")
 			fh:close()
+			return body
+		elseif backend == "studio_plugin" then
+			local ok, res = pcall(function() return studioPlugin:GetSetting("ChessRBLX_FS:" .. filePath) end)
+			if ok and type(res) == "string" then
+				return res
+			end
+			local body = memoryStore[filePath]
+			if body == nil then return nil, "file not found: " .. tostring(filePath) end
 			return body
 		else
 			local body = memoryStore[filePath]
@@ -402,10 +432,71 @@ function M.createVault(opts)
 				relayUrl = "",
 				relayRoom = "default",
 				relayPlayer = "player1",
+				botMatchups = {},
+				coachStats = {},
 			},
 			history = {},
 		},
 	}
+
+	local function ensureBotRow(botId)
+		if type(vault.data.settings.botMatchups) ~= "table" then
+			vault.data.settings.botMatchups = {}
+		end
+		local map = vault.data.settings.botMatchups
+		local id = tostring(botId or "pip")
+		local row = map[id]
+		if type(row) ~= "table" then
+			row = {
+				games = 0,
+				wins = 0,
+				losses = 0,
+				draws = 0,
+				streak = 0,
+				bestStreak = 0,
+				lastResult = "*",
+				lastPlayedAt = 0,
+			}
+			map[id] = row
+		end
+		return row
+	end
+
+	local function ensureCoachRow(coachId)
+		if type(vault.data.settings.coachStats) ~= "table" then
+			vault.data.settings.coachStats = {}
+		end
+		local map = vault.data.settings.coachStats
+		local id = tostring(coachId or "sunny")
+		local row = map[id]
+		if type(row) ~= "table" then
+			row = {
+				games = 0,
+				wins = 0,
+				losses = 0,
+				draws = 0,
+				movesGraded = 0,
+				brilliant = 0,
+				great = 0,
+				best = 0,
+				excellent = 0,
+				good = 0,
+				book = 0,
+				inaccuracy = 0,
+				mistake = 0,
+				blunder = 0,
+				missedMate = 0,
+				vsGames = 0,
+				vsWins = 0,
+				vsLosses = 0,
+				vsDraws = 0,
+				vsStreak = 0,
+				vsBestStreak = 0,
+			}
+			map[id] = row
+		end
+		return row
+	end
 
 	function vault.setSecret(newSecret)
 		secret = newSecret or ""
@@ -429,6 +520,12 @@ function M.createVault(opts)
 				vault.data.settings[k] = v
 			end
 		end
+		if type(vault.data.settings.botMatchups) ~= "table" then
+			vault.data.settings.botMatchups = {}
+		end
+		if type(vault.data.settings.coachStats) ~= "table" then
+			vault.data.settings.coachStats = {}
+		end
 		vault.data.history = parsed.history or {}
 		return true
 	end
@@ -440,11 +537,139 @@ function M.createVault(opts)
 			result = entry.result or "*",
 			preset = entry.preset or "intermediate",
 			fen = entry.fen or "",
+			botId = entry.botId,
+			coachId = entry.coachId,
+			vsCoach = entry.vsCoach == true,
+			mode = entry.mode or "bot",
+			plyCount = tonumber(entry.plyCount) or 0,
 		}
 		if #list > 50 then
 			table.remove(list, 1)
 		end
 		return vault.save()
+	end
+
+	function vault.recordBotMatchup(botId, outcome, timestamp)
+		local row = ensureBotRow(botId)
+		row.games = (row.games or 0) + 1
+		if outcome == "win" then
+			row.wins = (row.wins or 0) + 1
+			row.streak = (row.streak or 0) + 1
+			if row.streak > (row.bestStreak or 0) then
+				row.bestStreak = row.streak
+			end
+			row.lastResult = "win"
+		elseif outcome == "loss" then
+			row.losses = (row.losses or 0) + 1
+			row.streak = 0
+			row.lastResult = "loss"
+		else
+			row.draws = (row.draws or 0) + 1
+			row.streak = 0
+			row.lastResult = "draw"
+		end
+		row.lastPlayedAt = tonumber(timestamp) or os.time()
+		vault.save()
+		return row
+	end
+
+	function vault.getBotMatchup(botId)
+		return ensureBotRow(botId)
+	end
+
+	function vault.recordCoachGame(coachId, outcome, vsCoach, timestamp)
+		local row = ensureCoachRow(coachId)
+		if vsCoach then
+			row.vsGames = (row.vsGames or 0) + 1
+			if outcome == "win" then
+				row.vsWins = (row.vsWins or 0) + 1
+				row.vsStreak = (row.vsStreak or 0) + 1
+				if row.vsStreak > (row.vsBestStreak or 0) then
+					row.vsBestStreak = row.vsStreak
+				end
+			elseif outcome == "loss" then
+				row.vsLosses = (row.vsLosses or 0) + 1
+				row.vsStreak = 0
+			else
+				row.vsDraws = (row.vsDraws or 0) + 1
+				row.vsStreak = 0
+			end
+		else
+			row.games = (row.games or 0) + 1
+			if outcome == "win" then
+				row.wins = (row.wins or 0) + 1
+			elseif outcome == "loss" then
+				row.losses = (row.losses or 0) + 1
+			else
+				row.draws = (row.draws or 0) + 1
+			end
+		end
+		row.lastPlayedAt = tonumber(timestamp) or os.time()
+		vault.save()
+		return row
+	end
+
+	function vault.recordCoachGrade(coachId, classId, missedMate)
+		local row = ensureCoachRow(coachId)
+		row.movesGraded = (row.movesGraded or 0) + 1
+		if type(classId) == "string" and row[classId] ~= nil then
+			row[classId] = (row[classId] or 0) + 1
+		end
+		if missedMate then
+			row.missedMate = (row.missedMate or 0) + 1
+		end
+		vault.save()
+		return row
+	end
+
+	function vault.getCoachStats(coachId)
+		return ensureCoachRow(coachId)
+	end
+
+	function vault.getCareerSummary()
+		local botsMap = vault.data.settings.botMatchups or {}
+		local coachesMap = vault.data.settings.coachStats or {}
+		local summary = {
+			backend = vault.backend,
+			savedGames = #vault.data.history,
+			botGames = 0,
+			botWins = 0,
+			botLosses = 0,
+			botDraws = 0,
+			coachVsGames = 0,
+			coachBeatenCount = 0,
+			coachVsLosses = 0,
+			coachVsDraws = 0,
+			coachAssistedGames = 0,
+			coachAssistedWins = 0,
+			movesGraded = 0,
+			brilliancies = 0,
+			blunders = 0,
+			botMatchups = botsMap,
+			coachStats = coachesMap,
+		}
+		for _, r in pairs(botsMap) do
+			if type(r) == "table" then
+				summary.botGames = summary.botGames + (r.games or 0)
+				summary.botWins = summary.botWins + (r.wins or 0)
+				summary.botLosses = summary.botLosses + (r.losses or 0)
+				summary.botDraws = summary.botDraws + (r.draws or 0)
+			end
+		end
+		for _, r in pairs(coachesMap) do
+			if type(r) == "table" then
+				summary.coachVsGames = summary.coachVsGames + (r.vsGames or 0)
+				summary.coachBeatenCount = summary.coachBeatenCount + (r.vsWins or 0)
+				summary.coachVsLosses = summary.coachVsLosses + (r.vsLosses or 0)
+				summary.coachVsDraws = summary.coachVsDraws + (r.vsDraws or 0)
+				summary.coachAssistedGames = summary.coachAssistedGames + (r.games or 0)
+				summary.coachAssistedWins = summary.coachAssistedWins + (r.wins or 0)
+				summary.movesGraded = summary.movesGraded + (r.movesGraded or 0)
+				summary.brilliancies = summary.brilliancies + (r.brilliant or 0)
+				summary.blunders = summary.blunders + (r.blunder or 0)
+			end
+		end
+		return summary
 	end
 
 	function vault.listGames()

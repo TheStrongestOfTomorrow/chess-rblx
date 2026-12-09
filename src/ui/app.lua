@@ -160,6 +160,8 @@ function M.mount(context)
 		lastBotLine = "",
 		prevBotScore = nil,
 		lastOpeningName = nil,
+		vsCoach = (context.vsCoach ~= nil) and (context.vsCoach == true) or (vault.getSetting("vsCoach", false) == true),
+		gameRecorded = false,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
@@ -176,6 +178,9 @@ function M.mount(context)
 		botPrefs.coach = Engine.Coaches.get(reqCoach)
 		if context.coachName and type(context.coachName) == "string" and context.coachName ~= "" then
 			botPrefs.customCoachNames[botPrefs.coach.id] = context.coachName
+		end
+		if botPrefs.vsCoach then
+			currentPreset = Engine.Coaches.MODEL_PRESET
 		end
 	end
 	local humanSide = context.humanSide or Engine.WHITE
@@ -1218,7 +1223,14 @@ function M.mount(context)
 			botPrefs.avatar.Text = (custom and custom ~= "" and custom:sub(1, 1):upper()) or c.badge
 		end
 		if botPrefs.nameLbl then
-			botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s", cName, c.title)
+			if botPrefs.vsCoach then
+				local cs = vault.getCoachStats(c.id)
+				botPrefs.nameLbl.Text = string.format("VS Coach %s (1950+ Boss) · Beat %dx (%d-%d-%d)", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0)
+			else
+				local bm = vault.getBotMatchup(botPrefs.bot.id)
+				local bName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s %d-%d-%d", cName, bName, bm.wins or 0, bm.losses or 0, bm.draws or 0)
+			end
 		end
 		if botPrefs.switchBtn then
 			botPrefs.switchBtn.Visible = true
@@ -1362,9 +1374,15 @@ function M.mount(context)
 			modeLabel = card and string.format("%s · SRS Lv %d · Streak %d", repState.course.eco, card.level or 0, card.streak or 0) or repState.course.eco
 		else
 			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
-			local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
 			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
-			modeLabel = string.format("You: %s | vs %s (~%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, coachDisplay)
+			if botPrefs.vsCoach then
+				local cs = vault.getCoachStats(botPrefs.coach.id)
+				modeLabel = string.format("You: %s | VS Coach %s (~1950+) · Beat %dx", youColor, coachDisplay, cs.vsWins or 0)
+			else
+				local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				local bm = vault.getBotMatchup(botPrefs.bot.id)
+				modeLabel = string.format("You: %s | vs %s (~%d · %d-%d-%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, bm.wins or 0, bm.losses or 0, bm.draws or 0, coachDisplay)
+			end
 		end
 
 		local whiteEval = (cur.side == Engine.WHITE) and (lastTelemetry.score or 0) or -(lastTelemetry.score or 0)
@@ -1584,6 +1602,40 @@ function M.mount(context)
 		end
 	end
 
+	local function finalizeGameRecord(result)
+		if not result or botPrefs.gameRecorded then return end
+		if lessonState or repState or puzzleState or rushState or coordState or mistakeDrill then return end
+		botPrefs.gameRecorded = true
+		local fen = Engine.toFEN(pos)
+		local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
+		vault.recordGame({
+			pgn = pgn,
+			result = result,
+			preset = currentPreset,
+			fen = fen,
+			botId = botPrefs.vsCoach and nil or botPrefs.bot.id,
+			coachId = botPrefs.coach.id,
+			vsCoach = botPrefs.vsCoach == true,
+			mode = twoPlayerMode and "relay" or (botPrefs.vsCoach and "coach" or "bot"),
+			plyCount = #historyMoves,
+		})
+		if not twoPlayerMode and not analysisMode and not endgameDrill then
+			local outcome = "draw"
+			if result == "1-0" then
+				outcome = (humanSide == Engine.WHITE) and "win" or "loss"
+			elseif result == "0-1" then
+				outcome = (humanSide == Engine.BLACK) and "win" or "loss"
+			end
+			if botPrefs.vsCoach then
+				vault.recordCoachGame(botPrefs.coach.id, outcome, true)
+			else
+				vault.recordBotMatchup(botPrefs.bot.id, outcome)
+				vault.recordCoachGame(botPrefs.coach.id, outcome, false)
+			end
+			refreshBotCard()
+		end
+	end
+
 	local function startClockLoop()
 		clockToken = clockToken + 1
 		local myClock = clockToken
@@ -1628,6 +1680,7 @@ function M.mount(context)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
+							finalizeGameRecord("0-1")
 							if not twoPlayerMode then
 								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.WHITE), result = "0-1", ply = #historyMoves })
 							end
@@ -1643,6 +1696,7 @@ function M.mount(context)
 						if blackClock <= 0 then
 							clockExpiredResult = "1-0"
 							playSound("gameover")
+							finalizeGameRecord("1-0")
 							if not twoPlayerMode then
 								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.BLACK), result = "1-0", ply = #historyMoves })
 							end
@@ -1705,9 +1759,7 @@ function M.mount(context)
 			})
 		end
 		if result and not skipGameOverRecord then
-			local fen = Engine.toFEN(pos)
-			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
-			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
+			finalizeGameRecord(result)
 			if not twoPlayerMode and not analysisMode and not endgameDrill then
 				local pWon = nil
 				if result == "1-0" then pWon = (humanSide == Engine.WHITE)
@@ -3662,6 +3714,7 @@ function M.mount(context)
 					ev.capturedType = (userCap ~= 0) and Engine.typeOf(userCap) or nil
 					ev.ply = myPly
 					botPrefs.lastCoachEval = ev
+					vault.recordCoachGrade(botPrefs.coach.id, ev.classId, ev.missedMate)
 					if ev.classId == "brilliant" or ev.classId == "great" or ev.classId == "best" or ev.classId == "excellent" or ev.classId == "book" then
 						botPrefs.coachStreak = (botPrefs.coachStreak or 0) + 1
 					else
@@ -3731,6 +3784,7 @@ function M.mount(context)
 		botPrefs.coachStreak = 0
 		botPrefs.lastBotLine = ""
 		botPrefs.lastOpeningName = nil
+		botPrefs.gameRecorded = false
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
@@ -3789,6 +3843,7 @@ function M.mount(context)
 		local losingSide = twoPlayerMode and pos.side or humanSide
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
+		finalizeGameRecord(manualGameResult)
 		if not twoPlayerMode then
 			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
 		end
@@ -3966,9 +4021,11 @@ function M.mount(context)
 	function app.setBot(botIdOrIdx)
 		local b = Engine.Bots.get(botIdOrIdx)
 		botPrefs.bot = b
+		botPrefs.vsCoach = false
 		currentPreset = Engine.preset(b.preset).id
 		currentWeights = Mods.getWeights(b.weights or "balanced")
 		gambitBook = (b.gambitBook == true)
+		vault.setSetting("vsCoach", false)
 		vault.setSetting("botId", b.id)
 		vault.setSetting("preset", currentPreset)
 		vault.setSetting("weights", currentWeights.id)
@@ -3980,6 +4037,36 @@ function M.mount(context)
 		local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
 		notify(string.format("Opponent: %s (~%d · %s)", dName, b.elo, b.title))
 		return b
+	end
+
+	function app.challengeCoach(coachIdOrIdx)
+		if coachIdOrIdx ~= nil then
+			botPrefs.coach = Engine.Coaches.get(coachIdOrIdx)
+			vault.setSetting("coachId", botPrefs.coach.id)
+		end
+		botPrefs.vsCoach = true
+		twoPlayerMode = false
+		currentPreset = Engine.Coaches.MODEL_PRESET
+		currentWeights = Mods.getWeights("balanced")
+		gambitBook = false
+		vault.setSetting("vsCoach", true)
+		vault.setSetting("preset", currentPreset)
+		vault.setSetting("weights", currentWeights.id)
+		vault.setSetting("gambitBook", false)
+		botPrefs.prevBotScore = nil
+		if #historyMoves > 0 then
+			app.newGame()
+		else
+			emitCoachReaction("greeting", { ply = 1 })
+			syncBoard()
+		end
+		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+		notify(string.format("Challenge Mode: Playing directly vs Coach %s (~1950+)", cName))
+		return botPrefs.coach
+	end
+
+	function app.getCareerStats()
+		return vault.getCareerSummary()
 	end
 
 	function app.setBotName(newName)
@@ -4156,9 +4243,11 @@ function M.mount(context)
 		local p = Engine.preset(presetId)
 		local b = Engine.Bots.forPreset(p.id)
 		botPrefs.bot = b
+		botPrefs.vsCoach = false
 		currentPreset = p.id
 		currentWeights = Mods.getWeights(b.weights or "balanced")
 		gambitBook = (b.gambitBook == true)
+		vault.setSetting("vsCoach", false)
 		vault.setSetting("botId", b.id)
 		vault.setSetting("preset", currentPreset)
 		vault.setSetting("weights", currentWeights.id)
@@ -4233,6 +4322,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		botPrefs.gameRecorded = false
 		clearTrainingModes()
 		pos = parsed
 		startFEN = fen
@@ -4259,6 +4349,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		botPrefs.gameRecorded = false
 		clearTrainingModes()
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
@@ -4540,6 +4631,8 @@ function M.mount(context)
 			preset = currentPreset,
 			moveCount = #historyMoves,
 			fullscreen = win.isFullscreen and win.isFullscreen() or false,
+			vsCoach = botPrefs.vsCoach == true,
+			storageBackend = vault.backend,
 			bot = {
 				id = botPrefs.bot.id,
 				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
@@ -4551,6 +4644,7 @@ function M.mount(context)
 				relayChatText = botPrefs.relayChatText,
 				chatCount = #botPrefs.chatLog,
 				chatMuted = botPrefs.muted,
+				record = vault.getBotMatchup(botPrefs.bot.id),
 			},
 			coach = {
 				id = botPrefs.coach.id,
@@ -4563,7 +4657,9 @@ function M.mount(context)
 				lastEval = botPrefs.lastCoachEval,
 				streak = botPrefs.coachStreak,
 				chatMuted = botPrefs.muted,
+				stats = vault.getCoachStats(botPrefs.coach.id),
 			},
+			career = vault.getCareerSummary(),
 			analysisMode = analysisMode,
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
@@ -4688,9 +4784,10 @@ function M.mount(context)
 		for _, c in ipairs(Engine.Coaches.list()) do
 			local curTag = (botPrefs.coach.id == c.id) and " [ACTIVE]" or ""
 			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+			local cs = vault.getCoachStats(c.id)
 			sub[#sub + 1] = {
 				category = "1950+ AI",
-				label = string.format("Coach %s — %s%s", cName, c.title, curTag),
+				label = string.format("Coach %s — %s · Beat %dx (%d-%d-%d)%s", cName, c.title, cs.vsWins or 0, cs.wins or 0, cs.losses or 0, cs.draws or 0, curTag),
 				keywords = "coach personality mentor expert sunny marco nadia rex " .. c.id .. " " .. c.name .. " " .. cName,
 				run = function() app.setCoach(c.id) end,
 			}
@@ -4701,13 +4798,53 @@ function M.mount(context)
 	local function buildBotSubmenu()
 		local sub = {}
 		for _, b in ipairs(Engine.Bots.list()) do
-			local curTag = (botPrefs.bot.id == b.id) and " [ACTIVE]" or ""
+			local curTag = (not botPrefs.vsCoach and botPrefs.bot.id == b.id) and " [ACTIVE]" or ""
 			local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+			local bm = vault.getBotMatchup(b.id)
 			sub[#sub + 1] = {
 				category = "~" .. tostring(b.elo),
-				label = string.format("%s — %s%s", dName, b.title, curTag),
+				label = string.format("%s — %s (%dW-%dL-%dD)%s", dName, b.title, bm.wins or 0, bm.losses or 0, bm.draws or 0, curTag),
 				keywords = "bot opponent persona " .. b.id .. " " .. b.name .. " " .. dName .. " " .. b.title,
 				run = function() app.setBot(b.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildStatsSubmenu()
+		local s = vault.getCareerSummary()
+		local sub = {
+			{
+				category = "Storage",
+				label = string.format("Backend: %s · Saved PGNs: %d · Graded Moves: %d (!! %d / ?? %d)", tostring(s.backend), s.savedGames, s.movesGraded, s.brilliancies, s.blunders),
+				keywords = "vault backend executor writefile readfile studio memory",
+				run = function() notify("Vault backend: " .. tostring(s.backend)) end,
+			},
+			{
+				category = "Summary",
+				label = string.format("Bots Total: %dW-%dL-%dD (%d games) | Coaches Beaten: %dx (%d games)", s.botWins, s.botLosses, s.botDraws, s.botGames, s.coachBeatenCount, s.coachVsGames),
+				keywords = "career totals bots coaches beaten wins losses",
+				run = function() notify(string.format("Bots %d-%d-%d | Beat Coaches %dx", s.botWins, s.botLosses, s.botDraws, s.coachBeatenCount)) end,
+			},
+		}
+		for _, b in ipairs(Engine.Bots.list()) do
+			local bm = vault.getBotMatchup(b.id)
+			local dName = Engine.Bots.displayName(b, botPrefs.customNames[b.id])
+			sub[#sub + 1] = {
+				category = "Bot ~" .. tostring(b.elo),
+				label = string.format("vs %s: %dW-%dL-%dD · Streak %d (Best %d)", dName, bm.wins or 0, bm.losses or 0, bm.draws or 0, bm.streak or 0, bm.bestStreak or 0),
+				keywords = "bot matchup stats " .. b.id .. " " .. dName,
+				run = function() app.setBot(b.id) end,
+			}
+		end
+		for _, c in ipairs(Engine.Coaches.list()) do
+			local cs = vault.getCoachStats(c.id)
+			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
+			sub[#sub + 1] = {
+				category = "Coach",
+				label = string.format("Coach %s: Beat %dx (%d-%d-%d) | Coached %dW-%dL-%dD · Graded %d", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0, cs.wins or 0, cs.losses or 0, cs.draws or 0, cs.movesGraded or 0),
+				keywords = "coach beat stats graded " .. c.id .. " " .. cName,
+				run = function() app.challengeCoach(c.id) end,
 			}
 		end
 		return sub
@@ -4826,8 +4963,10 @@ function M.mount(context)
 				return out
 			end },
 			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex)...", keywords = "coach mentor personality sunny marco nadia rex expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (1950+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 1950", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
 			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
 			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
+			{ category = "Vault", label = "Stats: Bot Matchups, Beat-Coach & Graded Moves (Vault)...", keywords = "stats career matchups beat coach wins losses vault writefile readfile", placeholder = "Inspect persisted bot & coach stats...", submenu = buildStatsSubmenu },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
 			{ category = "Bots", label = "Choose Opponent Bot (Pip, Milo, Sora, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip milo sora vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
 			{ category = "Bots", label = "Rename Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")...", keywords = "rename bot custom name nickname", prompt = { title = "Enter custom name for " .. botPrefs.bot.name .. " (blank resets)", initial = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]), placeholder = botPrefs.bot.name, submit = app.setBotName } },
