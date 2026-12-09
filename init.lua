@@ -193,6 +193,86 @@ local function boot(explicitOpts)
 		return Engine.exportPGN(game)
 	end
 
+	sdk.Puzzles = Engine.Puzzles
+	sdk.Lessons = Engine.Lessons
+	sdk.Repertoire = Engine.Repertoire
+	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.ShowWelcome()
+		if app then app.showWelcome(); return true end
+		return false
+	end
+
+	function sdk.SetTab(tabId)
+		if app then return app.setTab(tabId) end
+		return false
+	end
+
+	function sdk.StartLesson(idOrIdx, stepIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startLesson(idOrIdx, stepIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartOpeningCourse(idOrIdx, mode, lineId)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startOpeningCourse(idOrIdx, mode, lineId) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartNextDueOpening()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startNextDueOpening() end
+		return false, "no-ui"
+	end
+
+	function sdk.StartPuzzle(idOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startPuzzle(idOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.NextPuzzle()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.nextPuzzle() end
+		return false, "no-ui"
+	end
+
+	function sdk.StartPuzzleRush(durationSec)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startPuzzleRush(durationSec) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartCoordDrill(durationSec, seedSq)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startCoordDrill(durationSec, seedSq) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartEndgameDrill(idOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startEndgameDrill(idOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StartMistakeDrills()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startMistakeDrills() end
+		return false, "no-ui"
+	end
+
+	function sdk.StartOpeningPractice(uciLine, label, sideToPlay)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startOpeningPractice(uciLine, label, sideToPlay) end
+		return false, "no-ui"
+	end
+
+	function sdk.ToggleBlindfold(flag)
+		if app then return app.toggleBlindfold(flag) end
+		return false
+	end
+
 	function sdk.Toggle()
 		if app and app.window then
 			return app.window.toggle()

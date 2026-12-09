@@ -238,6 +238,22 @@ function M.create(parent, opts)
 	end
 	local dragWidget = createPieceWidget(dragOverlay, 25)
 
+	-- Custom user multi-arrow overlay (right-drag planning arrows, ZIndex 18)
+	local userArrowLayer = Instance.new("Frame")
+	userArrowLayer.Name = "UserArrowLayer"
+	userArrowLayer.Size = UDim2.fromScale(1, 1)
+	userArrowLayer.BackgroundTransparency = 1
+	userArrowLayer.ZIndex = 18
+	userArrowLayer.Parent = gridFrame
+
+	-- Lesson / Blueprint strategic arrows overlay (ZIndex 11, separate from Hint & User arrows)
+	local planArrowLayer = Instance.new("Frame")
+	planArrowLayer.Name = "PlanArrowLayer"
+	planArrowLayer.Size = UDim2.fromScale(1, 1)
+	planArrowLayer.BackgroundTransparency = 1
+	planArrowLayer.ZIndex = 11
+	planArrowLayer.Parent = gridFrame
+
 	-- Move classification badge overlay (top-right corner of destination square in review mode)
 	local moveBadgeFrame = Instance.new("Frame")
 	moveBadgeFrame.Name = "MoveBadge"
@@ -266,16 +282,34 @@ function M.create(parent, opts)
 
 	local squares = {}
 	local selectedSq = nil
+	local premoveFrom = nil
+	local queuedPremove = nil
+	local hintSquare = nil
+	local flashOverlaySq = nil
+	local flashOverlayColor = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
 	local activeArrow = nil
 	local activeBadge = nil
+	local targetSquares = {}
+	local cueSquares = {}
+	local planArrows = {}
+	local planArrowPool = {}
+	local userHighlights = {}
+	local userArrows = {}
+	local userArrowPool = {}
 	local flipped = opts.flipped == true
+	local blindfold = opts.blindfold == true
 	local interactive = true
+	local allowPremove = false
 	local humanSide = opts.humanSide or Engine.WHITE
+	local onPremoveCb = opts.onPremove
+	local onSquareIntercept = nil
 
 	local dragFrom = nil
+	local dragIsPremove = false
+	local rightDragFrom = nil
 	local dragStartX, dragStartY = 0, 0
 	local dragActive = false
 	local suppressNextClick = false
@@ -403,6 +437,155 @@ function M.create(parent, opts)
 		moveBadgeFrame.Visible = true
 	end
 
+	local function canPiecePremoveReach(piece, fromSq, toSq)
+		if piece == 0 or fromSq == toSq then return false end
+		local side = Engine.colorOf(piece)
+		local pt = Engine.typeOf(piece)
+		local f1, r1 = fromSq % 8, math.floor(fromSq / 8)
+		local f2, r2 = toSq % 8, math.floor(toSq / 8)
+		local df, dr = f2 - f1, r2 - r1
+		local af, ar = math.abs(df), math.abs(dr)
+		if pt == Engine.P_PAWN then
+			local dir = (side == Engine.WHITE) and 1 or -1
+			local startR = (side == Engine.WHITE) and 1 or 6
+			if dr == dir and af <= 1 then return true end
+			if r1 == startR and dr == 2 * dir and df == 0 then return true end
+			return false
+		elseif pt == Engine.P_KNIGHT then
+			return (af == 1 and ar == 2) or (af == 2 and ar == 1)
+		elseif pt == Engine.P_BISHOP then
+			return af == ar and af > 0
+		elseif pt == Engine.P_ROOK then
+			return (af == 0 or ar == 0) and (af + ar > 0)
+		elseif pt == Engine.P_QUEEN then
+			return af == ar or af == 0 or ar == 0
+		elseif pt == Engine.P_KING then
+			if af <= 1 and ar <= 1 then return true end
+			return dr == 0 and af == 2 and (r1 == 0 or r1 == 7) and f1 == 4
+		end
+		return false
+	end
+
+	local function getUserArrowWidget(idx)
+		local entry = userArrowPool[idx]
+		if entry then return entry end
+		local shaft = Instance.new("Frame")
+		shaft.BorderSizePixel = 0
+		shaft.BackgroundTransparency = 0.25
+		shaft.ZIndex = 18
+		shaft.Parent = userArrowLayer
+		if Vector2 and Vector2.new then shaft.AnchorPoint = Vector2.new(0.5, 0.5) end
+		local sc = Instance.new("UICorner")
+		sc.CornerRadius = UDim.new(1, 0)
+		sc.Parent = shaft
+
+		local head = Instance.new("Frame")
+		head.Size = UDim2.fromScale(0.04, 0.04)
+		head.BorderSizePixel = 0
+		head.BackgroundTransparency = 0.25
+		head.ZIndex = 18
+		head.Parent = userArrowLayer
+		if Vector2 and Vector2.new then head.AnchorPoint = Vector2.new(0.5, 0.5) end
+		local hc = Instance.new("UICorner")
+		hc.CornerRadius = UDim.new(0, 3)
+		hc.Parent = head
+
+		entry = { shaft = shaft, head = head }
+		userArrowPool[idx] = entry
+		return entry
+	end
+
+	local function renderUserArrows()
+		for i = 1, #userArrows do
+			local a = userArrows[i]
+			local c1, r1 = sqToGrid(a.from)
+			local c2, r2 = sqToGrid(a.to)
+			local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+			local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+			local dx, dy = x2 - x1, y2 - y1
+			local dist = math.sqrt(dx * dx + dy * dy)
+			local w = getUserArrowWidget(i)
+			if dist < 0.01 then
+				w.shaft.Visible = false
+				w.head.Visible = false
+			else
+				local deg = math.deg(math.atan2(dy, dx))
+				local col = Win.color3(a.color or { 78, 186, 114 })
+				w.shaft.BackgroundColor3 = col
+				w.head.BackgroundColor3 = col
+				w.shaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.022)
+				w.shaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+				w.shaft.Rotation = deg
+				w.head.Position = UDim2.fromScale(x2 - (dx / dist) * 0.022, y2 - (dy / dist) * 0.022)
+				w.head.Rotation = deg + 45
+				w.shaft.Visible = true
+				w.head.Visible = true
+			end
+		end
+		for i = #userArrows + 1, #userArrowPool do
+			userArrowPool[i].shaft.Visible = false
+			userArrowPool[i].head.Visible = false
+		end
+	end
+
+	local function renderPlanArrows()
+		for i = 1, #planArrows do
+			local a = planArrows[i]
+			local c1, r1 = sqToGrid(a.from)
+			local c2, r2 = sqToGrid(a.to)
+			local x1, y1 = (c1 + 0.5) / 8, (r1 + 0.5) / 8
+			local x2, y2 = (c2 + 0.5) / 8, (r2 + 0.5) / 8
+			local dx, dy = x2 - x1, y2 - y1
+			local dist = math.sqrt(dx * dx + dy * dy)
+			local w = planArrowPool[i]
+			if not w then
+				local shaft = Instance.new("Frame")
+				shaft.BorderSizePixel = 0
+				shaft.BackgroundTransparency = 0.34
+				shaft.ZIndex = 11
+				shaft.Parent = planArrowLayer
+				if Vector2 and Vector2.new then shaft.AnchorPoint = Vector2.new(0.5, 0.5) end
+				local sc = Instance.new("UICorner")
+				sc.CornerRadius = UDim.new(1, 0)
+				sc.Parent = shaft
+
+				local head = Instance.new("Frame")
+				head.Size = UDim2.fromScale(0.038, 0.038)
+				head.BorderSizePixel = 0
+				head.BackgroundTransparency = 0.28
+				head.ZIndex = 11
+				head.Parent = planArrowLayer
+				if Vector2 and Vector2.new then head.AnchorPoint = Vector2.new(0.5, 0.5) end
+				local hc = Instance.new("UICorner")
+				hc.CornerRadius = UDim.new(0, 3)
+				hc.Parent = head
+
+				w = { shaft = shaft, head = head }
+				planArrowPool[i] = w
+			end
+			if dist < 0.01 then
+				w.shaft.Visible = false
+				w.head.Visible = false
+			else
+				local deg = math.deg(math.atan2(dy, dx))
+				local col = Win.color3(a.color or { 240, 178, 52 })
+				w.shaft.BackgroundColor3 = col
+				w.head.BackgroundColor3 = col
+				w.shaft.Size = UDim2.fromScale(math.max(0.02, dist - 0.03), 0.018)
+				w.shaft.Position = UDim2.fromScale(x1 + dx * 0.45, y1 + dy * 0.45)
+				w.shaft.Rotation = deg
+				w.head.Position = UDim2.fromScale(x2 - (dx / dist) * 0.02, y2 - (dy / dist) * 0.02)
+				w.head.Rotation = deg + 45
+				w.shaft.Visible = true
+				w.head.Visible = true
+			end
+		end
+		for i = #planArrows + 1, #planArrowPool do
+			planArrowPool[i].shaft.Visible = false
+			planArrowPool[i].head.Visible = false
+		end
+	end
+
 	local function renderArrow()
 		if not activeArrow then
 			arrowLayer.Visible = false
@@ -462,18 +645,42 @@ function M.create(parent, opts)
 			if lastMove and (lastMove.from == s or lastMove.to == s) then
 				bg = theme.lastMove
 			end
+			if queuedPremove and (queuedPremove.from == s or queuedPremove.to == s) then
+				bg = theme.premoveSq or { 194, 72, 82 }
+			end
+			if premoveFrom == s then
+				bg = { 218, 120, 126 }
+			end
+			if hintSquare == s then
+				bg = { 70, 175, 235 }
+			end
 			if selectedSq == s then
 				bg = theme.selectSq
 			end
 			if inCheck and s == kingSq then
 				bg = theme.checkSq
 			end
+			if flashOverlaySq == s and flashOverlayColor then
+				bg = flashOverlayColor
+			end
 			cell.btn.BackgroundColor3 = Win.color3(bg)
+			if userHighlights[s] then
+				cell.hlOverlay.BackgroundColor3 = Win.color3(userHighlights[s])
+				cell.hlOverlay.Visible = true
+			elseif cueSquares[s] then
+				cell.hlOverlay.BackgroundColor3 = Win.color3(cueSquares[s])
+				cell.hlOverlay.Visible = true
+			else
+				cell.hlOverlay.Visible = false
+			end
+			if cell.targetStar then
+				cell.targetStar.Visible = (targetSquares[s] == true)
+			end
 
-			local p = (dragActive and dragFrom == s) and 0 or b[s]
+			local p = ((dragActive and dragFrom == s) or blindfold) and 0 or b[s]
 			renderPiece(cell.piece, p, theme, assetLoader)
 
-			local tm = targetMap[s]
+			local tm = (not blindfold) and targetMap[s] or nil
 			if tm then
 				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
 				cell.dot.Visible = not isCapture
@@ -485,17 +692,43 @@ function M.create(parent, opts)
 				cell.ring.Visible = false
 			end
 
-			-- Coordinate labels on outer bottom rank / left file of current view.
-			cell.rankLbl.Visible = (col == 0)
+			-- Coordinate labels on outer bottom rank / left file of current view (hidden during Coord Drill).
+			local showCoords = (onSquareIntercept == nil)
+			cell.rankLbl.Visible = showCoords and (col == 0)
 			cell.rankLbl.Text = tostring(r + 1)
 			cell.rankLbl.TextColor3 = Win.color3(isLight and theme.darkSq or theme.lightSq)
-			cell.fileLbl.Visible = (row == 7)
+			cell.fileLbl.Visible = showCoords and (row == 7)
 			cell.fileLbl.Text = FILES[f + 1]
 			cell.fileLbl.TextColor3 = Win.color3(isLight and theme.darkSq or theme.lightSq)
 		end
 
 		renderArrow()
+		renderPlanArrows()
+		renderUserArrows()
 		renderMoveBadge()
+	end
+
+	local function canMoveNormally()
+		if not interactive or not currentPos or promoOverlay.Visible then return false end
+		if humanSide ~= 0 and currentPos.side ~= humanSide then return false end
+		return true
+	end
+
+	local function canPremoveNormally()
+		if not allowPremove or not currentPos or promoOverlay.Visible then return false end
+		if humanSide == 0 then return false end
+		return (not interactive) or (currentPos.side ~= humanSide)
+	end
+
+	local function clearUserAnnotationsInternal()
+		local had = false
+		for _ in pairs(userHighlights) do had = true break end
+		if #userArrows > 0 then had = true end
+		if had then
+			userHighlights = {}
+			userArrows = {}
+			renderUserArrows()
+		end
 	end
 
 	local function tryExecuteMove(fromSq, toSq)
@@ -510,6 +743,7 @@ function M.create(parent, opts)
 		if #matches == 1 then
 			selectedSq = nil
 			activeArrow = nil
+			hintSquare = nil
 			view.redraw()
 			if onUserMove then onUserMove(matches[1]) end
 			return true
@@ -522,32 +756,70 @@ function M.create(parent, opts)
 		return false
 	end
 
+	local function tryQueuePremove(fromSq, toSq)
+		if not canPremoveNormally() then return false end
+		local p = currentPos.board[fromSq]
+		if p == 0 or Engine.colorOf(p) ~= humanSide then return false end
+		if not canPiecePremoveReach(p, fromSq, toSq) then return false end
+		queuedPremove = { from = fromSq, to = toSq, promo = Engine.P_QUEEN }
+		premoveFrom = nil
+		if onPremoveCb then onPremoveCb(queuedPremove) end
+		view.redraw()
+		return true
+	end
+
 	local function handleSquareClick(s)
 		if suppressNextClick then
 			suppressNextClick = false
 			return
 		end
-		if not interactive or not currentPos or promoOverlay.Visible then return end
-		if humanSide ~= 0 and currentPos.side ~= humanSide then return end
-
-		if selectedSq ~= nil and tryExecuteMove(selectedSq, s) then
+		clearUserAnnotationsInternal()
+		if onSquareIntercept then
+			onSquareIntercept(s)
+			return
+		end
+		if canMoveNormally() then
+			if selectedSq ~= nil and tryExecuteMove(selectedSq, s) then
+				return
+			end
+			local p = currentPos.board[s]
+			if p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] then
+				selectedSq = (selectedSq == s) and nil or s
+			else
+				selectedSq = nil
+			end
+			view.redraw()
 			return
 		end
 
-		local p = currentPos.board[s]
-		if p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] then
-			selectedSq = (selectedSq == s) and nil or s
-		else
-			selectedSq = nil
+		if canPremoveNormally() then
+			if premoveFrom ~= nil and tryQueuePremove(premoveFrom, s) then
+				return
+			end
+			local p = currentPos.board[s]
+			if p ~= 0 and Engine.colorOf(p) == humanSide then
+				premoveFrom = (premoveFrom == s) and nil or s
+			else
+				premoveFrom = nil
+				if queuedPremove then
+					queuedPremove = nil
+					if onPremoveCb then onPremoveCb(nil) end
+				end
+			end
+			view.redraw()
 		end
-		view.redraw()
 	end
 
 	local function canControlSquare(s)
-		if not interactive or not currentPos or promoOverlay.Visible then return false end
-		if humanSide ~= 0 and currentPos.side ~= humanSide then return false end
-		local p = currentPos.board[s]
-		return p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] ~= nil
+		if onSquareIntercept then return false, false end
+		if canMoveNormally() then
+			local p = currentPos.board[s]
+			return p ~= 0 and Engine.colorOf(p) == currentPos.side and legalByFrom[s] ~= nil, false
+		elseif canPremoveNormally() then
+			local p = currentPos.board[s]
+			return p ~= 0 and Engine.colorOf(p) == humanSide, true
+		end
+		return false, false
 	end
 
 	for s = 0, 63 do
@@ -560,6 +832,33 @@ function M.create(parent, opts)
 		btn.Parent = gridFrame
 
 		local pieceWidget = createPieceWidget(btn, 3)
+
+		local hlOverlay = Instance.new("Frame")
+		hlOverlay.Name = "UserHighlight"
+		hlOverlay.Size = UDim2.fromScale(1, 1)
+		hlOverlay.BackgroundTransparency = 0.48
+		hlOverlay.BorderSizePixel = 0
+		hlOverlay.Visible = false
+		hlOverlay.ZIndex = 2
+		hlOverlay.Parent = btn
+
+		local targetStar = Instance.new("TextLabel")
+		targetStar.Name = "TargetStar"
+		targetStar.Size = UDim2.fromScale(0.56, 0.56)
+		targetStar.Position = UDim2.fromScale(0.22, 0.22)
+		targetStar.BackgroundColor3 = Color3.fromRGB(246, 188, 52)
+		targetStar.BackgroundTransparency = 0.12
+		targetStar.BorderSizePixel = 0
+		targetStar.Font = Enum.Font.GothamBlack
+		targetStar.TextScaled = true
+		targetStar.TextColor3 = Color3.fromRGB(22, 24, 30)
+		targetStar.Text = "★"
+		targetStar.Visible = false
+		targetStar.ZIndex = 4
+		targetStar.Parent = btn
+		local tsc = Instance.new("UICorner")
+		tsc.CornerRadius = UDim.new(1, 0)
+		tsc.Parent = targetStar
 
 		local dot = Instance.new("Frame")
 		dot.Name = "LegalDot"
@@ -617,12 +916,16 @@ function M.create(parent, opts)
 			btn.InputBegan:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1
 					or input.UserInputType == Enum.UserInputType.Touch then
-					if canControlSquare(s) and input.Position then
+					local okDrag, isPre = canControlSquare(s)
+					if okDrag and input.Position then
 						dragFrom = s
+						dragIsPremove = isPre
 						dragStartX = input.Position.X
 						dragStartY = input.Position.Y
 						dragActive = false
 					end
+				elseif Enum.UserInputType.MouseButton2 and input.UserInputType == Enum.UserInputType.MouseButton2 then
+					rightDragFrom = s
 				end
 			end)
 		end
@@ -630,6 +933,8 @@ function M.create(parent, opts)
 		squares[s] = {
 			btn = btn,
 			piece = pieceWidget,
+			hlOverlay = hlOverlay,
+			targetStar = targetStar,
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
@@ -660,7 +965,7 @@ function M.create(parent, opts)
 			if not dragActive and (dx * dx + dy * dy) > 36 then
 				dragActive = true
 				selectedSq = dragFrom
-				renderPiece(dragWidget, currentPos.board[dragFrom], theme, assetLoader)
+				renderPiece(dragWidget, blindfold and 0 or currentPos.board[dragFrom], theme, assetLoader)
 				dragOverlay.Visible = true
 				view.redraw()
 			end
@@ -673,14 +978,40 @@ function M.create(parent, opts)
 		end)
 
 		local c2 = UIS.InputEnded:Connect(function(input)
+			if Enum.UserInputType.MouseButton2 and input.UserInputType == Enum.UserInputType.MouseButton2 and rightDragFrom ~= nil then
+				local fromSq = rightDragFrom
+				rightDragFrom = nil
+				if queuedPremove or premoveFrom then
+					queuedPremove = nil
+					premoveFrom = nil
+					if onPremoveCb then onPremoveCb(nil) end
+				end
+				local targetSq = fromSq
+				if input.Position then
+					local rx, ry = pointerRel(input.Position)
+					if rx and ry then
+						local col = math.floor(rx * 8)
+						local row = math.floor(ry * 8)
+						targetSq = gridToSq(col, row) or fromSq
+					end
+				end
+				if targetSq == fromSq then
+					view.toggleHighlight(fromSq)
+				else
+					view.toggleUserArrow(fromSq, targetSq)
+				end
+				return
+			end
 			if dragFrom == nil then return end
 			if input.UserInputType ~= Enum.UserInputType.MouseButton1
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
 			end
 			local fromSq = dragFrom
+			local isPre = dragIsPremove
 			local wasDragging = dragActive
 			dragFrom = nil
+			dragIsPremove = false
 			dragActive = false
 			dragOverlay.Visible = false
 			if wasDragging and input.Position then
@@ -691,12 +1022,18 @@ function M.create(parent, opts)
 					local row = math.floor(ry * 8)
 					local targetSq = gridToSq(col, row)
 					if targetSq ~= nil and targetSq ~= fromSq then
-						if tryExecuteMove(fromSq, targetSq) then
-							return
+						if isPre then
+							if tryQueuePremove(fromSq, targetSq) then return end
+						else
+							if tryExecuteMove(fromSq, targetSq) then return end
 						end
 					end
 				end
-				selectedSq = fromSq
+				if isPre then
+					premoveFrom = fromSq
+				else
+					selectedSq = fromSq
+				end
 				view.redraw()
 			end
 		end)
@@ -764,9 +1101,162 @@ function M.create(parent, opts)
 		renderMoveBadge()
 	end
 
-	function view.setInteractive(flag, side)
+	function view.setInteractive(flag, side, premoveFlag)
 		interactive = (flag == true)
 		if side ~= nil then humanSide = side end
+		if premoveFlag ~= nil then
+			allowPremove = (premoveFlag == true)
+			if not allowPremove then
+				premoveFrom = nil
+				queuedPremove = nil
+			end
+		end
+	end
+
+	function view.setPremove(pm)
+		queuedPremove = pm
+		premoveFrom = nil
+		view.redraw()
+	end
+
+	function view.getPremove()
+		return queuedPremove
+	end
+
+	function view.clearPremove()
+		queuedPremove = nil
+		premoveFrom = nil
+		view.redraw()
+	end
+
+	function view.setBlindfold(flag)
+		blindfold = (flag == true)
+		view.redraw()
+	end
+
+	function view.isBlindfold()
+		return blindfold
+	end
+
+	function view.setHintHighlight(sq)
+		hintSquare = sq
+		view.redraw()
+	end
+
+	function view.clearHintHighlight()
+		hintSquare = nil
+		view.redraw()
+	end
+
+	function view.setSquareIntercept(fn)
+		onSquareIntercept = fn
+		view.redraw()
+	end
+
+	function view.flashSquare(sq, color)
+		flashOverlaySq = sq
+		flashOverlayColor = color
+		view.redraw()
+	end
+
+	function view.clearFlash()
+		flashOverlaySq = nil
+		flashOverlayColor = nil
+		view.redraw()
+	end
+
+	function view.toggleHighlight(sq, color)
+		if sq == nil or sq < 0 or sq > 63 then return end
+		if userHighlights[sq] then
+			userHighlights[sq] = nil
+		else
+			userHighlights[sq] = color or { 78, 186, 114 }
+		end
+		view.redraw()
+	end
+
+	function view.toggleUserArrow(fromSq, toSq, color)
+		if fromSq == nil or toSq == nil or fromSq == toSq then return end
+		for i = 1, #userArrows do
+			if userArrows[i].from == fromSq and userArrows[i].to == toSq then
+				table.remove(userArrows, i)
+				renderUserArrows()
+				return
+			end
+		end
+		userArrows[#userArrows + 1] = { from = fromSq, to = toSq, color = color or { 78, 186, 114 } }
+		renderUserArrows()
+	end
+
+	function view.setTargets(sqList)
+		targetSquares = {}
+		if type(sqList) == "table" then
+			for _, sqVal in ipairs(sqList) do
+				local sIdx = (type(sqVal) == "string") and Engine.parseSquare(sqVal) or sqVal
+				if sIdx ~= nil and sIdx >= 0 and sIdx <= 63 then
+					targetSquares[sIdx] = true
+				end
+			end
+		end
+		view.redraw()
+	end
+
+	function view.clearTargets()
+		targetSquares = {}
+		view.redraw()
+	end
+
+	function view.setCueSquares(sqList, color)
+		cueSquares = {}
+		local c = color or { 242, 184, 62 }
+		if type(sqList) == "table" then
+			for _, sqVal in ipairs(sqList) do
+				local sIdx = (type(sqVal) == "string") and Engine.parseSquare(sqVal) or sqVal
+				if sIdx ~= nil and sIdx >= 0 and sIdx <= 63 then
+					cueSquares[sIdx] = c
+				end
+			end
+		end
+		view.redraw()
+	end
+
+	function view.clearCueSquares()
+		cueSquares = {}
+		view.redraw()
+	end
+
+	function view.setPlanArrows(list)
+		planArrows = {}
+		if type(list) == "table" then
+			for _, item in ipairs(list) do
+				if type(item) == "string" and #item >= 4 then
+					local f = Engine.parseSquare(item:sub(1, 2))
+					local t = Engine.parseSquare(item:sub(3, 4))
+					if f and t then
+						planArrows[#planArrows + 1] = { from = f, to = t }
+					end
+				elseif type(item) == "table" and item.from ~= nil and item.to ~= nil then
+					planArrows[#planArrows + 1] = item
+				end
+			end
+		end
+		renderPlanArrows()
+	end
+
+	function view.clearPlanArrows()
+		planArrows = {}
+		renderPlanArrows()
+	end
+
+	function view.clearAnnotations()
+		userHighlights = {}
+		userArrows = {}
+		hintSquare = nil
+		view.redraw()
+	end
+
+	function view.getAnnotations()
+		return { highlights = userHighlights, arrows = userArrows }
 	end
 
 	function view.applyTheme(newTheme)

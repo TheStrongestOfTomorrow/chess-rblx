@@ -1,13 +1,14 @@
 --!optimize 2
 -- src/ui/app.lua
--- Main ScreenGui chess workbench orchestrating:
---   - Eval bar, interactive board (PNG/badge + drag-drop + hint/analysis arrows)
---   - Live ECO Opening & Gambit detector banner (Lichess / Chess.com style)
---   - Captured pieces + material balance, optional clocks, review bar (|< < > >|)
---   - Live Analysis Mode & Full Game Blunder/Accuracy Review using the upgraded engine
---   - Working Flip Side (swaps player White <-> Black & rotates board + triggers bot),
---     accessible Bot Level submenu + full scrollable Ctrl+K palette, writefile/readfile I/O,
---     and auto-polling 2P relay
+-- Modern Tabbed Roblox ScreenGui Chess Workbench:
+--   Tabs: Play | Learn | Openings | Train | Review  (+ "? Guide" Welcome modal)
+--   - First-load "Welcome & Learn Chess" onboarding modal persisted in Vault
+--   - Play: Eval bar, drag/click board, premoves, ELO pills, clocks, captured balance, review bar
+--   - Learn: Interactive 16-stage course (target stars + rule/tactic challenges + trap coaching)
+--   - Openings: Anti-rote 5-question Blueprints + Semantic Concept Drills + Branching + SRS
+--   - Train: 20 Tactical Puzzles, 3-Min Puzzle Rush (3 strikes), 6 Endgame Drills, Coord & Blindfold
+--   - Review: Live Multi-PV, Analyze Game, clickable Eval Graph, Mistake Drills, Vault & Themes
+--   - Full Ctrl+K Command Palette & 2P Fair-Play Anti-Cheat Lock preserved
 local Engine = require("src.core.engine")
 local Win = require("ui-lib.window")
 local BoardUI = require("src.ui.board")
@@ -19,11 +20,11 @@ local Relay = require("src.net.relay")
 local M = {}
 
 local TIME_CONTROLS = {
-	{ id = "untimed", label = "Untimed",          base = 0,   inc = 0 },
-	{ id = "1+0",     label = "1+0 Bullet",       base = 60,  inc = 0 },
-	{ id = "3+2",     label = "3+2 Blitz",        base = 180, inc = 2 },
-	{ id = "5+0",     label = "5+0 Blitz",        base = 300, inc = 0 },
-	{ id = "10+0",    label = "10+0 Rapid",       base = 600, inc = 0 },
+	{ id = "untimed", label = "Untimed",    short = "Free", base = 0,   inc = 0 },
+	{ id = "1+0",     label = "1+0 Bullet", short = "1+0",  base = 60,  inc = 0 },
+	{ id = "3+2",     label = "3+2 Blitz",  short = "3+2",  base = 180, inc = 2 },
+	{ id = "5+0",     label = "5+0 Blitz",  short = "5+0",  base = 300, inc = 0 },
+	{ id = "10+0",    label = "10+0 Rapid", short = "10m",  base = 600, inc = 0 },
 }
 
 local SOUND_IDS = {
@@ -42,6 +43,14 @@ local PIECE_LETTERS = {
 local MAT_VALUES = {
 	[Engine.P_PAWN] = 1, [Engine.P_KNIGHT] = 3, [Engine.P_BISHOP] = 3,
 	[Engine.P_ROOK] = 5, [Engine.P_QUEEN] = 9,
+}
+
+local PRESET_SHORTS = {
+	beginner = "850",
+	casual = "1200",
+	intermediate = "1550",
+	strong = "1750",
+	expert = "1900+",
 }
 
 local function spawnTask(fn)
@@ -143,6 +152,18 @@ function M.mount(context)
 	local soundMuted = (context.soundMuted ~= nil) and context.soundMuted or vault.getSetting("soundMuted", false)
 	local useBook = (context.useBook ~= nil) and context.useBook or vault.getSetting("useBook", true)
 	local gambitBook = (context.gambitBook ~= nil) and context.gambitBook or vault.getSetting("gambitBook", false)
+	local premovesEnabled = (context.premoves ~= nil) and context.premoves or vault.getSetting("premovesEnabled", true)
+	local puzzleRating = vault.getSetting("puzzleRating", 1200)
+	local puzzleStreak = vault.getSetting("puzzleStreak", 0)
+	local puzzleCursor = vault.getSetting("puzzleCursor", 0)
+	local puzzleRushBest = vault.getSetting("puzzleRushBest", 0)
+	local coordBest = vault.getSetting("coordBest", 0)
+	local learnProgress = vault.getSetting("learnProgress", {})
+	if type(learnProgress) ~= "table" then learnProgress = {} end
+	local repertoireSRS = vault.getSetting("repertoireSRS", {})
+	if type(repertoireSRS) ~= "table" then repertoireSRS = {} end
+	local onboardingSeen = vault.getSetting("onboardingSeen", false) == true
+
 	local timeControlId = context.timeControl or vault.getSetting("timeControl", "untimed")
 	local twoPlayerMode = context.twoPlayer == true
 	local analysisMode = context.analysisMode == true
@@ -155,16 +176,17 @@ function M.mount(context)
 	end
 
 	local win, err = Win.createWindow({
-		title = "Chess.rblx — Luau Workbench",
-		width = context.width or 800,
-		height = context.height or 560,
+		title = "Chess.rblx — Modern Chess Platform",
+		width = context.width or 900,
+		height = context.height or 600,
+		minWidth = 580,
+		minHeight = 420,
 		theme = currentTheme,
 	})
 	if not win then
 		return nil, err
 	end
 
-	-- SoundService helper (safe pcall; never blocks or fails if unsupported)
 	local soundCache = {}
 	local soundSvc = nil
 	if type(game) == "userdata" or type(game) == "table" then
@@ -190,218 +212,24 @@ function M.mount(context)
 		end)
 	end
 
-	-- Main split layout inside window.body
-	local leftPane = Instance.new("Frame")
-	leftPane.Name = "BoardPane"
-	leftPane.Size = UDim2.new(0.64, -14, 1, -20)
-	leftPane.Position = UDim2.fromOffset(12, 10)
-	leftPane.BackgroundTransparency = 1
-	leftPane.Parent = win.body
+	-- Theme tracking lists so setTheme updates every visual element smoothly.
+	local themedPanels = {}
+	local themedSurfaces = {}
+	local themedTexts = {}
+	local themedMuted = {}
+	local themedAccents = {}
 
-	-- Vertical Evaluation Bar along the left side of BoardPane
-	local evalBarBg = Instance.new("Frame")
-	evalBarBg.Name = "EvalBar"
-	evalBarBg.Size = UDim2.new(0, 14, 1, -4)
-	evalBarBg.Position = UDim2.fromOffset(0, 2)
-	evalBarBg.BackgroundColor3 = Color3.fromRGB(32, 36, 44)
-	evalBarBg.BorderSizePixel = 0
-	evalBarBg.ClipsDescendants = true
-	evalBarBg.Parent = leftPane
-	local evalCorner = Instance.new("UICorner")
-	evalCorner.CornerRadius = UDim.new(0, 4)
-	evalCorner.Parent = evalBarBg
-	local evalStroke = Instance.new("UIStroke")
-	evalStroke.Color = Win.color3(currentTheme.border)
-	evalStroke.Thickness = 1
-	evalStroke.Parent = evalBarBg
+	local function regPanel(f, st) themedPanels[#themedPanels + 1] = { f = f, st = st } end
+	local function regSurface(f, st) themedSurfaces[#themedSurfaces + 1] = { f = f, st = st } end
+	local function regText(lbl) themedTexts[#themedTexts + 1] = lbl end
+	local function regMuted(lbl) themedMuted[#themedMuted + 1] = lbl end
+	local function regAccent(lbl) themedAccents[#themedAccents + 1] = lbl end
 
-	local evalWhiteFill = Instance.new("Frame")
-	evalWhiteFill.Name = "WhiteFill"
-	evalWhiteFill.Size = UDim2.fromScale(1, 0.5)
-	evalWhiteFill.Position = UDim2.fromScale(0, 0.5)
-	evalWhiteFill.BackgroundColor3 = Color3.fromRGB(238, 242, 248)
-	evalWhiteFill.BorderSizePixel = 0
-	evalWhiteFill.Parent = evalBarBg
-
-	local boardHolder = Instance.new("Frame")
-	boardHolder.Name = "BoardHolder"
-	boardHolder.Size = UDim2.new(1, -20, 1, 0)
-	boardHolder.Position = UDim2.fromOffset(20, 0)
-	boardHolder.BackgroundTransparency = 1
-	boardHolder.Parent = leftPane
-
-	local rightPane = Instance.new("Frame")
-	rightPane.Name = "Sidebar"
-	rightPane.Size = UDim2.new(0.36, -14, 1, -20)
-	rightPane.Position = UDim2.new(0.64, 4, 0, 10)
-	rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
-	rightPane.BorderSizePixel = 0
-	rightPane.Parent = win.body
-	local sideCorner = Instance.new("UICorner")
-	sideCorner.CornerRadius = UDim.new(0, 8)
-	sideCorner.Parent = rightPane
-	local sideStroke = Instance.new("UIStroke")
-	sideStroke.Color = Win.color3(currentTheme.border)
-	sideStroke.Thickness = 1
-	sideStroke.Parent = rightPane
-
-	local sidePad = Instance.new("UIPadding")
-	sidePad.PaddingTop = UDim.new(0, 10)
-	sidePad.PaddingBottom = UDim.new(0, 10)
-	sidePad.PaddingLeft = UDim.new(0, 10)
-	sidePad.PaddingRight = UDim.new(0, 10)
-	sidePad.Parent = rightPane
-
-	local statusTitle = Instance.new("TextLabel")
-	statusTitle.Size = UDim2.new(1, 0, 0, 20)
-	statusTitle.BackgroundTransparency = 1
-	statusTitle.Font = Enum.Font.GothamBold
-	statusTitle.TextSize = 14
-	statusTitle.TextXAlignment = Enum.TextXAlignment.Left
-	statusTitle.TextColor3 = Win.color3(currentTheme.text)
-	statusTitle.Text = "White to move"
-	statusTitle.Parent = rightPane
-
-	local metaLabel = Instance.new("TextLabel")
-	metaLabel.Size = UDim2.new(1, 0, 0, 28)
-	metaLabel.Position = UDim2.fromOffset(0, 21)
-	metaLabel.BackgroundTransparency = 1
-	metaLabel.Font = Enum.Font.Gotham
-	metaLabel.TextSize = 11
-	metaLabel.TextWrapped = true
-	metaLabel.TextXAlignment = Enum.TextXAlignment.Left
-	metaLabel.TextYAlignment = Enum.TextYAlignment.Top
-	metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
-	metaLabel.Parent = rightPane
-
-	local openingLabel = Instance.new("TextLabel")
-	openingLabel.Name = "OpeningBanner"
-	openingLabel.Size = UDim2.new(1, 0, 0, 18)
-	openingLabel.Position = UDim2.fromOffset(0, 49)
-	openingLabel.BackgroundTransparency = 1
-	openingLabel.Font = Enum.Font.GothamBold
-	openingLabel.TextSize = 11
-	openingLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
-	openingLabel.TextXAlignment = Enum.TextXAlignment.Left
-	openingLabel.TextColor3 = Win.color3(currentTheme.accent)
-	openingLabel.Text = "Opening: Starting Position"
-	openingLabel.Parent = rightPane
-
-	local clockCapLabel = Instance.new("TextLabel")
-	clockCapLabel.Name = "ClockAndMaterial"
-	clockCapLabel.Size = UDim2.new(1, 0, 0, 28)
-	clockCapLabel.Position = UDim2.fromOffset(0, 68)
-	clockCapLabel.BackgroundTransparency = 1
-	clockCapLabel.Font = Enum.Font.Code
-	clockCapLabel.TextSize = 11
-	clockCapLabel.TextWrapped = true
-	clockCapLabel.TextXAlignment = Enum.TextXAlignment.Left
-	clockCapLabel.TextYAlignment = Enum.TextYAlignment.Top
-	clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
-	clockCapLabel.Text = "Untimed | Material: Even"
-	clockCapLabel.Parent = rightPane
-
-	local toastLabel = Instance.new("TextLabel")
-	toastLabel.Size = UDim2.new(1, 0, 0, 22)
-	toastLabel.Position = UDim2.fromOffset(0, 98)
-	toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-	toastLabel.BorderSizePixel = 0
-	toastLabel.Font = Enum.Font.GothamMedium
-	toastLabel.TextSize = 11
-	toastLabel.TextColor3 = Win.color3(currentTheme.accent)
-	toastLabel.Text = "Ready — Ctrl+K for commands"
-	toastLabel.Parent = rightPane
-	local tc = Instance.new("UICorner")
-	tc.CornerRadius = UDim.new(0, 5)
-	tc.Parent = toastLabel
-
-	local moveScroll = Instance.new("ScrollingFrame")
-	moveScroll.Name = "MoveList"
-	moveScroll.Size = UDim2.new(1, 0, 1, -234)
-	moveScroll.Position = UDim2.fromOffset(0, 124)
-	moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-	moveScroll.BorderSizePixel = 0
-	moveScroll.ScrollBarThickness = 5
-	moveScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	moveScroll.CanvasSize = UDim2.fromOffset(0, 0)
-	moveScroll.Parent = rightPane
-	local msc = Instance.new("UICorner")
-	msc.CornerRadius = UDim.new(0, 6)
-	msc.Parent = moveScroll
-
-	local moveText = Instance.new("TextLabel")
-	moveText.Size = UDim2.new(1, -12, 0, 0)
-	moveText.Position = UDim2.fromOffset(6, 6)
-	moveText.AutomaticSize = Enum.AutomaticSize.Y
-	moveText.BackgroundTransparency = 1
-	moveText.Font = Enum.Font.Code
-	moveText.TextSize = 12
-	moveText.TextWrapped = true
-	moveText.TextXAlignment = Enum.TextXAlignment.Left
-	moveText.TextYAlignment = Enum.TextYAlignment.Top
-	moveText.TextColor3 = Win.color3(currentTheme.text)
-	moveText.Text = "(No moves yet)"
-	moveText.Parent = moveScroll
-
-	-- Post-game Review summary strip (shown after Analyze Game runs)
-	local reviewSummaryBox = Instance.new("Frame")
-	reviewSummaryBox.Name = "ReviewSummary"
-	reviewSummaryBox.Size = UDim2.new(1, 0, 0, 40)
-	reviewSummaryBox.Position = UDim2.new(0, 0, 1, -148)
-	reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-	reviewSummaryBox.BorderSizePixel = 0
-	reviewSummaryBox.Visible = false
-	reviewSummaryBox.Parent = rightPane
-	local rsc = Instance.new("UICorner")
-	rsc.CornerRadius = UDim.new(0, 6)
-	rsc.Parent = reviewSummaryBox
-	local rss = Instance.new("UIStroke")
-	rss.Color = Win.color3(currentTheme.border)
-	rss.Thickness = 1
-	rss.Parent = reviewSummaryBox
-
-	local reviewSummaryLabel = Instance.new("TextLabel")
-	reviewSummaryLabel.Size = UDim2.new(1, -10, 1, -4)
-	reviewSummaryLabel.Position = UDim2.fromOffset(5, 2)
-	reviewSummaryLabel.BackgroundTransparency = 1
-	reviewSummaryLabel.Font = Enum.Font.Code
-	reviewSummaryLabel.TextSize = 10
-	reviewSummaryLabel.TextWrapped = true
-	reviewSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	reviewSummaryLabel.TextYAlignment = Enum.TextYAlignment.Top
-	reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
-	reviewSummaryLabel.Text = ""
-	reviewSummaryLabel.Parent = reviewSummaryBox
-
-	-- Move review controls (|<  <  >  >|)
-	local reviewBar = Instance.new("Frame")
-	reviewBar.Name = "ReviewBar"
-	reviewBar.Size = UDim2.new(1, 0, 0, 26)
-	reviewBar.Position = UDim2.new(0, 0, 1, -104)
-	reviewBar.BackgroundTransparency = 1
-	reviewBar.Parent = rightPane
-
-	local reviewLayout = Instance.new("UIGridLayout")
-	reviewLayout.CellSize = UDim2.new(0.235, 0, 1, 0)
-	reviewLayout.CellPadding = UDim2.new(0.02, 0, 0, 0)
-	reviewLayout.Parent = reviewBar
-
-	-- 3x2 Action Buttons Grid (New, Undo, Flip Side / Analyze, Hint, Level)
-	local btnGrid = Instance.new("Frame")
-	btnGrid.Size = UDim2.new(1, 0, 0, 70)
-	btnGrid.Position = UDim2.new(0, 0, 1, -72)
-	btnGrid.BackgroundTransparency = 1
-	btnGrid.Parent = rightPane
-
-	local btnLayout = Instance.new("UIGridLayout")
-	btnLayout.CellSize = UDim2.new(0.32, 0, 0, 32)
-	btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
-	btnLayout.Parent = btnGrid
-
-	local actionButtons = {}
-	local function makeStyledButton(parentFrame, label, onClick)
+	local function makeRoundButton(parentFrame, label, size, pos, onClick, isSurface)
 		local b = Instance.new("TextButton")
-		b.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		b.Size = size
+		if pos then b.Position = pos end
+		b.BackgroundColor3 = Win.color3(isSurface ~= false and currentTheme.surfaceBg or currentTheme.panelBg)
 		b.BorderSizePixel = 0
 		b.Font = Enum.Font.GothamMedium
 		b.TextSize = 11
@@ -415,12 +243,287 @@ function M.mount(context)
 		bs.Color = Win.color3(currentTheme.border)
 		bs.Thickness = 1
 		bs.Parent = b
-		b.MouseButton1Click:Connect(onClick)
-		actionButtons[#actionButtons + 1] = { btn = b, stroke = bs }
-		return b
+		if onClick then
+			b.MouseButton1Click:Connect(onClick)
+		end
+		regSurface(b, bs)
+		regText(b)
+		return b, bs
 	end
 
-	-- Game state
+	-- =========================================================================
+	-- TOP NAVIGATION BAR (Play | Learn | Openings | Train | Review | ? Guide)
+	-- =========================================================================
+	local TABS = {
+		{ id = "play",     label = "Play" },
+		{ id = "learn",    label = "Learn" },
+		{ id = "openings", label = "Openings" },
+		{ id = "train",    label = "Train" },
+		{ id = "review",   label = "Review" },
+	}
+	local activeTab = "play"
+	local tabButtons = {}
+	local gns, tabStrip
+	do
+		local topNav = Instance.new("Frame")
+		topNav.Name = "TopNav"
+		topNav.Size = UDim2.new(1, -24, 0, 34)
+		topNav.Position = UDim2.fromOffset(12, 6)
+		topNav.BackgroundColor3 = Win.color3(currentTheme.panelBg)
+		topNav.BorderSizePixel = 0
+		topNav.Parent = win.body
+		local tnc = Instance.new("UICorner")
+		tnc.CornerRadius = UDim.new(0, 8)
+		tnc.Parent = topNav
+		local tns = Instance.new("UIStroke")
+		tns.Color = Win.color3(currentTheme.border)
+		tns.Thickness = 1
+		tns.Parent = topNav
+		regPanel(topNav, tns)
+
+		tabStrip = Instance.new("Frame")
+		tabStrip.Name = "TabStrip"
+		tabStrip.Size = UDim2.new(1, -96, 1, -6)
+		tabStrip.Position = UDim2.fromOffset(4, 3)
+		tabStrip.BackgroundTransparency = 1
+		tabStrip.Parent = topNav
+
+		local tabGrid = Instance.new("UIGridLayout")
+		tabGrid.CellSize = UDim2.new(0.192, 0, 1, 0)
+		tabGrid.CellPadding = UDim2.new(0.01, 0, 0, 0)
+		tabGrid.Parent = tabStrip
+
+		local guideBtn = Instance.new("TextButton")
+		guideBtn.Name = "WelcomeGuideButton"
+		guideBtn.Size = UDim2.fromOffset(82, 26)
+		guideBtn.Position = UDim2.new(1, -86, 0.5, -13)
+		guideBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		guideBtn.BorderSizePixel = 0
+		guideBtn.Font = Enum.Font.GothamBold
+		guideBtn.TextSize = 11
+		guideBtn.TextColor3 = Win.color3(currentTheme.accent)
+		guideBtn.Text = "? Guide"
+		guideBtn.Parent = topNav
+		local gnc = Instance.new("UICorner")
+		gnc.CornerRadius = UDim.new(0, 6)
+		gnc.Parent = guideBtn
+		gns = Instance.new("UIStroke")
+		gns.Color = Win.color3(currentTheme.accent)
+		gns.Thickness = 1
+		gns.Parent = guideBtn
+		regSurface(guideBtn, nil)
+		regAccent(guideBtn)
+		tabButtons._guideBtn = guideBtn
+	end
+	local guideNavBtn = tabButtons._guideBtn
+
+	-- =========================================================================
+	-- MAIN SPLIT WORKBENCH: BoardPane (Left) + Sidebar (Right)
+	-- =========================================================================
+	local evalWhiteFill, boardHolder
+	local statusTitle, metaLabel, openingLabel, clockCapLabel, toastLabel
+	local reviewSummaryBox, reviewSummaryLabel, evalGraphFrame
+	local evalGraphBars = {}
+	local tabPanels = {}
+	local playPanel, learnPanel, openingsPanel, trainPanel, reviewPanel
+	do
+		local leftPane = Instance.new("Frame")
+		leftPane.Name = "BoardPane"
+		leftPane.Size = UDim2.new(0.57, -14, 1, -54)
+		leftPane.Position = UDim2.fromOffset(12, 46)
+		leftPane.BackgroundTransparency = 1
+		leftPane.Parent = win.body
+
+		local evalBarBg = Instance.new("Frame")
+		evalBarBg.Name = "EvalBar"
+		evalBarBg.Size = UDim2.new(0, 14, 1, -4)
+		evalBarBg.Position = UDim2.fromOffset(0, 2)
+		evalBarBg.BackgroundColor3 = Color3.fromRGB(32, 36, 44)
+		evalBarBg.BorderSizePixel = 0
+		evalBarBg.ClipsDescendants = true
+		evalBarBg.Parent = leftPane
+		local evalCorner = Instance.new("UICorner")
+		evalCorner.CornerRadius = UDim.new(0, 4)
+		evalCorner.Parent = evalBarBg
+		local evalStroke = Instance.new("UIStroke")
+		evalStroke.Color = Win.color3(currentTheme.border)
+		evalStroke.Thickness = 1
+		evalStroke.Parent = evalBarBg
+		regPanel(nil, evalStroke)
+
+		evalWhiteFill = Instance.new("Frame")
+		evalWhiteFill.Name = "WhiteFill"
+		evalWhiteFill.Size = UDim2.fromScale(1, 0.5)
+		evalWhiteFill.Position = UDim2.fromScale(0, 0.5)
+		evalWhiteFill.BackgroundColor3 = Color3.fromRGB(238, 242, 248)
+		evalWhiteFill.BorderSizePixel = 0
+		evalWhiteFill.Parent = evalBarBg
+
+		boardHolder = Instance.new("Frame")
+		boardHolder.Name = "BoardHolder"
+		boardHolder.Size = UDim2.new(1, -20, 1, 0)
+		boardHolder.Position = UDim2.fromOffset(20, 0)
+		boardHolder.BackgroundTransparency = 1
+		boardHolder.Parent = leftPane
+
+		local rightPane = Instance.new("Frame")
+		rightPane.Name = "Sidebar"
+		rightPane.Size = UDim2.new(0.43, -14, 1, -54)
+		rightPane.Position = UDim2.new(0.57, 4, 0, 46)
+		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
+		rightPane.BorderSizePixel = 0
+		rightPane.Parent = win.body
+		local sideCorner = Instance.new("UICorner")
+		sideCorner.CornerRadius = UDim.new(0, 8)
+		sideCorner.Parent = rightPane
+		local sideStroke = Instance.new("UIStroke")
+		sideStroke.Color = Win.color3(currentTheme.border)
+		sideStroke.Thickness = 1
+		sideStroke.Parent = rightPane
+		regPanel(rightPane, sideStroke)
+
+		local sidePad = Instance.new("UIPadding")
+		sidePad.PaddingTop = UDim.new(0, 8)
+		sidePad.PaddingBottom = UDim.new(0, 8)
+		sidePad.PaddingLeft = UDim.new(0, 10)
+		sidePad.PaddingRight = UDim.new(0, 10)
+		sidePad.Parent = rightPane
+
+		statusTitle = Instance.new("TextLabel")
+		statusTitle.Size = UDim2.new(1, 0, 0, 20)
+		statusTitle.BackgroundTransparency = 1
+		statusTitle.Font = Enum.Font.GothamBold
+		statusTitle.TextSize = 14
+		statusTitle.TextXAlignment = Enum.TextXAlignment.Left
+		statusTitle.TextColor3 = Win.color3(currentTheme.text)
+		statusTitle.Text = "White to move"
+		statusTitle.Parent = rightPane
+		regText(statusTitle)
+
+		metaLabel = Instance.new("TextLabel")
+		metaLabel.Size = UDim2.new(1, 0, 0, 26)
+		metaLabel.Position = UDim2.fromOffset(0, 20)
+		metaLabel.BackgroundTransparency = 1
+		metaLabel.Font = Enum.Font.Gotham
+		metaLabel.TextSize = 11
+		metaLabel.TextWrapped = true
+		metaLabel.TextXAlignment = Enum.TextXAlignment.Left
+		metaLabel.TextYAlignment = Enum.TextYAlignment.Top
+		metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
+		metaLabel.Parent = rightPane
+		regMuted(metaLabel)
+
+		openingLabel = Instance.new("TextLabel")
+		openingLabel.Name = "OpeningBanner"
+		openingLabel.Size = UDim2.new(1, 0, 0, 17)
+		openingLabel.Position = UDim2.fromOffset(0, 46)
+		openingLabel.BackgroundTransparency = 1
+		openingLabel.Font = Enum.Font.GothamBold
+		openingLabel.TextSize = 11
+		openingLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		openingLabel.TextXAlignment = Enum.TextXAlignment.Left
+		openingLabel.TextColor3 = Win.color3(currentTheme.accent)
+		openingLabel.Text = "Opening: Starting Position"
+		openingLabel.Parent = rightPane
+		regAccent(openingLabel)
+
+		clockCapLabel = Instance.new("TextLabel")
+		clockCapLabel.Name = "ClockAndMaterial"
+		clockCapLabel.Size = UDim2.new(1, 0, 0, 26)
+		clockCapLabel.Position = UDim2.fromOffset(0, 64)
+		clockCapLabel.BackgroundTransparency = 1
+		clockCapLabel.Font = Enum.Font.Code
+		clockCapLabel.TextSize = 10
+		clockCapLabel.TextWrapped = true
+		clockCapLabel.TextXAlignment = Enum.TextXAlignment.Left
+		clockCapLabel.TextYAlignment = Enum.TextYAlignment.Top
+		clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
+		clockCapLabel.Text = "Untimed | Material: Even"
+		clockCapLabel.Parent = rightPane
+		regText(clockCapLabel)
+
+		toastLabel = Instance.new("TextLabel")
+		toastLabel.Size = UDim2.new(1, 0, 0, 22)
+		toastLabel.Position = UDim2.fromOffset(0, 91)
+		toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		toastLabel.BorderSizePixel = 0
+		toastLabel.Font = Enum.Font.GothamMedium
+		toastLabel.TextSize = 10
+		toastLabel.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
+		toastLabel.Text = "Ready — Pick a tab above or Ctrl+K"
+		toastLabel.Parent = rightPane
+		local tc = Instance.new("UICorner")
+		tc.CornerRadius = UDim.new(0, 5)
+		tc.Parent = toastLabel
+		regSurface(toastLabel, nil)
+		regAccent(toastLabel)
+
+		reviewSummaryBox = Instance.new("Frame")
+		reviewSummaryBox.Name = "ReviewSummary"
+		reviewSummaryBox.Size = UDim2.new(1, 0, 0, 62)
+		reviewSummaryBox.Position = UDim2.fromOffset(0, 117)
+		reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		reviewSummaryBox.BorderSizePixel = 0
+		reviewSummaryBox.Visible = false
+		reviewSummaryBox.Parent = rightPane
+		local rsc = Instance.new("UICorner")
+		rsc.CornerRadius = UDim.new(0, 6)
+		rsc.Parent = reviewSummaryBox
+		local rss = Instance.new("UIStroke")
+		rss.Color = Win.color3(currentTheme.border)
+		rss.Thickness = 1
+		rss.Parent = reviewSummaryBox
+		regSurface(reviewSummaryBox, rss)
+
+		reviewSummaryLabel = Instance.new("TextLabel")
+		reviewSummaryLabel.Size = UDim2.new(1, -10, 0, 34)
+		reviewSummaryLabel.Position = UDim2.fromOffset(5, 2)
+		reviewSummaryLabel.BackgroundTransparency = 1
+		reviewSummaryLabel.Font = Enum.Font.Code
+		reviewSummaryLabel.TextSize = 10
+		reviewSummaryLabel.TextWrapped = true
+		reviewSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
+		reviewSummaryLabel.TextYAlignment = Enum.TextYAlignment.Top
+		reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
+		reviewSummaryLabel.Text = ""
+		reviewSummaryLabel.Parent = reviewSummaryBox
+		regText(reviewSummaryLabel)
+
+		evalGraphFrame = Instance.new("Frame")
+		evalGraphFrame.Name = "EvalGraph"
+		evalGraphFrame.Size = UDim2.new(1, -10, 0, 20)
+		evalGraphFrame.Position = UDim2.fromOffset(5, 38)
+		evalGraphFrame.BackgroundColor3 = Color3.fromRGB(22, 26, 34)
+		evalGraphFrame.BorderSizePixel = 0
+		evalGraphFrame.ClipsDescendants = true
+		evalGraphFrame.Parent = reviewSummaryBox
+		local egc = Instance.new("UICorner")
+		egc.CornerRadius = UDim.new(0, 4)
+		egc.Parent = evalGraphFrame
+
+		local function makeTabPanel(id)
+			local p = Instance.new("Frame")
+			p.Name = "Panel_" .. id
+			p.Position = UDim2.fromOffset(0, 117)
+			p.Size = UDim2.new(1, 0, 1, -117)
+			p.BackgroundTransparency = 1
+			p.Visible = (id == activeTab)
+			p.Parent = rightPane
+			tabPanels[id] = p
+			return p
+		end
+
+		playPanel = makeTabPanel("play")
+		learnPanel = makeTabPanel("learn")
+		openingsPanel = makeTabPanel("openings")
+		trainPanel = makeTabPanel("train")
+		reviewPanel = makeTabPanel("review")
+	end
+
+	-- =========================================================================
+	-- CORE WORKBENCH STATE
+	-- =========================================================================
 	local pos = Engine.initialPosition()
 	local startFEN = nil
 	local historyMoves = {}
@@ -437,6 +540,13 @@ function M.mount(context)
 	local botThinking = false
 	local reviewIdx = nil
 	local reviewData = nil
+	local puzzleState = nil
+	local rushState = nil
+	local coordState = nil
+	local mistakeDrill = nil
+	local endgameDrill = nil
+	local lessonState = nil
+	local repState = nil
 	local clockExpiredResult = nil
 	local manualGameResult = nil
 	local tcObj = getTC(timeControlId)
@@ -445,6 +555,7 @@ function M.mount(context)
 	local boardView
 	local analyzeBtn
 	local hintBtn
+	local welcomeVisible = false
 
 	local app = {
 		window = win,
@@ -479,9 +590,11 @@ function M.mount(context)
 		local bc = data.black.counts
 		local function sum(k) return (wc[k] or 0) + (bc[k] or 0) end
 		return string.format(
-			"Acc W %.1f%% | B %.1f%%\n!! %d  ! %d  * %d  ?! %d  ? %d  ?? %d",
+			"W %.1f%% (~%d) | B %.1f%% (~%d)\n!! %d  ! %d  * %d  ?! %d  ? %d  ?? %d",
 			data.white.accuracy or 100,
+			data.white.perfElo or 1500,
 			data.black.accuracy or 100,
+			data.black.perfElo or 1500,
 			sum("brilliant"),
 			sum("great"),
 			sum("best"),
@@ -491,18 +604,290 @@ function M.mount(context)
 		)
 	end
 
-	local function refreshReviewPanel()
-		if reviewData then
-			reviewSummaryBox.Visible = true
-			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
-			moveScroll.Size = UDim2.new(1, 0, 1, -278)
-		else
-			reviewSummaryBox.Visible = false
-			reviewSummaryLabel.Text = ""
-			moveScroll.Size = UDim2.new(1, 0, 1, -234)
+	local syncBoard
+	local refreshPlayPills
+	local refreshLearnUI
+	local refreshOpeningsUI
+	local refreshTrainUI
+	local refreshReviewTabUI
+
+	local function renderEvalGraph()
+		for i = 1, #evalGraphBars do
+			evalGraphBars[i].btn.Visible = false
+		end
+		if not reviewData or not reviewData.moves or #reviewData.moves == 0 then
+			return
+		end
+		local n = #reviewData.moves
+		local activePly = (reviewIdx ~= nil) and reviewIdx or n
+		for i = 1, n do
+			local entry = evalGraphBars[i]
+			if not entry then
+				local b = Instance.new("TextButton")
+				b.Name = "EvalBar_" .. tostring(i)
+				b.BorderSizePixel = 0
+				b.Text = ""
+				b.AutoButtonColor = false
+				b.Parent = evalGraphFrame
+				local barIdx = i
+				b.MouseButton1Click:Connect(function()
+					if #historyMoves == 0 then return end
+					reviewIdx = (barIdx >= #historyMoves) and nil or barIdx
+					if syncBoard then syncBoard() end
+				end)
+				entry = { btn = b }
+				evalGraphBars[i] = entry
+			end
+			local bar = entry.btn
+			local mv = reviewData.moves[i]
+			local cp = mv.afterWhiteCp or 0
+			local ratio
+			if math.abs(cp) >= 900000 then
+				ratio = (cp > 0) and 0.94 or 0.06
+			else
+				ratio = 0.5 + 0.44 * (cp / (math.abs(cp) + 450))
+			end
+			bar.Size = UDim2.fromScale(1 / n, ratio)
+			bar.Position = UDim2.fromScale((i - 1) / n, 1 - ratio)
+			if i == activePly then
+				bar.BackgroundColor3 = Win.color3(currentTheme.accent)
+			elseif mv.classId == "blunder" then
+				bar.BackgroundColor3 = Color3.fromRGB(202, 52, 49)
+			elseif mv.classId == "mistake" then
+				bar.BackgroundColor3 = Color3.fromRGB(229, 143, 42)
+			elseif mv.classId == "brilliant" then
+				bar.BackgroundColor3 = Color3.fromRGB(27, 172, 166)
+			else
+				bar.BackgroundColor3 = (cp >= 0) and Color3.fromRGB(232, 236, 244) or Color3.fromRGB(115, 124, 140)
+			end
+			bar.Visible = true
 		end
 	end
 
+	local function refreshReviewPanel()
+		local showSummary = (reviewData ~= nil) and (activeTab == "play" or activeTab == "review")
+		if showSummary then
+			reviewSummaryBox.Visible = true
+			reviewSummaryLabel.Text = formatReviewSummaryText(reviewData)
+			playPanel.Position = UDim2.fromOffset(0, 183)
+			playPanel.Size = UDim2.new(1, 0, 1, -183)
+			reviewPanel.Position = UDim2.fromOffset(0, 183)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -183)
+			renderEvalGraph()
+		else
+			reviewSummaryBox.Visible = false
+			reviewSummaryLabel.Text = ""
+			playPanel.Position = UDim2.fromOffset(0, 117)
+			playPanel.Size = UDim2.new(1, 0, 1, -117)
+			reviewPanel.Position = UDim2.fromOffset(0, 117)
+			reviewPanel.Size = UDim2.new(1, 0, 1, -117)
+			for i = 1, #evalGraphBars do
+				evalGraphBars[i].btn.Visible = false
+			end
+		end
+	end
+
+	local function refreshTabStyles()
+		for _, t in ipairs(TABS) do
+			local tb = tabButtons[t.id]
+			if tb then
+				local on = (t.id == activeTab)
+				tb.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+				tb.btn.TextColor3 = Win.color3(currentTheme.text)
+				tb.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+			end
+			if tabPanels[t.id] then
+				tabPanels[t.id].Visible = (t.id == activeTab)
+			end
+		end
+		refreshReviewPanel()
+	end
+
+	function app.setTab(tabId)
+		local valid = false
+		for _, t in ipairs(TABS) do
+			if t.id == tabId then valid = true break end
+		end
+		if not valid then return false end
+		activeTab = tabId
+		refreshTabStyles()
+		if tabId == "play" and refreshPlayPills then refreshPlayPills()
+		elseif tabId == "learn" and refreshLearnUI then refreshLearnUI()
+		elseif tabId == "openings" and refreshOpeningsUI then refreshOpeningsUI()
+		elseif tabId == "train" and refreshTrainUI then refreshTrainUI()
+		elseif tabId == "review" and refreshReviewTabUI then refreshReviewTabUI() end
+		return true
+	end
+
+	for idx, t in ipairs(TABS) do
+		local tb = Instance.new("TextButton")
+		tb.Name = "Tab_" .. t.id
+		tb.BackgroundColor3 = Win.color3(t.id == activeTab and currentTheme.accent or currentTheme.surfaceBg)
+		tb.BorderSizePixel = 0
+		tb.Font = Enum.Font.GothamBold
+		tb.TextSize = 11
+		tb.TextColor3 = Win.color3(currentTheme.text)
+		tb.Text = t.label
+		tb.LayoutOrder = idx
+		tb.Parent = tabStrip
+		local tc2 = Instance.new("UICorner")
+		tc2.CornerRadius = UDim.new(0, 6)
+		tc2.Parent = tb
+		local ts2 = Instance.new("UIStroke")
+		ts2.Color = Win.color3(t.id == activeTab and currentTheme.accent or currentTheme.border)
+		ts2.Thickness = 1
+		ts2.Parent = tb
+		tb.MouseButton1Click:Connect(function() app.setTab(t.id) end)
+		tabButtons[t.id] = { btn = tb, stroke = ts2 }
+	end
+
+	-- =========================================================================
+	-- =========================================================================
+	-- PLAY TAB UI (Side/Mode pills, Bot ELO pills, Clock pills, Moves, Actions)
+	-- =========================================================================
+	local moveText, reviewBar, btnGrid
+	local makeStyledButton
+	do
+		local playModeRow = Instance.new("Frame")
+		playModeRow.Size = UDim2.new(1, 0, 0, 24)
+		playModeRow.BackgroundTransparency = 1
+		playModeRow.Parent = playPanel
+		local playModeGrid = Instance.new("UIGridLayout")
+		playModeGrid.CellSize = UDim2.new(0.32, 0, 1, 0)
+		playModeGrid.CellPadding = UDim2.new(0.02, 0, 0, 0)
+		playModeGrid.Parent = playModeRow
+
+		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "Play White", UDim2.fromScale(1, 1), nil, function()
+			if twoPlayerMode then app.setTwoPlayerMode(false) end
+			if humanSide ~= Engine.WHITE then app.swapSide() else notify("Playing as White") end
+			refreshPlayPills()
+		end)
+		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Play Black", UDim2.fromScale(1, 1), nil, function()
+			if twoPlayerMode then app.setTwoPlayerMode(false) end
+			if humanSide ~= Engine.BLACK then app.swapSide() else notify("Playing as Black") end
+			refreshPlayPills()
+		end)
+		local playRelayBtn, playRelayStroke = makeRoundButton(playModeRow, "2P Relay", UDim2.fromScale(1, 1), nil, function()
+			app.setTwoPlayerMode(not twoPlayerMode)
+			refreshPlayPills()
+		end)
+
+		local eloRow = Instance.new("Frame")
+		eloRow.Size = UDim2.new(1, 0, 0, 22)
+		eloRow.Position = UDim2.fromOffset(0, 28)
+		eloRow.BackgroundTransparency = 1
+		eloRow.Parent = playPanel
+		local eloGrid = Instance.new("UIGridLayout")
+		eloGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		eloGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		eloGrid.Parent = eloRow
+
+		local eloPills = {}
+		for _, pr in ipairs(Engine.PRESETS) do
+			local b, st = makeRoundButton(eloRow, PRESET_SHORTS[pr.id] or pr.id, UDim2.fromScale(1, 1), nil, function()
+				app.setPreset(pr.id)
+				refreshPlayPills()
+			end)
+			b.TextSize = 10
+			eloPills[pr.id] = { btn = b, stroke = st }
+		end
+
+		local tcRow = Instance.new("Frame")
+		tcRow.Size = UDim2.new(1, 0, 0, 22)
+		tcRow.Position = UDim2.fromOffset(0, 54)
+		tcRow.BackgroundTransparency = 1
+		tcRow.Parent = playPanel
+		local tcGrid = Instance.new("UIGridLayout")
+		tcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		tcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		tcGrid.Parent = tcRow
+
+		local tcPills = {}
+		for _, tcItem in ipairs(TIME_CONTROLS) do
+			local b, st = makeRoundButton(tcRow, tcItem.short, UDim2.fromScale(1, 1), nil, function()
+				app.setTimeControl(tcItem.id)
+				refreshPlayPills()
+			end)
+			b.TextSize = 10
+			tcPills[tcItem.id] = { btn = b, stroke = st }
+		end
+
+		local moveScroll = Instance.new("ScrollingFrame")
+		moveScroll.Name = "MoveList"
+		moveScroll.Size = UDim2.new(1, 0, 1, -178)
+		moveScroll.Position = UDim2.fromOffset(0, 80)
+		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		moveScroll.BorderSizePixel = 0
+		moveScroll.ScrollBarThickness = 5
+		moveScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		moveScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		moveScroll.Parent = playPanel
+		local msc = Instance.new("UICorner")
+		msc.CornerRadius = UDim.new(0, 6)
+		msc.Parent = moveScroll
+		regSurface(moveScroll, nil)
+
+		moveText = Instance.new("TextLabel")
+		moveText.Size = UDim2.new(1, -12, 0, 0)
+		moveText.Position = UDim2.fromOffset(6, 6)
+		moveText.AutomaticSize = Enum.AutomaticSize.Y
+		moveText.BackgroundTransparency = 1
+		moveText.Font = Enum.Font.Code
+		moveText.TextSize = 11
+		moveText.TextWrapped = true
+		moveText.TextXAlignment = Enum.TextXAlignment.Left
+		moveText.TextYAlignment = Enum.TextYAlignment.Top
+		moveText.TextColor3 = Win.color3(currentTheme.text)
+		moveText.Text = "(No moves yet)"
+		moveText.Parent = moveScroll
+		regText(moveText)
+
+		reviewBar = Instance.new("Frame")
+		reviewBar.Name = "ReviewBar"
+		reviewBar.Size = UDim2.new(1, 0, 0, 24)
+		reviewBar.Position = UDim2.new(0, 0, 1, -94)
+		reviewBar.BackgroundTransparency = 1
+		reviewBar.Parent = playPanel
+		local reviewLayout = Instance.new("UIGridLayout")
+		reviewLayout.CellSize = UDim2.new(0.235, 0, 1, 0)
+		reviewLayout.CellPadding = UDim2.new(0.02, 0, 0, 0)
+		reviewLayout.Parent = reviewBar
+
+		btnGrid = Instance.new("Frame")
+		btnGrid.Size = UDim2.new(1, 0, 0, 64)
+		btnGrid.Position = UDim2.new(0, 0, 1, -66)
+		btnGrid.BackgroundTransparency = 1
+		btnGrid.Parent = playPanel
+		local btnLayout = Instance.new("UIGridLayout")
+		btnLayout.CellSize = UDim2.new(0.32, 0, 0, 29)
+		btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
+		btnLayout.Parent = btnGrid
+
+		makeStyledButton = function(parentFrame, label, onClick)
+			local b = makeRoundButton(parentFrame, label, UDim2.fromScale(1, 1), nil, onClick, true)
+			return b
+		end
+
+		refreshPlayPills = function()
+			local function markPill(btn, st, active)
+				btn.BackgroundColor3 = Win.color3(active and currentTheme.accent or currentTheme.surfaceBg)
+				st.Color = Win.color3(active and currentTheme.accent or currentTheme.border)
+			end
+			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and humanSide == Engine.WHITE)
+			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and humanSide == Engine.BLACK)
+			markPill(playRelayBtn, playRelayStroke, twoPlayerMode)
+			for id, entry in pairs(eloPills) do
+				markPill(entry.btn, entry.stroke, id == currentPreset)
+			end
+			for id, entry in pairs(tcPills) do
+				markPill(entry.btn, entry.stroke, id == timeControlId)
+			end
+		end
+	end
+
+	-- =========================================================================
+	-- POSITION HELPERS & EVAL BAR
+	-- =========================================================================
 	local function buildPositionAt(plyIndex)
 		local p = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
 		local last = nil
@@ -590,10 +975,32 @@ function M.mount(context)
 		end
 
 		local sideName = (cur.side == Engine.WHITE) and "White" or "Black"
-		if analysisMode then
+		if coordState and coordState.active then
+			statusTitle.Text = "Click " .. Engine.squareName(coordState.target)
+		elseif lessonState and lessonState.active then
+			local step = lessonState.stage.steps[lessonState.stepIdx]
+			statusTitle.Text = string.format("Learn: %s (%d/%d)", lessonState.stage.title, lessonState.stepIdx, #lessonState.stage.steps)
+			if lessonState.completed then
+				statusTitle.Text = "Stage Mastered: " .. lessonState.stage.title
+			elseif step and step.title then
+				statusTitle.Text = string.format("%s · %s", lessonState.stage.title, step.title)
+			end
+		elseif repState and repState.active then
+			local modeTxt = (repState.mode == "blueprint") and "Blueprint"
+				or (repState.mode == "tour" and "Guided Tour" or "Concept Drill")
+			statusTitle.Text = string.format("%s · %s", repState.course.name:match("^[^%(]+") or repState.course.id, modeTxt)
+		elseif analysisMode then
 			statusTitle.Text = (reviewIdx ~= nil)
 				and string.format("Analysis (%d/%d) · %s", reviewIdx, #historyMoves, sideName)
 				or ("Analysis · " .. sideName .. " to move")
+		elseif mistakeDrill and mistakeDrill.active then
+			statusTitle.Text = string.format("Fix Mistake %d/%d · %s", mistakeDrill.index, #mistakeDrill.items, sideName)
+		elseif rushState and rushState.active then
+			statusTitle.Text = string.format("Puzzle Rush · Score %d (%d♥)", rushState.score, rushState.strikes)
+		elseif puzzleState and puzzleState.active then
+			statusTitle.Text = puzzleState.solved
+				and string.format("Puzzle Solved! (%d)", puzzleRating)
+				or string.format("Puzzle · %s to move", sideName)
 		elseif reviewIdx ~= nil then
 			statusTitle.Text = string.format("Review (%d / %d)", reviewIdx, #historyMoves)
 		elseif status == "timeout" then
@@ -624,6 +1031,11 @@ function M.mount(context)
 			modeLabel = "Analysis Engine (" .. presetObj.id .. ")"
 		elseif twoPlayerMode then
 			modeLabel = "2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")"
+		elseif lessonState and lessonState.active then
+			modeLabel = string.format("Interactive Lesson · Step %d/%d", lessonState.stepIdx, #lessonState.stage.steps)
+		elseif repState and repState.active then
+			local card = repState.activeLine and Engine.Repertoire.getCard(repertoireSRS, repState.activeLine.id) or nil
+			modeLabel = card and string.format("%s · SRS Lv %d · Streak %d", repState.course.eco, card.level or 0, card.streak or 0) or repState.course.eco
 		else
 			local youColor = (humanSide == Engine.WHITE) and "W" or "B"
 			modeLabel = string.format("You: %s | Bot: %s", youColor, presetObj.label)
@@ -651,12 +1063,7 @@ function M.mount(context)
 			end
 
 			if analysisMode and analysisLineText ~= "" then
-				metaLabel.Text = string.format(
-					"Eval %s (d%d) · %s",
-					evalStr,
-					lastTelemetry.depth or 0,
-					analysisLineText
-				)
+				metaLabel.Text = string.format("Eval %s (d%d) · %s", evalStr, lastTelemetry.depth or 0, analysisLineText)
 			else
 				metaLabel.Text = string.format(
 					"%s | %s\nEval %s | d%d (%d nodes)",
@@ -669,19 +1076,43 @@ function M.mount(context)
 			end
 		end
 
-		local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
-		if op.eco and op.eco ~= "-" then
-			openingLabel.Text = string.format("%s · %s", op.eco, op.name)
+		if coordState and coordState.active then
+			openingLabel.Text = string.format("Coords: %d | Best: %d | %.0fs", coordState.score, coordBest, math.max(0, coordState.timeLeft))
+		elseif lessonState and lessonState.active then
+			local step = lessonState.stage.steps[lessonState.stepIdx]
+			if step and step.kind == "targets" then
+				openingLabel.Text = string.format("Stars left: %d | Moves: %d (Par %d)", #lessonState.targets, lessonState.movesMade, step.parMoves or 1)
+			else
+				openingLabel.Text = string.format("Lesson: %s · %s", lessonState.stage.title, lessonState.stage.subtitle)
+			end
+		elseif repState and repState.active then
+			local lnName = repState.activeLine and repState.activeLine.name or "Blueprint"
+			openingLabel.Text = string.format("%s · %s", repState.course.eco, lnName)
+		elseif mistakeDrill and mistakeDrill.active then
+			local curItem = mistakeDrill.items[mistakeDrill.index]
+			openingLabel.Text = string.format("Mistake #%d: You played %s (%s) — fix it!", curItem.ply, curItem.badSAN, curItem.label)
+		elseif rushState and rushState.active then
+			openingLabel.Text = string.format("Rush: %d (Best %d) · %.0fs · %s", rushState.score, puzzleRushBest, math.max(0, rushState.timeLeft), puzzleState and puzzleState.puzzle.theme or "")
+		elseif puzzleState and puzzleState.active then
+			local p = puzzleState.puzzle
+			openingLabel.Text = string.format("Puzzle %s (%d) · %s | Streak %d", p.title, puzzleRating, p.theme, puzzleStreak)
+		elseif endgameDrill and endgameDrill.active then
+			openingLabel.Text = string.format("Endgame: %s · %s", endgameDrill.item.title, endgameDrill.item.goal)
 		else
-			openingLabel.Text = "Opening: " .. tostring(op.name or "Starting Position")
+			local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
+			if op.eco and op.eco ~= "-" then
+				openingLabel.Text = string.format("%s · %s", op.eco, op.name)
+			else
+				openingLabel.Text = "Opening: " .. tostring(op.name or "Starting Position")
+			end
 		end
 
 		local wCap, bCap, matDiff = computeCaptured(cur)
 		local matStr = (matDiff == 0) and "Even" or string.format("%+d", matDiff)
 		local clockLine = (tcObj.base > 0)
-			and string.format("W %s  |  B %s  (Mat %s)", formatClock(whiteClock), formatClock(blackClock), matStr)
-			or string.format("Untimed  |  Mat: %s", matStr)
-		local capLine = string.format("Cap W:[%s]  B:[%s]", wCap ~= "" and wCap or "-", bCap ~= "" and bCap or "-")
+			and string.format("W %s | B %s (Mat %s)", formatClock(whiteClock), formatClock(blackClock), matStr)
+			or string.format("Untimed | Mat: %s", matStr)
+		local capLine = string.format("Cap W:[%s] B:[%s]", wCap ~= "" and wCap or "-", bCap ~= "" and bCap or "-")
 		clockCapLabel.Text = clockLine .. "\n" .. capLine
 
 		if #sanLog == 0 then
@@ -728,13 +1159,24 @@ function M.mount(context)
 		spawnTask(function()
 			local res = Engine.analyze(snap, {
 				timeLimit = 0.75,
-				maxDepth = 6,
+				maxDepth = 5,
+				multiPV = 3,
 				weights = currentWeights,
 				repCounts = (reviewIdx == nil) and repCounts or nil,
 			})
 			if not app.alive or not analysisMode or myAna ~= analysisToken or isRelayFairPlayLocked() then return end
 			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
-			if res.pvSAN and #res.pvSAN > 0 then
+			if res.lines and #res.lines > 1 then
+				local parts = {}
+				for i = 1, math.min(3, #res.lines) do
+					local ln = res.lines[i]
+					local scStr = (math.abs(ln.whiteScore) >= 900000)
+						and ((ln.whiteScore > 0 and "+M" or "-M") .. tostring(math.ceil(math.max(1, 1000000 - math.abs(ln.whiteScore)) / 2)))
+						or string.format("%+.2f", ln.whiteScore / 100)
+					parts[#parts + 1] = string.format("#%d %s (%s)", i, ln.san, scStr)
+				end
+				analysisLineText = table.concat(parts, " | ")
+			elseif res.pvSAN and #res.pvSAN > 0 then
 				local pvList = {}
 				for i = 1, math.min(4, #res.pvSAN) do
 					pvList[i] = res.pvSAN[i]
@@ -749,18 +1191,19 @@ function M.mount(context)
 				boardView.clearArrow()
 			end
 			updateSidebar(snap)
+			if refreshReviewTabUI then refreshReviewTabUI() end
 			if res.bestSAN then
 				notify(string.format("Best: %s · %s", res.bestSAN, analysisLineText))
 			end
 		end)
 	end
 
-	local function syncBoard()
+	syncBoard = function()
 		enforceRelayFairPlay(true)
 		refreshReviewPanel()
 		if reviewIdx ~= nil then
 			local rPos, rLast = buildPositionAt(reviewIdx)
-			boardView.setInteractive(false, 0)
+			boardView.setInteractive(false, 0, false)
 			boardView.setPosition(rPos, rLast, flipped)
 			applyReviewBoardOverlay(reviewIdx)
 			updateSidebar(rPos)
@@ -771,12 +1214,45 @@ function M.mount(context)
 		end
 		local isOver = isGameEnded()
 		local last = historyMoves[#historyMoves]
-		local allowInput = (not isOver) and (not botThinking) and (analysisMode or twoPlayerMode or pos.side == humanSide)
-		local activeSide = (analysisMode or twoPlayerMode) and 0 or humanSide
-		boardView.setInteractive(allowInput, activeSide)
+		local inPuzzle = (puzzleState ~= nil and puzzleState.active)
+		local inMistake = (mistakeDrill ~= nil and mistakeDrill.active)
+		local inLesson = (lessonState ~= nil and lessonState.active)
+		local inRep = (repState ~= nil and repState.active)
+		local activeSide
+		local allowInput
+		if coordState and coordState.active then
+			activeSide = 0
+			allowInput = false
+		elseif inLesson then
+			local step = lessonState.stage.steps[lessonState.stepIdx]
+			activeSide = Engine.WHITE
+			allowInput = (not lessonState.completed) and (not lessonState.stepSolved) and (not lessonState.busy)
+				and (step and (step.kind == "targets" or pos.side == Engine.WHITE))
+		elseif inRep then
+			activeSide = repState.course.side
+			allowInput = (repState.mode == "drill") and (not repState.finished) and (not repState.busy) and (pos.side == repState.course.side)
+		elseif inPuzzle then
+			activeSide = puzzleState.playerSide
+			allowInput = (not puzzleState.solved) and (not puzzleState.busy) and (pos.side == puzzleState.playerSide)
+		elseif inMistake then
+			local curItem = mistakeDrill.items[mistakeDrill.index]
+			activeSide = curItem.side
+			allowInput = (pos.side == curItem.side)
+		else
+			activeSide = (analysisMode or (twoPlayerMode and not relay.enabled)) and 0 or humanSide
+			allowInput = (not isOver) and (not botThinking) and (analysisMode or (twoPlayerMode and (not relay.enabled or activeSide == 0 or pos.side == activeSide)) or pos.side == humanSide)
+		end
+		local allowPremove = premovesEnabled and (not isOver) and (not analysisMode) and (not inPuzzle) and (not inMistake)
+			and (not inLesson) and (not inRep) and (not (coordState and coordState.active)) and (activeSide ~= 0)
+		boardView.setInteractive(allowInput, activeSide, allowPremove)
 		boardView.setPosition(pos, last, flipped)
 		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
+		if refreshPlayPills then refreshPlayPills() end
+		if refreshLearnUI then refreshLearnUI() end
+		if refreshOpeningsUI then refreshOpeningsUI() end
+		if refreshTrainUI then refreshTrainUI() end
+		if refreshReviewTabUI then refreshReviewTabUI() end
 		if analysisMode and not isRelayFairPlayLocked() then
 			runLiveAnalysis(pos)
 		end
@@ -785,27 +1261,49 @@ function M.mount(context)
 	local function startClockLoop()
 		clockToken = clockToken + 1
 		local myClock = clockToken
-		if tcObj.base <= 0 then return end
+		local needsTick = (tcObj.base > 0) or (rushState and rushState.active) or (coordState and coordState.active)
+		if not needsTick then return end
 		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
 			return
 		end
 		spawnTask(function()
 			local lastT = os.clock()
-			while app.alive and myClock == clockToken and tcObj.base > 0 do
+			while app.alive and myClock == clockToken and ((tcObj.base > 0) or (rushState and rushState.active) or (coordState and coordState.active)) do
 				waitFrame(0.25)
 				if not app.alive or myClock ~= clockToken then break end
 				local now = os.clock()
 				local dt = now - lastT
 				lastT = now
-				local isOver = isGameEnded()
-				if not analysisMode and not isOver and #historyMoves > 0 then
+				if coordState and coordState.active then
+					coordState.timeLeft = math.max(0, coordState.timeLeft - dt)
+					if coordState.timeLeft <= 0 then
+						coordState.active = false
+						boardView.setSquareIntercept(nil)
+						playSound("gameover")
+						syncBoard()
+						notify(string.format("Coord Drill Over! Score: %d (Best: %d)", coordState.score, coordBest))
+					else
+						updateSidebar(pos)
+					end
+				elseif rushState and rushState.active then
+					rushState.timeLeft = math.max(0, rushState.timeLeft - dt)
+					if rushState.timeLeft <= 0 then
+						rushState.active = false
+						if puzzleState then puzzleState.solved = true end
+						playSound("gameover")
+						syncBoard()
+						notify(string.format("Puzzle Rush Time's Up! Score: %d (Best: %d)", rushState.score, puzzleRushBest))
+					else
+						updateSidebar(pos)
+					end
+				elseif not analysisMode and not lessonState and not repState and not isGameEnded() and #historyMoves > 0 and tcObj.base > 0 then
 					if pos.side == Engine.WHITE then
 						whiteClock = math.max(0, whiteClock - dt)
 						if whiteClock <= 0 then
 							clockExpiredResult = "0-1"
 							playSound("gameover")
 							syncBoard()
-							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Click Analyze Game" or "White flagged — 0-1")
+							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Review Game" or "White flagged — 0-1")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "0-1")
 							end
@@ -817,7 +1315,7 @@ function M.mount(context)
 							clockExpiredResult = "1-0"
 							playSound("gameover")
 							syncBoard()
-							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Click Analyze Game" or "Black flagged — 1-0")
+							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Review Game" or "Black flagged — 1-0")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "1-0")
 							end
@@ -830,7 +1328,7 @@ function M.mount(context)
 		end)
 	end
 
-	local function commitMove(move)
+	local function commitMove(move, skipGameOverRecord)
 		local wasLocked = isRelayFairPlayLocked()
 		reviewIdx = nil
 		reviewData = nil
@@ -843,7 +1341,7 @@ function M.mount(context)
 		historyStates[#historyStates + 1] = Engine.applyMove(pos, move)
 		historyMoves[#historyMoves + 1] = move
 
-		if tcObj.inc > 0 and not analysisMode then
+		if tcObj.inc > 0 and not analysisMode and not lessonState and not repState then
 			if mover == Engine.WHITE then whiteClock = whiteClock + tcObj.inc
 			else blackClock = blackClock + tcObj.inc end
 		end
@@ -874,7 +1372,7 @@ function M.mount(context)
 				ply = #historyMoves,
 			})
 		end
-		if result then
+		if result and not skipGameOverRecord then
 			local fen = Engine.toFEN(pos)
 			local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = result })
 			vault.recordGame({ pgn = pgn, result = result, preset = currentPreset, fen = fen })
@@ -890,9 +1388,1321 @@ function M.mount(context)
 		return san, result
 	end
 
+	local function clearTrainingModes()
+		puzzleState = nil
+		rushState = nil
+		mistakeDrill = nil
+		endgameDrill = nil
+		lessonState = nil
+		repState = nil
+		if coordState then coordState = nil end
+		if boardView then
+			boardView.setSquareIntercept(nil)
+			boardView.clearFlash()
+			boardView.clearHintHighlight()
+			boardView.clearTargets()
+			boardView.clearCueSquares()
+			boardView.clearPlanArrows()
+			boardView.clearPremove()
+			boardView.clearAnnotations()
+		end
+	end
+
+	local function revertLastSingleMove()
+		if #historyMoves == 0 then return end
+		local k = Engine.positionKey(pos)
+		if repCounts[k] then
+			repCounts[k] = math.max(0, repCounts[k] - 1)
+		end
+		local m = table.remove(historyMoves)
+		local prev = table.remove(historyStates)
+		table.remove(sanAnnotations, #sanLog)
+		table.remove(sanLog)
+		Engine.unmake(pos, m, prev)
+	end
+
+	-- =========================================================================
+	-- WELCOME & LEARN CHESS FIRST-LOAD MODAL OVERLAY
+	-- =========================================================================
+	local welcomeBackdrop, wcs
+	do
+		welcomeBackdrop = Instance.new("Frame")
+		welcomeBackdrop.Name = "WelcomeModalBackdrop"
+		welcomeBackdrop.Size = UDim2.fromScale(1, 1)
+		welcomeBackdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		welcomeBackdrop.BackgroundTransparency = 0.48
+		welcomeBackdrop.Visible = false
+		welcomeBackdrop.ZIndex = 36
+		welcomeBackdrop.Parent = win.root
+
+		local welcomeCard = Instance.new("Frame")
+		welcomeCard.Name = "WelcomeCard"
+		welcomeCard.Size = UDim2.fromOffset(470, 326)
+		welcomeCard.Position = UDim2.new(0.5, -235, 0.5, -163)
+		welcomeCard.BackgroundColor3 = Win.color3(currentTheme.panelBg)
+		welcomeCard.BorderSizePixel = 0
+		welcomeCard.ZIndex = 37
+		welcomeCard.Parent = welcomeBackdrop
+		local wcc = Instance.new("UICorner")
+		wcc.CornerRadius = UDim.new(0, 10)
+		wcc.Parent = welcomeCard
+		wcs = Instance.new("UIStroke")
+		wcs.Color = Win.color3(currentTheme.accent)
+		wcs.Thickness = 1.5
+		wcs.Parent = welcomeCard
+		regPanel(welcomeCard, nil)
+
+		local wTitle = Instance.new("TextLabel")
+		wTitle.Size = UDim2.new(1, -28, 0, 28)
+		wTitle.Position = UDim2.fromOffset(14, 14)
+		wTitle.BackgroundTransparency = 1
+		wTitle.Font = Enum.Font.GothamBlack
+		wTitle.TextSize = 18
+		wTitle.TextXAlignment = Enum.TextXAlignment.Left
+		wTitle.TextColor3 = Win.color3(currentTheme.text)
+		wTitle.Text = "Welcome to Chess.rblx"
+		wTitle.ZIndex = 38
+		wTitle.Parent = welcomeCard
+		regText(wTitle)
+
+		local wSub = Instance.new("TextLabel")
+		wSub.Size = UDim2.new(1, -28, 0, 44)
+		wSub.Position = UDim2.fromOffset(14, 44)
+		wSub.BackgroundTransparency = 1
+		wSub.Font = Enum.Font.Gotham
+		wSub.TextSize = 12
+		wSub.TextWrapped = true
+		wSub.TextXAlignment = Enum.TextXAlignment.Left
+		wSub.TextYAlignment = Enum.TextYAlignment.Top
+		wSub.TextColor3 = Win.color3(currentTheme.mutedText)
+		wSub.Text = "New to chess or jumping straight in? Learn piece movement & rules interactively, study opening plans without rote memorizing, or play adaptive bots."
+		wSub.ZIndex = 38
+		wSub.Parent = welcomeCard
+		regMuted(wSub)
+
+		local function makeWelcomeChoice(yPos, titleTxt, descTxt, isAccent, onClick)
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.new(1, -28, 0, 56)
+			btn.Position = UDim2.fromOffset(14, yPos)
+			btn.BackgroundColor3 = Win.color3(isAccent and currentTheme.accent or currentTheme.surfaceBg)
+			btn.BorderSizePixel = 0
+			btn.Text = ""
+			btn.ZIndex = 38
+			btn.Parent = welcomeCard
+			local bc = Instance.new("UICorner")
+			bc.CornerRadius = UDim.new(0, 8)
+			bc.Parent = btn
+			local bs = Instance.new("UIStroke")
+			bs.Color = Win.color3(isAccent and currentTheme.accent or currentTheme.border)
+			bs.Thickness = 1
+			bs.Parent = btn
+
+			local t1 = Instance.new("TextLabel")
+			t1.Size = UDim2.new(1, -16, 0, 22)
+			t1.Position = UDim2.fromOffset(10, 6)
+			t1.BackgroundTransparency = 1
+			t1.Font = Enum.Font.GothamBold
+			t1.TextSize = 13
+			t1.TextXAlignment = Enum.TextXAlignment.Left
+			t1.TextColor3 = Win.color3(currentTheme.text)
+			t1.Text = titleTxt
+			t1.ZIndex = 39
+			t1.Parent = btn
+
+			local t2 = Instance.new("TextLabel")
+			t2.Size = UDim2.new(1, -16, 0, 22)
+			t2.Position = UDim2.fromOffset(10, 28)
+			t2.BackgroundTransparency = 1
+			t2.Font = Enum.Font.Gotham
+			t2.TextSize = 11
+			t2.TextXAlignment = Enum.TextXAlignment.Left
+			t2.TextColor3 = Win.color3(isAccent and currentTheme.text or currentTheme.mutedText)
+			t2.Text = descTxt
+			t2.ZIndex = 39
+			t2.Parent = btn
+
+			btn.MouseButton1Click:Connect(onClick)
+			if not isAccent then
+				regSurface(btn, bs)
+				regText(t1)
+				regMuted(t2)
+			end
+			return btn
+		end
+
+		function app.dismissWelcome(persist)
+			welcomeVisible = false
+			welcomeBackdrop.Visible = false
+			if persist ~= false then
+				onboardingSeen = true
+				vault.setSetting("onboardingSeen", true)
+			end
+		end
+
+		function app.showWelcome()
+			welcomeVisible = true
+			welcomeBackdrop.Visible = true
+		end
+
+		makeWelcomeChoice(96,
+			"1. Learn Chess (Interactive 16-Stage Course)",
+			"Piece moves with target stars, safe captures, castling, en passant, checkmate & stalemate!",
+			true,
+			function()
+				app.dismissWelcome(true)
+				app.setTab("learn")
+				app.startLesson(1)
+			end
+		)
+		makeWelcomeChoice(160,
+			"2. Opening Plans & Concept Trainer (Anti-Rote SRS)",
+			"Understand pawn breaks, king safety & opponent branches with spaced repetition.",
+			false,
+			function()
+				app.dismissWelcome(true)
+				app.setTab("openings")
+				app.startOpeningCourse("italian", "blueprint")
+			end
+		)
+		makeWelcomeChoice(224,
+			"3. Play vs Bot / Explore Workbench",
+			"Jump right onto the board (always revisit '? Guide' or Learn tab anytime).",
+			false,
+			function()
+				app.dismissWelcome(true)
+				app.setTab("play")
+			end
+		)
+
+		local wLaterBtn = Instance.new("TextButton")
+		wLaterBtn.Name = "WelcomeRemindLater"
+		wLaterBtn.Size = UDim2.new(1, -28, 0, 26)
+		wLaterBtn.Position = UDim2.fromOffset(14, 288)
+		wLaterBtn.BackgroundTransparency = 1
+		wLaterBtn.Font = Enum.Font.Gotham
+		wLaterBtn.TextSize = 11
+		wLaterBtn.TextColor3 = Win.color3(currentTheme.mutedText)
+		wLaterBtn.Text = "Skip for now (ask again next launch)"
+		wLaterBtn.ZIndex = 38
+		wLaterBtn.Parent = welcomeCard
+		wLaterBtn.MouseButton1Click:Connect(function()
+			app.dismissWelcome(false)
+		end)
+		regMuted(wLaterBtn)
+		guideNavBtn.MouseButton1Click:Connect(app.showWelcome)
+	end
+
+	-- =========================================================================
+	-- INTERACTIVE LEARN CHESS COURSE ENGINE & TAB UI
+	-- =========================================================================
+	local selectedLearnUnit = "all"
+	local learnBrowserBox, learnActiveBox, learnHeader, learnScroll
+	local unitBtns, learnRows = {}, {}
+	local lStageTitle, lGoalLabel, lFeedbackLabel, lControls
+	do
+		learnBrowserBox = Instance.new("Frame")
+		learnBrowserBox.Size = UDim2.fromScale(1, 1)
+		learnBrowserBox.BackgroundTransparency = 1
+		learnBrowserBox.Parent = learnPanel
+
+		learnActiveBox = Instance.new("Frame")
+		learnActiveBox.Size = UDim2.fromScale(1, 1)
+		learnActiveBox.BackgroundTransparency = 1
+		learnActiveBox.Visible = false
+		learnActiveBox.Parent = learnPanel
+
+		learnHeader = Instance.new("TextLabel")
+		learnHeader.Size = UDim2.new(1, -92, 0, 20)
+		learnHeader.BackgroundTransparency = 1
+		learnHeader.Font = Enum.Font.GothamBold
+		learnHeader.TextSize = 12
+		learnHeader.TextXAlignment = Enum.TextXAlignment.Left
+		learnHeader.TextColor3 = Win.color3(currentTheme.text)
+		learnHeader.Text = "Learn Chess · 0 / 16 Mastered"
+		learnHeader.Parent = learnBrowserBox
+		regText(learnHeader)
+
+		makeRoundButton(learnBrowserBox, "Welcome Guide", UDim2.fromOffset(88, 22), UDim2.new(1, -88, 0, 0), function()
+			app.showWelcome()
+		end)
+
+		local unitBar = Instance.new("Frame")
+		unitBar.Size = UDim2.new(1, 0, 0, 22)
+		unitBar.Position = UDim2.fromOffset(0, 24)
+		unitBar.BackgroundTransparency = 1
+		unitBar.Parent = learnBrowserBox
+		local unitGrid = Instance.new("UIGridLayout")
+		unitGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
+		unitGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		unitGrid.Parent = unitBar
+
+		for _, u in ipairs({
+			{ id = "all",     label = "All" },
+			{ id = "pieces",  label = "Pieces" },
+			{ id = "rules",   label = "Rules" },
+			{ id = "mates",   label = "Mates" },
+			{ id = "tactics", label = "Tactics" },
+		}) do
+			local b, st = makeRoundButton(unitBar, u.label, UDim2.fromScale(1, 1), nil, function()
+				selectedLearnUnit = u.id
+				if refreshLearnUI then refreshLearnUI() end
+			end)
+			b.TextSize = 10
+			unitBtns[u.id] = { btn = b, stroke = st }
+		end
+
+		learnScroll = Instance.new("ScrollingFrame")
+		learnScroll.Name = "LearnStageList"
+		learnScroll.Size = UDim2.new(1, 0, 1, -52)
+		learnScroll.Position = UDim2.fromOffset(0, 52)
+		learnScroll.BackgroundTransparency = 1
+		learnScroll.BorderSizePixel = 0
+		learnScroll.ScrollBarThickness = 5
+		learnScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		learnScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		learnScroll.Parent = learnBrowserBox
+		local learnListLayout = Instance.new("UIListLayout")
+		learnListLayout.Padding = UDim.new(0, 5)
+		learnListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		learnListLayout.Parent = learnScroll
+
+		local lCoachCard = Instance.new("Frame")
+		lCoachCard.Size = UDim2.new(1, 0, 1, -68)
+		lCoachCard.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		lCoachCard.BorderSizePixel = 0
+		lCoachCard.Parent = learnActiveBox
+		local lcc = Instance.new("UICorner")
+		lcc.CornerRadius = UDim.new(0, 8)
+		lcc.Parent = lCoachCard
+		local lcs = Instance.new("UIStroke")
+		lcs.Color = Win.color3(currentTheme.border)
+		lcs.Thickness = 1
+		lcs.Parent = lCoachCard
+		regSurface(lCoachCard, lcs)
+
+		lStageTitle = Instance.new("TextLabel")
+		lStageTitle.Size = UDim2.new(1, -16, 0, 22)
+		lStageTitle.Position = UDim2.fromOffset(8, 8)
+		lStageTitle.BackgroundTransparency = 1
+		lStageTitle.Font = Enum.Font.GothamBold
+		lStageTitle.TextSize = 13
+		lStageTitle.TextXAlignment = Enum.TextXAlignment.Left
+		lStageTitle.TextColor3 = Win.color3(currentTheme.accent)
+		lStageTitle.Text = ""
+		lStageTitle.Parent = lCoachCard
+		regAccent(lStageTitle)
+
+		lGoalLabel = Instance.new("TextLabel")
+		lGoalLabel.Size = UDim2.new(1, -16, 0, 46)
+		lGoalLabel.Position = UDim2.fromOffset(8, 32)
+		lGoalLabel.BackgroundTransparency = 1
+		lGoalLabel.Font = Enum.Font.GothamBold
+		lGoalLabel.TextSize = 12
+		lGoalLabel.TextWrapped = true
+		lGoalLabel.TextXAlignment = Enum.TextXAlignment.Left
+		lGoalLabel.TextYAlignment = Enum.TextYAlignment.Top
+		lGoalLabel.TextColor3 = Win.color3(currentTheme.text)
+		lGoalLabel.Text = ""
+		lGoalLabel.Parent = lCoachCard
+		regText(lGoalLabel)
+
+		lFeedbackLabel = Instance.new("TextLabel")
+		lFeedbackLabel.Size = UDim2.new(1, -16, 1, -86)
+		lFeedbackLabel.Position = UDim2.fromOffset(8, 80)
+		lFeedbackLabel.BackgroundTransparency = 1
+		lFeedbackLabel.Font = Enum.Font.Gotham
+		lFeedbackLabel.TextSize = 11
+		lFeedbackLabel.TextWrapped = true
+		lFeedbackLabel.TextXAlignment = Enum.TextXAlignment.Left
+		lFeedbackLabel.TextYAlignment = Enum.TextYAlignment.Top
+		lFeedbackLabel.TextColor3 = Win.color3(currentTheme.mutedText)
+		lFeedbackLabel.Text = ""
+		lFeedbackLabel.Parent = lCoachCard
+		regMuted(lFeedbackLabel)
+
+		lControls = Instance.new("Frame")
+		lControls.Size = UDim2.new(1, 0, 0, 62)
+		lControls.Position = UDim2.new(0, 0, 1, -62)
+		lControls.BackgroundTransparency = 1
+		lControls.Parent = learnActiveBox
+		local lGrid = Instance.new("UIGridLayout")
+		lGrid.CellSize = UDim2.new(0.32, 0, 0, 28)
+		lGrid.CellPadding = UDim2.new(0.02, 0, 0, 6)
+		lGrid.Parent = lControls
+	end
+
+	local function loadLessonStep(stage, stepIdx)
+		local step = stage.steps[stepIdx]
+		if not step then return false end
+		local parsed, ferr = Engine.fromFEN(step.fen)
+		if not parsed then
+			notify("Lesson FEN error: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		pos = parsed
+		startFEN = step.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		flipped = false
+
+		local targetsCopy = {}
+		if step.targets then
+			for i, t in ipairs(step.targets) do targetsCopy[i] = t end
+		end
+		lessonState = {
+			active = true,
+			stage = stage,
+			stepIdx = stepIdx,
+			seqStep = 1,
+			targets = targetsCopy,
+			movesMade = 0,
+			stepSolved = false,
+			completed = false,
+			busy = false,
+			feedback = step.explain or stage.intro,
+		}
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		boardView.clearAnnotations()
+		boardView.clearCueSquares()
+		boardView.clearPlanArrows()
+		if #targetsCopy > 0 then
+			boardView.setTargets(targetsCopy)
+		else
+			boardView.clearTargets()
+		end
+		-- Auto-play setupMove (e.g. Black double pawn dash right before en passant!)
+		if step.setupMove then
+			local sm = Engine.matchUCI(pos, step.setupMove)
+			if sm then
+				commitMove(sm, true)
+			end
+		else
+			syncBoard()
+		end
+		-- On Step 1 of Piece movement stages, show visual helpful guide arrow on first move
+		if stepIdx == 1 and step.kind == "targets" and step.hintArrow then
+			local f = Engine.parseSquare(step.hintArrow:sub(1, 2))
+			local t = Engine.parseSquare(step.hintArrow:sub(3, 4))
+			if f and t then boardView.setPlanArrows({ { from = f, to = t } }) end
+		end
+		notify(string.format("%s (%d/%d): %s", stage.title, stepIdx, #stage.steps, step.goal))
+		return true
+	end
+
+	function app.startLesson(idOrIdx, stepIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Lessons disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(true)
+		local stage = Engine.Lessons.get(idOrIdx or 1)
+		if not stage then
+			notify("Lesson not found: " .. tostring(idOrIdx))
+			return false
+		end
+		clearTrainingModes()
+		if activeTab ~= "learn" then
+			app.setTab("learn")
+		end
+		return loadLessonStep(stage, stepIdx or 1)
+	end
+
+	function app.nextLessonStep()
+		if not lessonState or not lessonState.active then return false end
+		local st = lessonState.stage
+		if lessonState.stepIdx < #st.steps then
+			return loadLessonStep(st, lessonState.stepIdx + 1)
+		end
+		local nextOrder = (st.order % Engine.Lessons.count()) + 1
+		return app.startLesson(nextOrder, 1)
+	end
+
+	function app.showLessonHint()
+		if not lessonState or not lessonState.active then return false end
+		local step = lessonState.stage.steps[lessonState.stepIdx]
+		if not step then return false end
+		local arrowStr = step.hintArrow
+		if step.kind == "sequence" and step.line and step.line[lessonState.seqStep] then
+			arrowStr = step.line[lessonState.seqStep]
+		end
+		if arrowStr and #arrowStr >= 4 then
+			local f = Engine.parseSquare(arrowStr:sub(1, 2))
+			local t = Engine.parseSquare(arrowStr:sub(3, 4))
+			if f and t then
+				boardView.setArrow(f, t, currentTheme.accent)
+				notify("Lesson Hint: Try " .. arrowStr:sub(1, 2) .. " -> " .. arrowStr:sub(3, 4))
+				return true
+			end
+		elseif step.hintSquare then
+			local s = Engine.parseSquare(step.hintSquare)
+			if s then
+				boardView.setHintHighlight(s)
+				notify("Lesson Hint: Look at the piece on " .. step.hintSquare)
+				return true
+			end
+		end
+		return false
+	end
+
+	makeRoundButton(lControls, "Hint", UDim2.fromScale(1, 1), nil, app.showLessonHint)
+	makeRoundButton(lControls, "Reset Step", UDim2.fromScale(1, 1), nil, function()
+		if lessonState and lessonState.active then
+			loadLessonStep(lessonState.stage, lessonState.stepIdx)
+		end
+	end)
+	makeRoundButton(lControls, "Next ->", UDim2.fromScale(1, 1), nil, app.nextLessonStep)
+	makeRoundButton(lControls, "<- Prev", UDim2.fromScale(1, 1), nil, function()
+		if lessonState and lessonState.active then
+			if lessonState.stepIdx > 1 then
+				loadLessonStep(lessonState.stage, lessonState.stepIdx - 1)
+			else
+				local prevOrd = ((lessonState.stage.order - 2) % Engine.Lessons.count()) + 1
+				app.startLesson(prevOrd, 1)
+			end
+		end
+	end)
+	makeRoundButton(lControls, "All Stages", UDim2.fromScale(1, 1), nil, function()
+		clearTrainingModes()
+		syncBoard()
+		notify("Choose any Learn Chess stage")
+	end)
+	makeRoundButton(lControls, "? Welcome", UDim2.fromScale(1, 1), nil, app.showWelcome)
+
+	refreshLearnUI = function()
+		local stages = Engine.Lessons.list()
+		local mastered = 0
+		for _, st in ipairs(stages) do
+			if learnProgress[st.id] then mastered = mastered + 1 end
+		end
+		learnHeader.Text = string.format("Learn Chess · %d / %d Mastered", mastered, #stages)
+
+		if lessonState and lessonState.active then
+			learnBrowserBox.Visible = false
+			learnActiveBox.Visible = true
+			local st = lessonState.stage
+			local step = st.steps[lessonState.stepIdx]
+			lStageTitle.Text = string.format("%d. %s · Step %d/%d", st.order, st.title, lessonState.stepIdx, #st.steps)
+			lGoalLabel.Text = step and step.goal or ""
+			lFeedbackLabel.Text = (lessonState.feedback or "") .. "\n\nIntro: " .. (st.intro or "")
+			return
+		end
+
+		learnBrowserBox.Visible = true
+		learnActiveBox.Visible = false
+		for id, u in pairs(unitBtns) do
+			local on = (id == selectedLearnUnit)
+			u.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+			u.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+		for i = 1, #learnRows do
+			learnRows[i]:Destroy()
+		end
+		learnRows = {}
+		local filtered = Engine.Lessons.byUnit(selectedLearnUnit)
+		for idx, st in ipairs(filtered) do
+			local done = learnProgress[st.id] == true
+			local row = Instance.new("TextButton")
+			row.Size = UDim2.new(1, -6, 0, 40)
+			row.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+			row.BorderSizePixel = 0
+			row.Text = ""
+			row.LayoutOrder = idx
+			row.Parent = learnScroll
+			local rc = Instance.new("UICorner")
+			rc.CornerRadius = UDim.new(0, 6)
+			rc.Parent = row
+			local rs = Instance.new("UIStroke")
+			rs.Color = Win.color3(done and { 95, 190, 95 } or currentTheme.border)
+			rs.Thickness = 1
+			rs.Parent = row
+
+			local badge = Instance.new("TextLabel")
+			badge.Size = UDim2.fromOffset(30, 24)
+			badge.Position = UDim2.fromOffset(6, 8)
+			badge.BackgroundColor3 = Win.color3(done and { 60, 150, 82 } or currentTheme.panelBg)
+			badge.BorderSizePixel = 0
+			badge.Font = Enum.Font.GothamBold
+			badge.TextSize = 11
+			badge.TextColor3 = Win.color3(currentTheme.text)
+			badge.Text = done and "✓" or tostring(st.order)
+			badge.Parent = row
+			local bc2 = Instance.new("UICorner")
+			bc2.CornerRadius = UDim.new(0, 5)
+			bc2.Parent = badge
+
+			local tLbl = Instance.new("TextLabel")
+			tLbl.Size = UDim2.new(1, -46, 0, 18)
+			tLbl.Position = UDim2.fromOffset(42, 4)
+			tLbl.BackgroundTransparency = 1
+			tLbl.Font = Enum.Font.GothamBold
+			tLbl.TextSize = 11
+			tLbl.TextXAlignment = Enum.TextXAlignment.Left
+			tLbl.TextColor3 = Win.color3(currentTheme.text)
+			tLbl.Text = st.title .. " (" .. tostring(#st.steps) .. " steps)"
+			tLbl.Parent = row
+
+			local sLbl = Instance.new("TextLabel")
+			sLbl.Size = UDim2.new(1, -46, 0, 14)
+			sLbl.Position = UDim2.fromOffset(42, 22)
+			sLbl.BackgroundTransparency = 1
+			sLbl.Font = Enum.Font.Gotham
+			sLbl.TextSize = 10
+			sLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+			sLbl.TextXAlignment = Enum.TextXAlignment.Left
+			sLbl.TextColor3 = Win.color3(currentTheme.mutedText)
+			sLbl.Text = st.subtitle
+			sLbl.Parent = row
+
+			row.MouseButton1Click:Connect(function()
+				app.startLesson(st.id, 1)
+			end)
+			learnRows[#learnRows + 1] = row
+		end
+	end
+
+	-- =========================================================================
+	-- ANTI-ROTE OPENING REPERTOIRE & SRS TAB UI
+	-- =========================================================================
+	local repDueBtn, repModeBar, repCatalogScroll, repWorkBox, repCoachText, repCtrlGrid
+	local repModeBtns, repCatalogRows = {}, {}
+	do
+		repDueBtn = makeRoundButton(openingsPanel, "Due Today: 0", UDim2.new(0.56, -4, 0, 24), UDim2.fromOffset(0, 0), function()
+			app.startNextDueOpening()
+		end)
+		repDueBtn.Font = Enum.Font.GothamBold
+		makeRoundButton(openingsPanel, "All 10 Courses", UDim2.new(0.44, 0, 0, 24), UDim2.new(0.56, 4, 0, 0), function()
+			if repState then repState.showCatalog = not repState.showCatalog
+			else clearTrainingModes() end
+			refreshOpeningsUI()
+		end)
+
+		repModeBar = Instance.new("Frame")
+		repModeBar.Size = UDim2.new(1, 0, 0, 22)
+		repModeBar.Position = UDim2.fromOffset(0, 28)
+		repModeBar.BackgroundTransparency = 1
+		repModeBar.Visible = false
+		repModeBar.Parent = openingsPanel
+		local repModeGrid = Instance.new("UIGridLayout")
+		repModeGrid.CellSize = UDim2.new(0.24, 0, 1, 0)
+		repModeGrid.CellPadding = UDim2.new(0.013, 0, 0, 0)
+		repModeGrid.Parent = repModeBar
+		for _, rm in ipairs({
+			{ id = "blueprint", label = "Blueprint" },
+			{ id = "tour",      label = "Tour" },
+			{ id = "drill",     label = "Drill SRS" },
+			{ id = "spar",      label = "Spar Bot" },
+		}) do
+			local b, st = makeRoundButton(repModeBar, rm.label, UDim2.fromScale(1, 1), nil, function()
+				if not repState then return end
+				if rm.id == "spar" then
+					app.sparCurrentOpening()
+				else
+					app.startOpeningCourse(repState.course.id, rm.id, repState.activeLine and repState.activeLine.id)
+				end
+			end)
+			b.TextSize = 10
+			repModeBtns[rm.id] = { btn = b, stroke = st }
+		end
+
+		repCatalogScroll = Instance.new("ScrollingFrame")
+		repCatalogScroll.Name = "OpeningCatalog"
+		repCatalogScroll.Size = UDim2.new(1, 0, 1, -30)
+		repCatalogScroll.Position = UDim2.fromOffset(0, 28)
+		repCatalogScroll.BackgroundTransparency = 1
+		repCatalogScroll.BorderSizePixel = 0
+		repCatalogScroll.ScrollBarThickness = 5
+		repCatalogScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		repCatalogScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		repCatalogScroll.Parent = openingsPanel
+		local repCatalogLayout = Instance.new("UIListLayout")
+		repCatalogLayout.Padding = UDim.new(0, 5)
+		repCatalogLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		repCatalogLayout.Parent = repCatalogScroll
+
+		repWorkBox = Instance.new("Frame")
+		repWorkBox.Size = UDim2.new(1, 0, 1, -54)
+		repWorkBox.Position = UDim2.fromOffset(0, 54)
+		repWorkBox.BackgroundTransparency = 1
+		repWorkBox.Visible = false
+		repWorkBox.Parent = openingsPanel
+
+		local repCoachCard = Instance.new("ScrollingFrame")
+		repCoachCard.Size = UDim2.new(1, 0, 1, -66)
+		repCoachCard.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		repCoachCard.BorderSizePixel = 0
+		repCoachCard.ScrollBarThickness = 4
+		repCoachCard.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		repCoachCard.CanvasSize = UDim2.fromOffset(0, 0)
+		repCoachCard.Parent = repWorkBox
+		local rcc = Instance.new("UICorner")
+		rcc.CornerRadius = UDim.new(0, 8)
+		rcc.Parent = repCoachCard
+		local rcs = Instance.new("UIStroke")
+		rcs.Color = Win.color3(currentTheme.border)
+		rcs.Thickness = 1
+		rcs.Parent = repCoachCard
+		regSurface(repCoachCard, rcs)
+
+		repCoachText = Instance.new("TextLabel")
+		repCoachText.Size = UDim2.new(1, -14, 0, 0)
+		repCoachText.Position = UDim2.fromOffset(7, 7)
+		repCoachText.AutomaticSize = Enum.AutomaticSize.Y
+		repCoachText.BackgroundTransparency = 1
+		repCoachText.Font = Enum.Font.Gotham
+		repCoachText.TextSize = 11
+		repCoachText.TextWrapped = true
+		repCoachText.TextXAlignment = Enum.TextXAlignment.Left
+		repCoachText.TextYAlignment = Enum.TextYAlignment.Top
+		repCoachText.TextColor3 = Win.color3(currentTheme.text)
+		repCoachText.Text = ""
+		repCoachText.Parent = repCoachCard
+		regText(repCoachText)
+
+		repCtrlGrid = Instance.new("Frame")
+		repCtrlGrid.Size = UDim2.new(1, 0, 0, 60)
+		repCtrlGrid.Position = UDim2.new(0, 0, 1, -60)
+		repCtrlGrid.BackgroundTransparency = 1
+		repCtrlGrid.Parent = repWorkBox
+		local rcg = Instance.new("UIGridLayout")
+		rcg.CellSize = UDim2.new(0.32, 0, 0, 27)
+		rcg.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		rcg.Parent = repCtrlGrid
+	end
+
+	local function buildOpeningCueBoardOverlay(course)
+		if not course or not course.blueprint then return end
+		boardView.clearCueSquares()
+		boardView.clearPlanArrows()
+		if course.blueprint.cueSquares then
+			boardView.setCueSquares(course.blueprint.cueSquares, { 242, 184, 62 })
+		end
+		if course.blueprint.cueArrows then
+			boardView.setPlanArrows(course.blueprint.cueArrows)
+		end
+	end
+
+	local function advanceRepertoireOpponent(fromAuto)
+		if not repState or not repState.active or repState.mode ~= "drill" or repState.finished then return end
+		local playerSide = repState.course.side
+		if pos.side == playerSide then
+			-- Reached a player turn: display the semantic cue!
+			local expNode = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+			if not expNode then
+				-- Check if tree has any child for player
+				local treeChildKey = repState.treeNode and repState.treeNode.childOrder and repState.treeNode.childOrder[1]
+				if not treeChildKey then
+					repState.finished = true
+					local lineId = repState.activeLine and repState.activeLine.id or repState.course.id
+					local card = Engine.Repertoire.recordResult(repertoireSRS, lineId, repState.cleanSolve)
+					vault.setSetting("repertoireSRS", repertoireSRS)
+					playSound("gameover")
+					repState.feedback = string.format("Branch Complete! SRS Level %d (Streak %d).\nTry another opponent branch or click 'Spar Bot' to play out the middlegame!", card.level or 1, card.streak or 0)
+					syncBoard()
+					notify(string.format("Branch Complete! SRS Lv %d", card.level or 1))
+					return
+				end
+			else
+				repState.hintTier = 0
+				repState.feedback = (repState.lastOppNote and (repState.lastOppNote .. "\n\n") or "")
+					.. "GOAL: " .. (expNode.cue or "Find the plan-driven move.")
+				syncBoard()
+			end
+			return
+		end
+
+		-- Opponent's turn in Drill: follow activeLine (or branch randomly if in multi-branch)
+		local nextSpec = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+		if not nextSpec then
+			repState.finished = true
+			local lineId = repState.activeLine and repState.activeLine.id or repState.course.id
+			local card = Engine.Repertoire.recordResult(repertoireSRS, lineId, repState.cleanSolve)
+			vault.setSetting("repertoireSRS", repertoireSRS)
+			playSound("gameover")
+			repState.feedback = string.format("Branch Complete! SRS Level %d (Streak %d).\nReady to Spar vs Bot or review next due line!", card.level or 1, card.streak or 0)
+			syncBoard()
+			notify(string.format("Branch Complete! SRS Lv %d", card.level or 1))
+			return
+		end
+
+		local m = Engine.matchUCI(pos, nextSpec.uci)
+		if not m then return end
+		repState.busy = true
+		local function doOpp()
+			if not app.alive or not repState or not repState.active then return end
+			repState.busy = false
+			if repState.treeNode and repState.treeNode.children and repState.treeNode.children[nextSpec.uci] then
+				repState.treeNode = repState.treeNode.children[nextSpec.uci]
+			end
+			repState.plyIdx = repState.plyIdx + 1
+			repState.lastOppNote = nextSpec.plan and ("Opponent: " .. nextSpec.plan) or nil
+			commitMove(m, true)
+			advanceRepertoireOpponent(true)
+		end
+		if fromAuto and type(task) == "table" and type(task.wait) == "function" then
+			spawnTask(function()
+				waitFrame(0.18)
+				doOpp()
+			end)
+		else
+			doOpp()
+		end
+	end
+
+	function app.startOpeningCourse(courseIdOrIdx, mode, lineId)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Opening Trainer disabled during live 2P Relay")
+			return false
+		end
+		app.dismissWelcome(true)
+		local course = Engine.Repertoire.get(courseIdOrIdx or 1)
+		if not course then
+			notify("Opening course not found: " .. tostring(courseIdOrIdx))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+
+		local chosenLine = course.lines[1]
+		if lineId then
+			for _, ln in ipairs(course.lines) do
+				if ln.id == lineId then chosenLine = ln break end
+			end
+		elseif mode == "drill" then
+			-- Pick a due branch line first (anti-rote varied opponent replies!), else cycle randomly
+			local due = Engine.Repertoire.dueLines(repertoireSRS, os.time(), course.id)
+			if #due > 0 then
+				chosenLine = due[1].line
+			elseif #course.lines > 1 then
+				chosenLine = course.lines[math.random(1, #course.lines)]
+			end
+		end
+
+		local tree = Engine.Repertoire.buildTree(course)
+		local chosenMode = mode or "blueprint"
+		pos = Engine.initialPosition()
+		startFEN = nil
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		flipped = (course.side == Engine.BLACK)
+
+		repState = {
+			active = true,
+			course = course,
+			mode = chosenMode,
+			tree = tree,
+			treeNode = tree,
+			activeLine = chosenLine,
+			plyIdx = 1,
+			tourIdx = 0,
+			hintTier = 0,
+			cleanSolve = true,
+			finished = false,
+			busy = false,
+			showCatalog = false,
+			feedback = "",
+			lastOppNote = nil,
+		}
+		if activeTab ~= "openings" then
+			app.setTab("openings")
+		end
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		boardView.clearAnnotations()
+
+		if chosenMode == "blueprint" then
+			-- Load the signature tabiya position so the learner immediately sees the structure + plan arrows!
+			if course.blueprint and course.blueprint.tabiya then
+				for tok in course.blueprint.tabiya:gmatch("%S+") do
+					local m = Engine.matchUCI(pos, tok)
+					if m then commitMove(m, true) end
+				end
+			end
+			buildOpeningCueBoardOverlay(course)
+			repState.feedback = "Read the 5 Strategic Questions below BEFORE drilling!"
+			syncBoard()
+			notify("Blueprint: " .. course.name)
+		elseif chosenMode == "tour" then
+			repState.tourIdx = 0
+			repState.feedback = "Guided Tour (" .. chosenLine.name .. "): Step through with Next -> to learn every idea!"
+			syncBoard()
+			notify("Tour: " .. chosenLine.name)
+		else
+			repState.feedback = "Concept Drill: " .. chosenLine.name
+			syncBoard()
+			advanceRepertoireOpponent(false)
+		end
+		return true
+	end
+
+	function app.startNextDueOpening()
+		local due = Engine.Repertoire.dueLines(repertoireSRS, os.time())
+		if #due > 0 then
+			return app.startOpeningCourse(due[1].course.id, "drill", due[1].line.id)
+		end
+		return app.startOpeningCourse(1, "drill")
+	end
+
+	function app.showOpeningHint()
+		if not repState or not repState.active or repState.mode ~= "drill" or repState.finished then return false end
+		local mv = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+		if not mv then return false end
+		repState.hintTier = math.min(3, (repState.hintTier or 0) + 1)
+		if repState.hintTier == 1 then
+			repState.feedback = "HINT (Tier 1 Concept): " .. (mv.hint or mv.cue or "Think about the strategic goal!")
+			refreshOpeningsUI()
+			notify("Hint 1/3: Concept clue shown")
+		elseif repState.hintTier == 2 then
+			local f = Engine.parseSquare(mv.uci:sub(1, 2))
+			if f then boardView.setHintHighlight(f) end
+			repState.feedback = string.format("HINT (Tier 2 Piece): Move the highlighted piece on %s. (%s)", mv.uci:sub(1, 2), mv.hint or "")
+			refreshOpeningsUI()
+			notify("Hint 2/3: Piece square " .. mv.uci:sub(1, 2))
+		else
+			repState.cleanSolve = false
+			local f = Engine.parseSquare(mv.uci:sub(1, 2))
+			local t = Engine.parseSquare(mv.uci:sub(3, 4))
+			if f and t then boardView.setArrow(f, t, currentTheme.accent) end
+			repState.feedback = "HINT (Tier 3 Reveal): Play " .. mv.uci .. " — " .. (mv.plan or "")
+			refreshOpeningsUI()
+			notify("Hint 3/3: Arrow revealed")
+		end
+		return true
+	end
+
+	function app.stepOpeningTour(delta)
+		if not repState or not repState.active or repState.mode ~= "tour" then return false end
+		local mvs = repState.activeLine.moves
+		local nextIdx = math.max(0, math.min(#mvs, (repState.tourIdx or 0) + delta))
+		pos = Engine.initialPosition()
+		startFEN = nil
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		for i = 1, nextIdx do
+			local m = Engine.matchUCI(pos, mvs[i].uci)
+			if m then commitMove(m, true) end
+		end
+		repState.tourIdx = nextIdx
+		boardView.clearArrow()
+		if nextIdx == 0 then
+			repState.feedback = "Start of " .. repState.activeLine.name .. ". Press Next -> to walk through each plan!"
+		else
+			local curMv = mvs[nextIdx]
+			repState.feedback = string.format("Ply %d (%s): %s", nextIdx, sanLog[nextIdx] or curMv.uci, curMv.plan or curMv.cue or "")
+			if curMv.uci and #curMv.uci >= 4 then
+				local f = Engine.parseSquare(curMv.uci:sub(1, 2))
+				local t = Engine.parseSquare(curMv.uci:sub(3, 4))
+				if f and t then boardView.setArrow(f, t, currentTheme.accent) end
+			end
+		end
+		syncBoard()
+		return true
+	end
+
+	function app.sparCurrentOpening()
+		if not repState or not repState.active then return false end
+		local uciParts = {}
+		for _, m in ipairs(historyMoves) do
+			uciParts[#uciParts + 1] = Engine.toUCI(m)
+		end
+		if #uciParts == 0 and repState.activeLine then
+			for _, mv in ipairs(repState.activeLine.moves) do
+				uciParts[#uciParts + 1] = mv.uci
+			end
+		end
+		local label = repState.course.eco .. " " .. (repState.activeLine and repState.activeLine.name or repState.course.name)
+		local playSide = repState.course.side
+		app.setTab("play")
+		return app.startOpeningPractice(table.concat(uciParts, " "), label, playSide)
+	end
+
+	local repBtn1 = makeRoundButton(repCtrlGrid, "Hint (1-3)", UDim2.fromScale(1, 1), nil, function()
+		if not repState then return end
+		if repState.mode == "tour" then app.stepOpeningTour(-1)
+		elseif repState.mode == "blueprint" then buildOpeningCueBoardOverlay(repState.course); notify("Highlighted key breaks & squares!")
+		else app.showOpeningHint() end
+	end)
+	local repBtn2 = makeRoundButton(repCtrlGrid, "Next Branch", UDim2.fromScale(1, 1), nil, function()
+		if not repState then return end
+		if repState.mode == "tour" then
+			app.stepOpeningTour(1)
+		else
+			local lines = repState.course.lines
+			local curIdx = 1
+			for i, ln in ipairs(lines) do if repState.activeLine and ln.id == repState.activeLine.id then curIdx = i break end end
+			local nextLn = lines[(curIdx % #lines) + 1]
+			app.startOpeningCourse(repState.course.id, (repState.mode == "blueprint") and "drill" or repState.mode, nextLn.id)
+		end
+	end)
+	local repBtn3 = makeRoundButton(repCtrlGrid, "Spar vs Bot", UDim2.fromScale(1, 1), nil, app.sparCurrentOpening)
+	local repBtn4 = makeRoundButton(repCtrlGrid, "Blueprint", UDim2.fromScale(1, 1), nil, function()
+		if repState then app.startOpeningCourse(repState.course.id, "blueprint", repState.activeLine and repState.activeLine.id) end
+	end)
+	local repBtn5 = makeRoundButton(repCtrlGrid, "Start Drill", UDim2.fromScale(1, 1), nil, function()
+		if repState then app.startOpeningCourse(repState.course.id, "drill", repState.activeLine and repState.activeLine.id) end
+	end)
+	local repBtn6 = makeRoundButton(repCtrlGrid, "Due Next", UDim2.fromScale(1, 1), nil, app.startNextDueOpening)
+
+	refreshOpeningsUI = function()
+		local due = Engine.Repertoire.dueLines(repertoireSRS, os.time())
+		repDueBtn.Text = string.format("Due Review: %d lines", #due)
+		local showCatalog = (not repState) or (not repState.active) or (repState.showCatalog == true)
+		if showCatalog then
+			repModeBar.Visible = false
+			repWorkBox.Visible = false
+			repCatalogScroll.Visible = true
+			for i = 1, #repCatalogRows do repCatalogRows[i]:Destroy() end
+			repCatalogRows = {}
+			for idx, c in ipairs(Engine.Repertoire.list()) do
+				local mastered, _, total = Engine.Repertoire.courseMastery(repertoireSRS, c.id)
+				local sideTag = (c.side == Engine.WHITE) and "W" or "B"
+				local row = Instance.new("TextButton")
+				row.Size = UDim2.new(1, -6, 0, 48)
+				row.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+				row.BorderSizePixel = 0
+				row.Text = ""
+				row.LayoutOrder = idx
+				row.Parent = repCatalogScroll
+				local rc = Instance.new("UICorner")
+				rc.CornerRadius = UDim.new(0, 6)
+				rc.Parent = row
+				local rs = Instance.new("UIStroke")
+				rs.Color = Win.color3(currentTheme.border)
+				rs.Thickness = 1
+				rs.Parent = row
+
+				local badge = Instance.new("TextLabel")
+				badge.Size = UDim2.fromOffset(26, 26)
+				badge.Position = UDim2.fromOffset(6, 11)
+				badge.BackgroundColor3 = (c.side == Engine.WHITE) and Color3.fromRGB(236, 240, 246) or Color3.fromRGB(36, 40, 48)
+				badge.BorderSizePixel = 0
+				badge.Font = Enum.Font.GothamBlack
+				badge.TextSize = 11
+				badge.TextColor3 = (c.side == Engine.WHITE) and Color3.fromRGB(24, 28, 36) or Color3.fromRGB(240, 244, 250)
+				badge.Text = sideTag
+				badge.Parent = row
+				local bc3 = Instance.new("UICorner")
+				bc3.CornerRadius = UDim.new(0, 5)
+				bc3.Parent = badge
+
+				local tLbl = Instance.new("TextLabel")
+				tLbl.Size = UDim2.new(1, -42, 0, 18)
+				tLbl.Position = UDim2.fromOffset(38, 4)
+				tLbl.BackgroundTransparency = 1
+				tLbl.Font = Enum.Font.GothamBold
+				tLbl.TextSize = 11
+				tLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
+				tLbl.TextXAlignment = Enum.TextXAlignment.Left
+				tLbl.TextColor3 = Win.color3(currentTheme.text)
+				tLbl.Text = string.format("%s · %s (%d/%d Lv3+)", c.eco, c.name, mastered, total)
+				tLbl.Parent = row
+
+				local sLbl = Instance.new("TextLabel")
+				sLbl.Size = UDim2.new(1, -42, 0, 22)
+				sLbl.Position = UDim2.fromOffset(38, 22)
+				sLbl.BackgroundTransparency = 1
+				sLbl.Font = Enum.Font.Gotham
+				sLbl.TextSize = 10
+				sLbl.TextWrapped = true
+				sLbl.TextXAlignment = Enum.TextXAlignment.Left
+				sLbl.TextColor3 = Win.color3(currentTheme.mutedText)
+				sLbl.Text = c.tag .. " — " .. tostring(#c.lines) .. " branches"
+				sLbl.Parent = row
+
+				row.MouseButton1Click:Connect(function()
+					app.startOpeningCourse(c.id, "blueprint")
+				end)
+				repCatalogRows[#repCatalogRows + 1] = row
+			end
+			return
+		end
+
+		repCatalogScroll.Visible = false
+		repModeBar.Visible = true
+		repWorkBox.Visible = true
+		for id, entry in pairs(repModeBtns) do
+			local on = (id == repState.mode)
+			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+
+		local c = repState.course
+		local bp = c.blueprint
+		if repState.mode == "blueprint" then
+			repBtn1.Text = "Plan Arrows"
+			repBtn2.Text = "Tour Line"
+			repCoachText.Text = string.format(
+				"%s (%s)\n%s\n\n1. PAWN BREAKS: %s\n\n2. KING SAFETY: %s\n\n3. BEST PIECE: %s\n\n4. MIDDLEGAME PLAN: %s\n\n5. WATCH OUT: %s",
+				c.name, c.eco, c.summary,
+				bp.pawnStructure, bp.kingSafety, bp.bestPiece, bp.middlegamePlan, bp.watchOut
+			)
+		elseif repState.mode == "tour" then
+			repBtn1.Text = "<- Prev"
+			repBtn2.Text = "Next ->"
+			local ln = repState.activeLine
+			repCoachText.Text = string.format(
+				"GUIDED TOUR: %s\nBranch %s (%d plies)\n\n%s\n\nTip: Switch to 'Drill SRS' once you understand WHY each move is played!",
+				c.name, ln.name, #ln.moves, repState.feedback or ""
+			)
+		else
+			repBtn1.Text = "Hint (1-3)"
+			repBtn2.Text = "Next Branch"
+			local ln = repState.activeLine
+			local card = Engine.Repertoire.getCard(repertoireSRS, ln.id)
+			repCoachText.Text = string.format(
+				"CONCEPT DRILL · %s\nBranch: %s (SRS Lv %d · Streak %d)\n\n%s",
+				c.eco, ln.name, card.level or 0, card.streak or 0, repState.feedback or ""
+			)
+		end
+	end
+
+	-- =========================================================================
+	-- TRAIN TAB UI (Puzzles, Rush, Endgames, Coord Drill, Blindfold)
+	-- =========================================================================
+	local trainStatsLabel, trainScroll
+	local trainRows = {}
+	local showHintArrow
+	do
+		local trainTopRow = Instance.new("Frame")
+		trainTopRow.Size = UDim2.new(1, 0, 0, 58)
+		trainTopRow.BackgroundTransparency = 1
+		trainTopRow.Parent = trainPanel
+		local trainTopGrid = Instance.new("UIGridLayout")
+		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
+		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		trainTopGrid.Parent = trainTopRow
+
+		trainStatsLabel = Instance.new("TextLabel")
+		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 62)
+		trainStatsLabel.BackgroundTransparency = 1
+		trainStatsLabel.Font = Enum.Font.GothamBold
+		trainStatsLabel.TextSize = 11
+		trainStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
+		trainStatsLabel.TextColor3 = Win.color3(currentTheme.accent)
+		trainStatsLabel.Text = "Rating 1200 · Streak 0 · Rush Best 0 · Coord Best 0"
+		trainStatsLabel.Parent = trainPanel
+		regAccent(trainStatsLabel)
+
+		trainScroll = Instance.new("ScrollingFrame")
+		trainScroll.Size = UDim2.new(1, 0, 1, -84)
+		trainScroll.Position = UDim2.fromOffset(0, 84)
+		trainScroll.BackgroundTransparency = 1
+		trainScroll.BorderSizePixel = 0
+		trainScroll.ScrollBarThickness = 5
+		trainScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		trainScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		trainScroll.Parent = trainPanel
+		local trainListLayout = Instance.new("UIListLayout")
+		trainListLayout.Padding = UDim.new(0, 4)
+		trainListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		trainListLayout.Parent = trainScroll
+
+		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
+		makeRoundButton(trainTopRow, "Puzzle Rush 3m", UDim2.fromScale(1, 1), nil, function() app.startPuzzleRush(180) end)
+		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
+			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
+		end)
+		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
+	end
+
+	refreshTrainUI = function()
+		trainStatsLabel.Text = string.format("Puzzle %d (Streak %d) · Rush Best %d · Coord Best %d", puzzleRating, puzzleStreak, puzzleRushBest, coordBest)
+		for i = 1, #trainRows do trainRows[i]:Destroy() end
+		trainRows = {}
+		local orderIdx = 0
+		for _, eg in ipairs(Engine.Puzzles.listEndgames()) do
+			orderIdx = orderIdx + 1
+			local b = makeRoundButton(trainScroll, string.format("[Endgame] %s — %s", eg.title, eg.goal), UDim2.new(1, -6, 0, 28), nil, function()
+				app.startEndgameDrill(eg.id)
+			end)
+			b.TextSize = 10
+			b.TextXAlignment = Enum.TextXAlignment.Left
+			b.LayoutOrder = orderIdx
+			trainRows[#trainRows + 1] = b
+		end
+		for idx, pz in ipairs(Engine.Puzzles.list()) do
+			orderIdx = orderIdx + 1
+			local b = makeRoundButton(trainScroll, string.format("[Puzzle #%d · %d] %s (%s)", idx, pz.rating, pz.title, pz.theme), UDim2.new(1, -6, 0, 28), nil, function()
+				app.startPuzzle(pz.id)
+			end)
+			b.TextSize = 10
+			b.TextXAlignment = Enum.TextXAlignment.Left
+			b.LayoutOrder = orderIdx
+			trainRows[#trainRows + 1] = b
+		end
+	end
+
+	-- =========================================================================
+	-- REVIEW TAB UI (Live Multi-PV, Analyze Game, Mistakes, Vault & Themes)
+	-- =========================================================================
+	local revLiveBtn, revInfoLabel
+	local revThemeBtns = {}
+	do
+		local revBtnGrid = Instance.new("Frame")
+		revBtnGrid.Size = UDim2.new(1, 0, 0, 88)
+		revBtnGrid.BackgroundTransparency = 1
+		revBtnGrid.Parent = reviewPanel
+		local revGrid = Instance.new("UIGridLayout")
+		revGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
+		revGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		revGrid.Parent = revBtnGrid
+
+		revLiveBtn = makeRoundButton(revBtnGrid, "Live Multi-PV: OFF", UDim2.fromScale(1, 1), nil, function() app.toggleAnalysis() end)
+		makeRoundButton(revBtnGrid, "Analyze Game", UDim2.fromScale(1, 1), nil, function() app.reviewGame() end)
+		makeRoundButton(revBtnGrid, "<- Prev Key Move", UDim2.fromScale(1, 1), nil, function() app.stepError(-1) end)
+		makeRoundButton(revBtnGrid, "Next Key Move ->", UDim2.fromScale(1, 1), nil, function() app.stepError(1) end)
+		makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
+		makeRoundButton(revBtnGrid, "Save Game to Vault", UDim2.fromScale(1, 1), nil, function()
+			local _, res = Engine.gameStatus(pos, repCounts)
+			local ok = vault.recordGame({
+				pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
+				result = res or "*",
+				preset = currentPreset,
+				fen = Engine.toFEN(pos),
+			})
+			notify(ok and ("Saved (" .. vault.backend .. ")") or "Save failed")
+			refreshReviewTabUI()
+		end)
+
+		local revThemeRow = Instance.new("Frame")
+		revThemeRow.Size = UDim2.new(1, 0, 0, 22)
+		revThemeRow.Position = UDim2.fromOffset(0, 92)
+		revThemeRow.BackgroundTransparency = 1
+		revThemeRow.Parent = reviewPanel
+		local revThemeGrid = Instance.new("UIGridLayout")
+		revThemeGrid.CellSize = UDim2.new(0.24, 0, 1, 0)
+		revThemeGrid.CellPadding = UDim2.new(0.013, 0, 0, 0)
+		revThemeGrid.Parent = revThemeRow
+		for _, th in ipairs(Mods.listThemes()) do
+			local shortName = th.name:match("^%S+") or th.id
+			local b, st = makeRoundButton(revThemeRow, shortName, UDim2.fromScale(1, 1), nil, function()
+				app.setTheme(th.id)
+			end)
+			b.TextSize = 10
+			revThemeBtns[th.id] = { btn = b, stroke = st }
+		end
+
+		local revInfoBox = Instance.new("ScrollingFrame")
+		revInfoBox.Size = UDim2.new(1, 0, 1, -120)
+		revInfoBox.Position = UDim2.fromOffset(0, 118)
+		revInfoBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
+		revInfoBox.BorderSizePixel = 0
+		revInfoBox.ScrollBarThickness = 4
+		revInfoBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		revInfoBox.CanvasSize = UDim2.fromOffset(0, 0)
+		revInfoBox.Parent = reviewPanel
+		local ribc = Instance.new("UICorner")
+		ribc.CornerRadius = UDim.new(0, 6)
+		ribc.Parent = revInfoBox
+		regSurface(revInfoBox, nil)
+
+		revInfoLabel = Instance.new("TextLabel")
+		revInfoLabel.Size = UDim2.new(1, -12, 0, 0)
+		revInfoLabel.Position = UDim2.fromOffset(6, 6)
+		revInfoLabel.AutomaticSize = Enum.AutomaticSize.Y
+		revInfoLabel.BackgroundTransparency = 1
+		revInfoLabel.Font = Enum.Font.Code
+		revInfoLabel.TextSize = 11
+		revInfoLabel.TextWrapped = true
+		revInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+		revInfoLabel.TextYAlignment = Enum.TextYAlignment.Top
+		revInfoLabel.TextColor3 = Win.color3(currentTheme.text)
+		revInfoLabel.Text = "Enable Live Multi-PV or click Analyze Game after finishing a game."
+		revInfoLabel.Parent = revInfoBox
+		regText(revInfoLabel)
+	end
+
+	refreshReviewTabUI = function()
+		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Locked]" or (analysisMode and "Live Multi-PV: ON" or "Live Multi-PV: OFF")
+		for id, entry in pairs(revThemeBtns) do
+			local on = (id == currentTheme.id)
+			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+		local parts = {}
+		if analysisMode and analysisLineText ~= "" then
+			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
+		elseif reviewData then
+			parts[#parts + 1] = string.format(
+				"GAME REVIEW SUMMARY:\nWhite: %.1f%% acc | ACPL %.1f | Est. Elo %d\nBlack: %.1f%% acc | ACPL %.1f | Est. Elo %d\nClick any bar in EvalGraph above to jump to that move!",
+				reviewData.white.accuracy, reviewData.white.acpl or 0, reviewData.white.perfElo,
+				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
+			)
+		else
+			parts[#parts + 1] = "Tip: Toggle 'Live Multi-PV' to see the top 3 engine candidate moves, or play/import a game and press 'Analyze Game'."
+		end
+		local savedGames = vault.listGames()
+		if #savedGames > 0 then
+			parts[#parts + 1] = "\nVAULT SAVED GAMES (" .. tostring(#savedGames) .. "):"
+			for i = #savedGames, math.max(1, #savedGames - 4), -1 do
+				local g = savedGames[i]
+				parts[#parts + 1] = string.format("#%d %s (%s): %s", i, tostring(g.result or "*"), tostring(g.preset or "?"), (g.pgn or g.fen or ""):sub(1, 34))
+			end
+		end
+		revInfoLabel.Text = table.concat(parts, "\n")
+	end
+
+	-- =========================================================================
+	-- BOT, RELAY, LESSON & OPENING DRILL HANDLERS
+	-- =========================================================================
 	local startRelayPoller
+	local onUserMove
+
+	local function executeQueuedPremove()
+		if not app.alive or not premovesEnabled or analysisMode or (puzzleState and puzzleState.active)
+			or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active)
+			or (lessonState and lessonState.active) or (repState and repState.active) or isGameEnded() then
+			return false
+		end
+		local pm = boardView and boardView.getPremove()
+		if not pm then return false end
+		boardView.clearPremove()
+		if humanSide ~= 0 and pos.side ~= humanSide then return false end
+		local legal = Engine.legalMoves(pos)
+		local matched = nil
+		for i = 1, #legal do
+			local m = legal[i]
+			if m.from == pm.from and m.to == pm.to then
+				if not matched or m.promo == (pm.promo or Engine.P_QUEEN) then
+					matched = m
+				end
+			end
+		end
+		if matched then
+			notify("Executed premove " .. Engine.toSAN(pos, matched))
+			onUserMove(matched)
+			return true
+		end
+		notify("Premove cancelled (not legal)")
+		return false
+	end
+
 	local function triggerBotMove(forcePlay)
-		if not app.alive or botThinking or isGameEnded() then return false end
+		if not app.alive or botThinking or isGameEnded() or (puzzleState and puzzleState.active)
+			or (mistakeDrill and mistakeDrill.active) or (coordState and coordState.active)
+			or (lessonState and lessonState.active) or (repState and repState.active) then
+			return false
+		end
 		if isRelayFairPlayLocked() then
 			if forcePlay then notify("Fair Play: Bot play disabled during live 2P Relay") end
 			return false
@@ -910,7 +2720,7 @@ function M.mount(context)
 				preset = currentPreset,
 				weights = currentWeights,
 				repCounts = repCounts,
-				useBook = (useBook and not forcePlay),
+				useBook = (useBook and not forcePlay and not endgameDrill),
 				gambitBook = gambitBook or (currentWeights.id == "aggressive"),
 			})
 			if not app.alive or myToken ~= searchToken then return end
@@ -919,6 +2729,7 @@ function M.mount(context)
 			if best then
 				local san = commitMove(best)
 				notify(string.format("Bot played %s (d%d, %d nodes)", san, depth or 0, nodes or 0))
+				executeQueuedPremove()
 			else
 				syncBoard()
 			end
@@ -926,7 +2737,40 @@ function M.mount(context)
 		return true
 	end
 
-	local function showHintArrow()
+	showHintArrow = function()
+		if lessonState and lessonState.active then
+			return app.showLessonHint()
+		end
+		if repState and repState.active and repState.mode == "drill" then
+			return app.showOpeningHint()
+		end
+		if mistakeDrill and mistakeDrill.active then
+			local item = mistakeDrill.items[mistakeDrill.index]
+			local m = item and item.bestUCI and Engine.matchUCI(pos, item.bestUCI)
+			if m then
+				boardView.setArrow(m.from, m.to, currentTheme.accent)
+				notify("Mistake Drill Hint: Try " .. tostring(item.bestSAN or Engine.toSAN(pos, m)))
+				return true
+			end
+		end
+		if puzzleState and puzzleState.active and not puzzleState.solved then
+			local targetPos = (reviewIdx ~= nil) and select(1, buildPositionAt(reviewIdx)) or pos
+			local expUCI = puzzleState.puzzle.line[puzzleState.step]
+			local m = expUCI and Engine.matchUCI(targetPos, expUCI)
+			if m then
+				if (puzzleState.hintStage or 0) == 0 then
+					puzzleState.hintStage = 1
+					boardView.setHintHighlight(m.from)
+					notify("Puzzle Hint (1/2): Move piece on " .. Engine.squareName(m.from) .. " (H again for move)")
+				else
+					puzzleState.hintStage = 2
+					boardView.clearHintHighlight()
+					boardView.setArrow(m.from, m.to, currentTheme.accent)
+					notify("Puzzle Hint (2/2): Play " .. Engine.toSAN(targetPos, m))
+				end
+				return true
+			end
+		end
 		if isRelayFairPlayLocked() then
 			notify("Fair Play: Hints are locked during an active 2P Relay game")
 			return false
@@ -985,6 +2829,7 @@ function M.mount(context)
 						if matched then
 							local san = commitMove(matched)
 							notify("Opponent played " .. san)
+							executeQueuedPremove()
 						end
 					end
 				end
@@ -993,8 +2838,402 @@ function M.mount(context)
 		end)
 	end
 
-	local function onUserMove(move)
+	local function loadSinglePuzzleInternal(p)
+		local parsed, ferr = Engine.fromFEN(p.fen)
+		if not parsed then
+			notify("Bad puzzle FEN: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		pos = parsed
+		startFEN = p.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		puzzleState = {
+			active = true,
+			puzzle = p,
+			step = 1,
+			solved = false,
+			busy = false,
+			mistakes = 0,
+			penalized = false,
+			hintStage = 0,
+			playerSide = pos.side,
+		}
+		flipped = (pos.side == Engine.BLACK)
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		boardView.clearPremove()
+		boardView.clearAnnotations()
+		syncBoard()
+		return true
+	end
+
+	local function loadMistakeItem(idx)
+		local item = mistakeDrill.items[idx]
+		if not item then
+			mistakeDrill.active = false
+			syncBoard()
+			notify("All mistakes drilled! Great practice!")
+			return
+		end
+		local parsed = Engine.fromFEN(item.preFEN)
+		if not parsed then
+			mistakeDrill.index = idx + 1
+			loadMistakeItem(idx + 1)
+			return
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		pos = parsed
+		startFEN = item.preFEN
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		flipped = (item.side == Engine.BLACK)
+		boardView.clearArrow()
+		boardView.clearHintHighlight()
+		boardView.clearMoveBadge()
+		syncBoard()
+		notify(string.format("Mistake %d/%d: Find better than %s (%s)", idx, #mistakeDrill.items, item.badSAN, item.label))
+	end
+
+	onUserMove = function(move)
 		if botThinking or clockExpiredResult then return end
+
+		-- 1. Interactive Learn Chess Course handler
+		if lessonState and lessonState.active then
+			if lessonState.busy or lessonState.stepSolved or lessonState.completed then return end
+			local st = lessonState.stage
+			local step = st.steps[lessonState.stepIdx]
+			if not step then return end
+			local playedUCI = Engine.toUCI(move)
+
+			if step.kind == "targets" then
+				lessonState.movesMade = lessonState.movesMade + 1
+				boardView.clearPlanArrows()
+				commitMove(move, true)
+				-- Keep solo side WHITE so learner chains moves cleanly to gather remaining stars!
+				pos.side = Engine.WHITE
+				local destName = Engine.squareName(move.to)
+				local hitIdx = nil
+				for ti, tName in ipairs(lessonState.targets) do
+					if tName == destName then hitIdx = ti break end
+				end
+				if hitIdx then
+					table.remove(lessonState.targets, hitIdx)
+					playSound("capture")
+					boardView.setTargets(lessonState.targets)
+				end
+				if #lessonState.targets == 0 then
+					lessonState.stepSolved = true
+					playSound("gameover")
+					if lessonState.stepIdx >= #st.steps then
+						lessonState.completed = true
+						learnProgress[st.id] = true
+						vault.setSetting("learnProgress", learnProgress)
+						lessonState.feedback = "STAGE MASTERED! " .. (step.explain or "")
+						notify("Mastered " .. st.title .. "! Click Next ->")
+					else
+						lessonState.feedback = "Step Complete! " .. (step.explain or "")
+						notify("Great job! Click Next -> for Step " .. tostring(lessonState.stepIdx + 1))
+					end
+				else
+					lessonState.feedback = string.format("Collected %s! %d star(s) remaining.", hitIdx and destName or "step", #lessonState.targets)
+				end
+				syncBoard()
+				return
+			end
+
+			-- Standard chess / rule / sequence step
+			commitMove(move, true)
+			local isOk = false
+			local coachErr = nil
+			local stStatus = Engine.gameStatus(pos, repCounts)
+
+			if step.traps and step.traps[playedUCI] then
+				coachErr = step.traps[playedUCI]
+			elseif step.kind == "move" then
+				for _, acc in ipairs(step.acceptMoves or {}) do
+					if playedUCI == acc then isOk = true break end
+				end
+			elseif step.kind == "rule" and step.rule == "check" then
+				if stStatus == "check" or stStatus == "checkmate" then
+					-- Also make sure moved piece isn't hanging to free capture (e.g. Ra8+? captured by Bc6!)
+					if Engine.isSquareAttacked(pos.board, move.to, pos.side) then
+						coachErr = "That gives check, BUT the opponent captures your checking piece right back! Find a SAFE check."
+					else
+						isOk = true
+					end
+				else
+					coachErr = "That move doesn't attack the opponent's King! Look for a direct check."
+				end
+			elseif step.kind == "sequence" then
+				local expUCI = step.line[lessonState.seqStep]
+				if playedUCI == expUCI or stStatus == "checkmate" then
+					isOk = true
+				end
+			end
+
+			if isOk then
+				if step.kind == "sequence" and lessonState.seqStep < #step.line then
+					lessonState.seqStep = lessonState.seqStep + 1
+					local replyUCI = step.line[lessonState.seqStep]
+					if replyUCI then
+						lessonState.seqStep = lessonState.seqStep + 1
+						lessonState.busy = true
+						syncBoard()
+						local function doReply()
+							if not app.alive or not lessonState or not lessonState.active then return end
+							lessonState.busy = false
+							local rm = Engine.matchUCI(pos, replyUCI)
+							if rm then commitMove(rm, true) end
+							notify("Nice! Now finish step " .. tostring(math.ceil(lessonState.seqStep / 2)))
+						end
+						if type(task) == "table" and type(task.wait) == "function" then
+							spawnTask(function() waitFrame(0.18); doReply() end)
+						else
+							doReply()
+						end
+						return
+					end
+				end
+				lessonState.stepSolved = true
+				playSound("gameover")
+				if lessonState.stepIdx >= #st.steps then
+					lessonState.completed = true
+					learnProgress[st.id] = true
+					vault.setSetting("learnProgress", learnProgress)
+					lessonState.feedback = "STAGE MASTERED! " .. (step.explain or "")
+					notify("Mastered " .. st.title .. "! Click Next ->")
+				else
+					lessonState.feedback = "Correct! " .. (step.explain or "")
+					notify("Correct! Click Next -> for Step " .. tostring(lessonState.stepIdx + 1))
+				end
+				syncBoard()
+			else
+				revertLastSingleMove()
+				lessonState.feedback = coachErr or ("Not quite — re-read the goal: " .. (step.goal or "") .. " (Click Hint if stuck!)")
+				playSound("check")
+				syncBoard()
+				notify(coachErr or "Try a different move! (Press H for Hint)")
+			end
+			return
+		end
+
+		-- 2. Anti-Rote Opening Repertoire Concept Drill handler
+		if repState and repState.active then
+			if repState.mode ~= "drill" or repState.finished or repState.busy then return end
+			local playedUCI = Engine.toUCI(move)
+			local expSpec = repState.activeLine and repState.activeLine.moves[repState.plyIdx]
+			if not expSpec then return end
+
+			-- Accept matching move OR an alternative sibling branch move for player's color!
+			local matchedLine = nil
+			local matchedSpec = nil
+			if playedUCI == expSpec.uci then
+				matchedLine = repState.activeLine
+				matchedSpec = expSpec
+			elseif repState.treeNode and repState.treeNode.children and repState.treeNode.children[playedUCI] then
+				local altNode = repState.treeNode.children[playedUCI]
+				if altNode.lineIds and altNode.lineIds[1] then
+					for _, ln in ipairs(repState.course.lines) do
+						if ln.id == altNode.lineIds[1] then
+							matchedLine = ln
+							matchedSpec = ln.moves[repState.plyIdx]
+							break
+						end
+					end
+				end
+			end
+
+			if matchedSpec then
+				repState.activeLine = matchedLine or repState.activeLine
+				if repState.treeNode and repState.treeNode.children and repState.treeNode.children[playedUCI] then
+					repState.treeNode = repState.treeNode.children[playedUCI]
+				end
+				repState.plyIdx = repState.plyIdx + 1
+				repState.hintTier = 0
+				boardView.clearHintHighlight()
+				boardView.clearArrow()
+				repState.lastOppNote = matchedSpec.plan and ("Nice! " .. matchedSpec.plan) or "Clean plan move!"
+				commitMove(move, true)
+				notify(repState.lastOppNote)
+				advanceRepertoireOpponent(true)
+			else
+				repState.cleanSolve = false
+				local errMsg = expSpec.traps and expSpec.traps[playedUCI]
+				if not errMsg then
+					-- Ask our engine quickly if the move drops material/advantage vs the repertoire goal
+					local preSnap = Engine.clone(pos)
+					local testPos = Engine.clone(pos)
+					Engine.applyMove(testPos, move)
+					local afterAna = Engine.analyze(testPos, { maxDepth = 3, timeLimit = 0.08, weights = currentWeights })
+					local bestAna = Engine.analyze(preSnap, { maxDepth = 3, timeLimit = 0.08, weights = currentWeights })
+					local dropCp = (bestAna.score or 0) - (-(afterAna.score or 0))
+					if dropCp >= 110 then
+						errMsg = string.format("Engine warning (-%.1f pawns)! Repertoire goal: %s", dropCp / 100, expSpec.cue or "")
+					else
+						errMsg = string.format("Off-plan move — playable sideline, but here the strategic goal is: %s", expSpec.cue or "")
+					end
+				end
+				repState.feedback = errMsg .. "\n\n(Press Hint for a Tier 1 Concept clue without revealing the move!)"
+				playSound("check")
+				syncBoard()
+				notify("Off-plan! Check Coach card or press H for concept hint")
+			end
+			return
+		end
+
+		-- 3. Mistake Drill handler
+		if mistakeDrill and mistakeDrill.active then
+			local item = mistakeDrill.items[mistakeDrill.index]
+			if not item then return end
+			local playedUCI = Engine.toUCI(move)
+			commitMove(move)
+			local st = Engine.gameStatus(pos, repCounts)
+			local solved = (playedUCI == item.bestUCI) or (st == "checkmate")
+			if not solved then
+				local afterAna = Engine.analyze(pos, { maxDepth = 3, timeLimit = 0.14, weights = currentWeights })
+				local afterMover = -(afterAna.score or 0)
+				local wpAfter = Engine.winProbability(afterMover)
+				if wpAfter >= (item.bestWinProb - 4.0) then
+					solved = true
+				end
+			end
+			if solved then
+				mistakeDrill.fixed = mistakeDrill.fixed + 1
+				mistakeDrill.index = mistakeDrill.index + 1
+				if mistakeDrill.index > #mistakeDrill.items then
+					local total = #mistakeDrill.items
+					mistakeDrill.active = false
+					syncBoard()
+					notify(string.format("Mistake Drill Complete! Fixed %d/%d", total, total))
+				else
+					loadMistakeItem(mistakeDrill.index)
+				end
+			else
+				revertLastSingleMove()
+				syncBoard()
+				notify("Still drops advantage (like " .. item.badSAN .. ") — try again! (H for hint)")
+			end
+			return
+		end
+
+		-- 4. Puzzle / Rush handler
+		if puzzleState and puzzleState.active then
+			if puzzleState.solved then
+				notify("Puzzle solved! Run 'Next Puzzle' (or press N)")
+				return
+			end
+			if puzzleState.busy then return end
+			local p = puzzleState.puzzle
+			local expectedUCI = p.line[puzzleState.step]
+			local playedUCI = Engine.toUCI(move)
+			commitMove(move)
+			local st = Engine.gameStatus(pos, repCounts)
+			if playedUCI == expectedUCI or st == "checkmate" then
+				puzzleState.hintStage = 0
+				boardView.clearHintHighlight()
+				puzzleState.step = puzzleState.step + 1
+				if puzzleState.step > #p.line or st == "checkmate" then
+					puzzleState.solved = true
+					if rushState and rushState.active then
+						rushState.score = rushState.score + 1
+						if rushState.score > puzzleRushBest then
+							puzzleRushBest = rushState.score
+							vault.setSetting("puzzleRushBest", puzzleRushBest)
+						end
+						rushState.index = rushState.index + 1
+						local nextP = Engine.Puzzles.get(rushState.index)
+						if nextP and loadSinglePuzzleInternal(nextP) then
+							notify(string.format("Rush +1! Score: %d (Best %d) | %d♥ left", rushState.score, puzzleRushBest, rushState.strikes))
+						else
+							syncBoard()
+						end
+					else
+						if puzzleState.mistakes == 0 then
+							puzzleRating = puzzleRating + 16
+							puzzleStreak = puzzleStreak + 1
+						else
+							puzzleRating = puzzleRating + 5
+						end
+						vault.setSetting("puzzleRating", puzzleRating)
+						vault.setSetting("puzzleStreak", puzzleStreak)
+						syncBoard()
+						notify(string.format("Puzzle Solved! Rating %d | Streak %d (N for next)", puzzleRating, puzzleStreak))
+					end
+				else
+					local replyUCI = p.line[puzzleState.step]
+					puzzleState.step = puzzleState.step + 1
+					puzzleState.busy = true
+					syncBoard()
+					spawnTask(function()
+						if type(task) == "table" and type(task.wait) == "function" then
+							waitFrame(0.22)
+						end
+						if not app.alive or not puzzleState or not puzzleState.active then return end
+						puzzleState.busy = false
+						local replyMove = Engine.matchUCI(pos, replyUCI)
+						if replyMove then
+							commitMove(replyMove)
+							notify(string.format("Good move! Find step %d/%d", math.ceil(puzzleState.step / 2), math.ceil(#p.line / 2)))
+						else
+							syncBoard()
+						end
+					end)
+				end
+			else
+				if rushState and rushState.active then
+					rushState.strikes = rushState.strikes - 1
+					revertLastSingleMove()
+					if rushState.strikes <= 0 then
+						rushState.active = false
+						puzzleState.solved = true
+						playSound("gameover")
+						syncBoard()
+						notify(string.format("Puzzle Rush Over (3 strikes)! Score: %d (Best: %d)", rushState.score, puzzleRushBest))
+					else
+						rushState.index = rushState.index + 1
+						local nextP = Engine.Puzzles.get(rushState.index)
+						if nextP and loadSinglePuzzleInternal(nextP) then
+							notify(string.format("Strike! %d♥ left — Next puzzle", rushState.strikes))
+						else
+							syncBoard()
+						end
+					end
+				else
+					if not puzzleState.penalized then
+						puzzleState.penalized = true
+						puzzleRating = math.max(400, puzzleRating - 10)
+						puzzleStreak = 0
+						vault.setSetting("puzzleRating", puzzleRating)
+						vault.setSetting("puzzleStreak", puzzleStreak)
+					end
+					puzzleState.mistakes = puzzleState.mistakes + 1
+					revertLastSingleMove()
+					syncBoard()
+					notify("Not the best move — try again! (Press H for hint)")
+				end
+			end
+			return
+		end
+
+		-- 5. Normal / Analysis / Endgame / 2P Relay move handler
 		local san, result = commitMove(move)
 		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
@@ -1023,8 +3262,18 @@ function M.mount(context)
 		assets = context.assets,
 		track = win.track,
 		onMove = onUserMove,
+		onPremove = function(pm)
+			if pm then
+				notify(string.format("Premove queued: %s -> %s (right-click to cancel)", Engine.squareName(pm.from), Engine.squareName(pm.to)))
+			else
+				notify("Premove cleared")
+			end
+		end,
 	})
 
+	-- =========================================================================
+	-- PUBLIC APP METHODS (Backward-Compatible + New Tabs/Courses)
+	-- =========================================================================
 	function app.newGame()
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
@@ -1033,6 +3282,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		clearTrainingModes()
 		pos = Engine.initialPosition()
 		startFEN = nil
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -1062,27 +3312,26 @@ function M.mount(context)
 			searchToken = searchToken + 1
 			botThinking = false
 		end
+		if (puzzleState and puzzleState.active) or (mistakeDrill and mistakeDrill.active)
+			or (coordState and coordState.active) or (lessonState and lessonState.active)
+			or (repState and repState.active) then
+			notify("Use Reset Step / Restart inside active drill or start a New Game")
+			return
+		end
 		reviewIdx = nil
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
+		boardView.clearPremove()
 		local steps = (not analysisMode and not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
 			return
 		end
 		for _ = 1, math.min(steps, #historyMoves) do
-			local k = Engine.positionKey(pos)
-			if repCounts[k] then
-				repCounts[k] = math.max(0, repCounts[k] - 1)
-			end
-			local m = table.remove(historyMoves)
-			local prev = table.remove(historyStates)
-			table.remove(sanAnnotations, #sanLog)
-			table.remove(sanLog)
-			Engine.unmake(pos, m, prev)
+			revertLastSingleMove()
 		end
 		syncBoard()
 		notify("Undid move")
@@ -1114,6 +3363,7 @@ function M.mount(context)
 			relay.configure(cfg)
 		end
 		if twoPlayerMode then
+			app.dismissWelcome(false)
 			enforceRelayFairPlay(false)
 			startRelayPoller()
 			notify(isRelayFairPlayLocked()
@@ -1150,8 +3400,6 @@ function M.mount(context)
 		notify(flipped and "Board view: Black bottom" or "Board view: White bottom")
 	end
 
-	-- Flip Side button / SDK Flip: in Bot mode swaps player White <-> Black AND flips board!
-	-- In 2P Relay or Analysis mode, rotates visual board orientation.
 	function app.flipBoard()
 		if not twoPlayerMode and not analysisMode then
 			app.swapSide()
@@ -1273,6 +3521,7 @@ function M.mount(context)
 		currentPreset = p.id
 		vault.setSetting("preset", currentPreset)
 		updateSidebar(pos)
+		if refreshPlayPills then refreshPlayPills() end
 		notify("Difficulty: " .. p.label)
 	end
 
@@ -1292,26 +3541,29 @@ function M.mount(context)
 		vault.setSetting("theme", currentTheme.id)
 		win.applyTheme(currentTheme)
 		boardView.applyTheme(currentTheme)
-		evalStroke.Color = Win.color3(currentTheme.border)
-		rightPane.BackgroundColor3 = Win.color3(currentTheme.panelBg)
-		sideStroke.Color = Win.color3(currentTheme.border)
-		statusTitle.TextColor3 = Win.color3(currentTheme.text)
-		metaLabel.TextColor3 = Win.color3(currentTheme.mutedText)
-		openingLabel.TextColor3 = Win.color3(currentTheme.accent)
-		clockCapLabel.TextColor3 = Win.color3(currentTheme.text)
-		toastLabel.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-		toastLabel.TextColor3 = Win.color3(currentTheme.accent)
-		moveScroll.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-		moveText.TextColor3 = Win.color3(currentTheme.text)
-		reviewSummaryBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-		rss.Color = Win.color3(currentTheme.border)
-		reviewSummaryLabel.TextColor3 = Win.color3(currentTheme.text)
-		for _, item in ipairs(actionButtons) do
-			item.btn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-			item.btn.TextColor3 = Win.color3(currentTheme.text)
-			item.stroke.Color = Win.color3(currentTheme.border)
+		wcs.Color = Win.color3(currentTheme.accent)
+		gns.Color = Win.color3(currentTheme.accent)
+		for _, item in ipairs(themedPanels) do
+			if item.f then item.f.BackgroundColor3 = Win.color3(currentTheme.panelBg) end
+			if item.st then item.st.Color = Win.color3(currentTheme.border) end
 		end
+		for _, item in ipairs(themedSurfaces) do
+			if item.f then item.f.BackgroundColor3 = Win.color3(currentTheme.surfaceBg) end
+			if item.st then item.st.Color = Win.color3(currentTheme.border) end
+		end
+		for _, lbl in ipairs(themedTexts) do
+			lbl.TextColor3 = Win.color3(currentTheme.text)
+		end
+		for _, lbl in ipairs(themedMuted) do
+			lbl.TextColor3 = Win.color3(currentTheme.mutedText)
+		end
+		for _, lbl in ipairs(themedAccents) do
+			lbl.TextColor3 = Win.color3(currentTheme.accent)
+		end
+		refreshTabStyles()
+		refreshPlayPills()
 		refreshAnalyzeButtonStyle()
+		if refreshReviewTabUI then refreshReviewTabUI() end
 		if app.palette then app.palette.applyTheme(currentTheme) end
 		notify("Theme: " .. currentTheme.name)
 	end
@@ -1329,6 +3581,7 @@ function M.mount(context)
 			notify("Invalid FEN: " .. tostring(ferr))
 			return false
 		end
+		app.dismissWelcome(false)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -1336,6 +3589,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		clearTrainingModes()
 		pos = parsed
 		startFEN = fen
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -1353,6 +3607,7 @@ function M.mount(context)
 			notify("Invalid PGN: " .. tostring(perr))
 			return false
 		end
+		app.dismissWelcome(false)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -1360,6 +3615,7 @@ function M.mount(context)
 		reviewData = nil
 		clockExpiredResult = nil
 		manualGameResult = nil
+		clearTrainingModes()
 		pos = parsed.startFEN and Engine.fromFEN(parsed.startFEN) or Engine.initialPosition()
 		startFEN = parsed.startFEN
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -1379,8 +3635,262 @@ function M.mount(context)
 		return true
 	end
 
+	function app.setPremovesEnabled(flag)
+		premovesEnabled = (flag == true)
+		vault.setSetting("premovesEnabled", premovesEnabled)
+		if not premovesEnabled then
+			boardView.clearPremove()
+		end
+		syncBoard()
+		notify(premovesEnabled and "Premoves ON" or "Premoves OFF")
+	end
+
+	function app.toggleBlindfold(flag)
+		local nextVal = (flag ~= nil) and (flag == true) or (not boardView.isBlindfold())
+		boardView.setBlindfold(nextVal)
+		notify(nextVal and "Blindfold Mode ON (press B to reveal)" or "Blindfold Mode OFF")
+		return nextVal
+	end
+
+	function app.startPuzzle(idOrIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Puzzle Trainer disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		local p = (idOrIdx ~= nil) and Engine.Puzzles.get(idOrIdx) or Engine.Puzzles.get(puzzleCursor + 1)
+		if not p then
+			notify("Puzzle not found: " .. tostring(idOrIdx))
+			return false
+		end
+		clearTrainingModes()
+		if not loadSinglePuzzleInternal(p) then
+			return false
+		end
+		notify(string.format("Puzzle: %s (%s · %d) — Find best move!", p.title, p.theme, p.rating))
+		return true
+	end
+
+	function app.nextPuzzle()
+		puzzleCursor = (puzzleCursor % Engine.Puzzles.count()) + 1
+		vault.setSetting("puzzleCursor", puzzleCursor)
+		return app.startPuzzle(puzzleCursor)
+	end
+
+	function app.startPuzzleRush(durationSec)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Puzzle Rush disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		clearTrainingModes()
+		rushState = {
+			active = true,
+			timeLeft = durationSec or 180,
+			strikes = 3,
+			score = 0,
+			index = 1,
+		}
+		local firstP = Engine.Puzzles.get(1)
+		if not firstP or not loadSinglePuzzleInternal(firstP) then
+			rushState = nil
+			return false
+		end
+		startClockLoop()
+		notify(string.format("Puzzle Rush Started! %.0fs · 3 strikes (Best %d)", rushState.timeLeft, puzzleRushBest))
+		return true
+	end
+
+	function app.startCoordDrill(durationSec, fixedSeedSq)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Coordinate Drill disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		clearTrainingModes()
+		local function pickNextSq(prevSq)
+			local s = math.random(0, 63)
+			if s == prevSq then s = (s + 7) % 64 end
+			return s
+		end
+		coordState = {
+			active = true,
+			timeLeft = durationSec or 30,
+			score = 0,
+			misses = 0,
+			target = (fixedSeedSq ~= nil) and fixedSeedSq or pickNextSq(-1),
+		}
+		boardView.setSquareIntercept(function(clickedSq)
+			if not coordState or not coordState.active then return end
+			if clickedSq == coordState.target then
+				coordState.score = coordState.score + 1
+				if coordState.score > coordBest then
+					coordBest = coordState.score
+					vault.setSetting("coordBest", coordBest)
+				end
+				playSound("move")
+				boardView.flashSquare(clickedSq, { 95, 190, 95 })
+				coordState.target = pickNextSq(coordState.target)
+				updateSidebar(pos)
+			else
+				coordState.misses = coordState.misses + 1
+				playSound("check")
+				boardView.flashSquare(clickedSq, { 202, 52, 49 })
+				updateSidebar(pos)
+			end
+		end)
+		syncBoard()
+		startClockLoop()
+		notify("Coord Vision Drill: Click the named square on the board!")
+		return true
+	end
+
+	function app.stopCoordDrill()
+		if coordState then
+			coordState.active = false
+		end
+		coordState = nil
+		boardView.setSquareIntercept(nil)
+		boardView.clearFlash()
+		syncBoard()
+		notify("Stopped Coordinate Vision Drill")
+	end
+
+	function app.startEndgameDrill(idOrIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Endgame Drill disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		local eg = Engine.Puzzles.getEndgame(idOrIdx or 1)
+		if not eg then
+			notify("Endgame drill not found: " .. tostring(idOrIdx))
+			return false
+		end
+		local parsed, ferr = Engine.fromFEN(eg.fen)
+		if not parsed then
+			notify("Bad endgame FEN: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+		endgameDrill = { active = true, item = eg }
+		pos = parsed
+		startFEN = eg.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		humanSide = pos.side
+		flipped = (humanSide == Engine.BLACK)
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		syncBoard()
+		startClockLoop()
+		notify(string.format("Endgame: %s (%s)", eg.title, eg.goal))
+		return true
+	end
+
+	function app.startMistakeDrills()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Mistake Drill unlocks at Game Over")
+			return false
+		end
+		if not reviewData or not reviewData.moves or #reviewData.moves == 0 then
+			notify("Run 'Analyze Game' first to collect mistakes")
+			return false
+		end
+		app.dismissWelcome(false)
+		local items = {}
+		local walkPos = startFEN and Engine.fromFEN(startFEN) or Engine.initialPosition()
+		for i = 1, #historyMoves do
+			local rm = reviewData.moves[i]
+			if rm and (rm.classId == "mistake" or rm.classId == "blunder") then
+				local preMoveEval = (rm.side == Engine.WHITE) and rm.beforeWhiteCp or -rm.beforeWhiteCp
+				items[#items + 1] = {
+					ply = i,
+					preFEN = Engine.toFEN(walkPos),
+					badSAN = rm.san,
+					badUCI = rm.uci,
+					label = rm.label,
+					bestUCI = rm.bestUCI,
+					bestSAN = rm.bestSAN,
+					side = rm.side,
+					bestWinProb = Engine.winProbability(preMoveEval),
+				}
+			end
+			Engine.applyMove(walkPos, historyMoves[i])
+		end
+		if #items == 0 then
+			notify("Clean game! Zero mistakes or blunders to drill.")
+			return false
+		end
+		clearTrainingModes()
+		mistakeDrill = {
+			active = true,
+			index = 1,
+			fixed = 0,
+			items = items,
+		}
+		loadMistakeItem(1)
+		return true
+	end
+
+	function app.startOpeningPractice(uciLine, label, sideToPlay)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Opening Practice disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+		pos = Engine.initialPosition()
+		startFEN = nil
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		for tok in tostring(uciLine or ""):gmatch("%S+") do
+			local m = Engine.matchUCI(pos, tok)
+			if not m then break end
+			sanLog[#sanLog + 1] = Engine.toSAN(pos, m)
+			historyStates[#historyStates + 1] = Engine.applyMove(pos, m)
+			historyMoves[#historyMoves + 1] = m
+			local k = Engine.positionKey(pos)
+			repCounts[k] = (repCounts[k] or 0) + 1
+		end
+		humanSide = (sideToPlay ~= nil) and sideToPlay or pos.side
+		flipped = (humanSide == Engine.BLACK)
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		syncBoard()
+		startClockLoop()
+		notify("Practicing: " .. tostring(label or "Opening") .. " vs " .. Engine.preset(currentPreset).label)
+		if pos.side ~= humanSide then
+			triggerBotMove()
+		end
+		return true
+	end
+
 	function app.getState()
 		return {
+			activeTab = activeTab,
+			welcomeVisible = welcomeVisible,
+			onboardingSeen = onboardingSeen,
 			humanSide = humanSide,
 			flipped = flipped,
 			preset = currentPreset,
@@ -1388,6 +3898,60 @@ function M.mount(context)
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
 			gameOver = isGameEnded(),
+			premovesEnabled = premovesEnabled,
+			premove = boardView and boardView.getPremove() or nil,
+			blindfold = boardView and boardView.isBlindfold() or false,
+			lesson = lessonState and {
+				active = lessonState.active,
+				stageId = lessonState.stage.id,
+				stepIdx = lessonState.stepIdx,
+				stepSolved = lessonState.stepSolved,
+				completed = lessonState.completed,
+				targetsLeft = #lessonState.targets,
+				feedback = lessonState.feedback,
+			} or nil,
+			repertoire = repState and {
+				active = repState.active,
+				courseId = repState.course.id,
+				mode = repState.mode,
+				lineId = repState.activeLine and repState.activeLine.id or nil,
+				plyIdx = repState.plyIdx,
+				hintTier = repState.hintTier,
+				cleanSolve = repState.cleanSolve,
+				finished = repState.finished,
+				feedback = repState.feedback,
+				srs = repertoireSRS,
+			} or nil,
+			puzzle = puzzleState and {
+				id = puzzleState.puzzle.id,
+				title = puzzleState.puzzle.title,
+				solved = puzzleState.solved,
+				mistakes = puzzleState.mistakes,
+				step = puzzleState.step,
+				rating = puzzleRating,
+				streak = puzzleStreak,
+			} or nil,
+			rush = rushState and {
+				active = rushState.active,
+				score = rushState.score,
+				strikes = rushState.strikes,
+				best = puzzleRushBest,
+				timeLeft = rushState.timeLeft,
+			} or nil,
+			coord = coordState and {
+				active = coordState.active,
+				score = coordState.score,
+				misses = coordState.misses,
+				best = coordBest,
+				target = Engine.squareName(coordState.target),
+			} or nil,
+			mistakeDrill = mistakeDrill and {
+				active = mistakeDrill.active,
+				index = mistakeDrill.index,
+				fixed = mistakeDrill.fixed,
+				total = #mistakeDrill.items,
+			} or nil,
+			endgame = endgameDrill and endgameDrill.item or nil,
 			reviewSummary = reviewData,
 			opening = Engine.detectOpening(historyMoves, startFEN, reviewIdx),
 		}
@@ -1434,6 +3998,21 @@ function M.mount(context)
 		end
 	end
 
+	-- Review controls & 3x2 Play buttons
+	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
+	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
+	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
+	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
+
+	makeStyledButton(btnGrid, "New Game", app.newGame)
+	makeStyledButton(btnGrid, "Undo", app.undo)
+	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
+	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
+	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
+	makeStyledButton(btnGrid, "Resign", app.resign)
+	refreshAnalyzeButtonStyle()
+
+	-- Command Palette submenus & full command registry
 	local function buildLevelSubmenu()
 		local sub = {}
 		for _, preset in ipairs(Engine.PRESETS) do
@@ -1448,398 +4027,185 @@ function M.mount(context)
 		return sub
 	end
 
-	-- Review controls bar
-	makeStyledButton(reviewBar, "|<", function() app.stepReview("start") end)
-	makeStyledButton(reviewBar, "<",  function() app.stepReview(-1) end)
-	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
-	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
+	local function buildLessonSubmenu()
+		local sub = {}
+		for _, st in ipairs(Engine.Lessons.list()) do
+			local tag = learnProgress[st.id] and " [DONE]" or ""
+			sub[#sub + 1] = {
+				category = "Learn",
+				label = string.format("#%d %s — %s%s", st.order, st.title, st.subtitle, tag),
+				keywords = "learn chess tutorial " .. st.id .. " " .. st.unit .. " " .. st.title,
+				run = function() app.startLesson(st.id, 1) end,
+			}
+		end
+		return sub
+	end
 
-	-- 3x2 Action buttons
-	makeStyledButton(btnGrid, "New Game", app.newGame)
-	makeStyledButton(btnGrid, "Undo", app.undo)
-	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
-	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
-	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
-	makeStyledButton(btnGrid, "Level", function()
-		app.palette.openSubmenu("Change Bot AI Difficulty", buildLevelSubmenu, "Filter bot level...")
-	end)
-	refreshAnalyzeButtonStyle()
+	local function buildCourseSubmenu()
+		local sub = {
+			{
+				category = "SRS",
+				label = "Review Next Due Opening Line (Spaced Repetition)",
+				keywords = "due srs spaced repetition openings",
+				run = app.startNextDueOpening,
+			},
+		}
+		for _, c in ipairs(Engine.Repertoire.list()) do
+			local m, _, tot = Engine.Repertoire.courseMastery(repertoireSRS, c.id)
+			sub[#sub + 1] = {
+				category = c.eco,
+				label = string.format("%s (%s · %d/%d Lv3+) — Blueprint & Drill", c.name, (c.side == Engine.WHITE) and "White" or "Black", m, tot),
+				keywords = "repertoire blueprint srs " .. c.id .. " " .. c.name,
+				run = function() app.startOpeningCourse(c.id, "blueprint") end,
+			}
+		end
+		return sub
+	end
+
+	local function buildPuzzleSubmenu()
+		local sub = {
+			{ category = "Trainer", label = string.format("Next Puzzle (Rating %d · Streak %d)", puzzleRating, puzzleStreak), keywords = "next puzzle trainer rating", run = app.nextPuzzle },
+			{ category = "Trainer", label = string.format("Start Puzzle Rush 3:00 (Best %d)", puzzleRushBest), keywords = "puzzle rush timed sprint strikes", run = function() app.startPuzzleRush(180) end },
+			{ category = "Trainer", label = string.format("Matched Puzzle (~%d Rating)", puzzleRating), keywords = "matched rating puzzle", run = function() local p = Engine.Puzzles.byRating(puzzleRating); if p then app.startPuzzle(p.id) end end },
+		}
+		for idx, p in ipairs(Engine.Puzzles.list()) do
+			sub[#sub + 1] = {
+				category = p.theme,
+				label = string.format("#%d %s (%d)", idx, p.title, p.rating),
+				keywords = p.id .. " " .. p.theme .. " " .. p.title .. " " .. tostring(p.rating),
+				run = function() app.startPuzzle(p.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildEndgameSubmenu()
+		local sub = {}
+		for idx, eg in ipairs(Engine.Puzzles.listEndgames()) do
+			sub[#sub + 1] = {
+				category = eg.category,
+				label = string.format("#%d %s (%s)", idx, eg.title, eg.goal),
+				keywords = eg.id .. " " .. eg.category .. " " .. eg.title .. " endgame",
+				run = function() app.startEndgameDrill(eg.id) end,
+			}
+		end
+		return sub
+	end
+
+	local function buildOpeningSubmenu()
+		local sub = {}
+		local all = Engine.listOpenings()
+		for i = 1, #all do
+			local op = all[i]
+			local playAsBlack = (op.plyCount % 2 == 1)
+			local sideLabel = playAsBlack and "Black" or "White"
+			local sideNum = playAsBlack and Engine.BLACK or Engine.WHITE
+			sub[#sub + 1] = {
+				category = op.eco,
+				label = string.format("%s · %s (Play %s)", op.eco, op.name, sideLabel),
+				keywords = op.eco .. " " .. op.name .. " " .. op.uciLine .. " opening gambit",
+				run = function() app.startOpeningPractice(op.uciLine, op.eco .. " " .. op.name, sideNum) end,
+			}
+		end
+		return sub
+	end
 
 	local function buildCommands()
 		local locked = isRelayFairPlayLocked()
 		local lockTag = locked and " [LOCKED in Live Relay]" or ""
 		local cmds = {
-			{
-				category = "AI ELO",
-				label = "Change Bot Difficulty / Level...",
-				keywords = "bot ai elo level strength depth difficulty",
-				placeholder = "Choose bot ELO preset...",
-				submenu = buildLevelSubmenu,
-			},
-			{
-				category = "Analysis",
-				label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag,
-				keywords = "analyze engine eval pv arrow stockfish fairplay",
-				run = app.toggleAnalysis,
-			},
-			{
-				category = "Analysis",
-				label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag,
-				keywords = "analyze game review accuracy brilliant great blunder mistake book",
-				run = app.reviewGame,
-			},
-			{
-				category = "Analysis",
-				label = "Review: Jump to Next Key Move (!! / ! / ? / ??)",
-				keywords = "next blunder mistake brilliant great jump review",
-				run = function() app.stepError(1) end,
-			},
-			{
-				category = "Analysis",
-				label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)",
-				keywords = "prev previous blunder mistake brilliant great jump review",
-				run = function() app.stepError(-1) end,
-			},
+			{ category = "Learn", label = "Show Welcome & Learn Chess Guide", keywords = "welcome onboarding tutorial guide learn chess help", run = app.showWelcome },
+			{ category = "Learn", label = "Learn Chess: Browse 16 Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
+			{ category = "Openings", label = "Opening Blueprints & Concept Drills (SRS)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
+			{ category = "Openings", label = "Practice Any ECO Opening / Gambit vs Bot (" .. tostring(Engine.openingCount()) .. " Lines)..." .. lockTag, keywords = "opening gambit practice eco sicilian italian fried liver stafford alien", placeholder = "Search ECO opening or gambit...", submenu = buildOpeningSubmenu },
+			{ category = "UI Tab", label = "Switch Tab: Play / Learn / Openings / Train / Review", keywords = "tab switch workspace play learn openings train review", submenu = function()
+				local out = {}
+				for _, t in ipairs(TABS) do
+					out[#out + 1] = { category = "UI Tab", label = "Open " .. t.label .. " Tab", run = function() app.setTab(t.id) end }
+				end
+				return out
+			end },
+			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
+			{ category = "Analysis", label = (analysisMode and "Disable Live Analysis Mode" or "Enable Live Analysis Mode") .. lockTag, keywords = "analyze engine eval pv arrow stockfish fairplay", run = app.toggleAnalysis },
+			{ category = "Analysis", label = "Analyze Game (Brilliant, Great, Mistake, Blunder, Accuracy)" .. lockTag, keywords = "analyze game review accuracy brilliant great blunder mistake book", run = app.reviewGame },
+			{ category = "Analysis", label = "Review: Jump to Next Key Move (!! / ! / ? / ??)", keywords = "next blunder mistake brilliant great jump review", run = function() app.stepError(1) end },
+			{ category = "Analysis", label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)", keywords = "prev previous blunder mistake brilliant great jump review", run = function() app.stepError(-1) end },
+			{ category = "Analysis", label = "Learn From Your Mistakes (Drill Blunders & Mistakes)" .. lockTag, keywords = "learn mistakes drill blunder fix trainer review", run = app.startMistakeDrills },
+			{ category = "Puzzles", label = "Next Tactical Puzzle (Matched / Sequential)" .. lockTag, keywords = "puzzle tactics mate fork checkmate trainer", run = app.nextPuzzle },
+			{ category = "Puzzles", label = string.format("Start Puzzle Rush 3:00 (Best %d)%s", puzzleRushBest, lockTag), keywords = "puzzle rush sprint timed 3 strikes", run = function() app.startPuzzleRush(180) end },
+			{ category = "Puzzles", label = "Browse Curated Tactical Puzzles (" .. tostring(Engine.Puzzles.count()) .. " Verified)..." .. lockTag, keywords = "puzzle list theme mate fork pin skewer smothered", placeholder = "Search puzzle by theme, title, or rating...", submenu = buildPuzzleSubmenu },
+			{ category = "Endgames", label = "Practice Theoretical Endgames vs Bot..." .. lockTag, keywords = "endgame lucena philidor opposition rook queen pawn drill", placeholder = "Choose endgame study...", submenu = buildEndgameSubmenu },
+			{ category = "Vision", label = (coordState and coordState.active) and "Stop Coordinate Vision Drill" or string.format("Coordinate Vision Drill 30s (Best %d)%s", coordBest, lockTag), keywords = "coordinates vision board squares speed drill trainer", run = function() if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end end },
+			{ category = "Vision", label = (boardView and boardView.isBlindfold()) and "Disable Blindfold Board Mode (B)" or "Enable Blindfold Board Mode (B)", keywords = "blindfold hide pieces visualization trainer", run = function() app.toggleBlindfold() end },
+			{ category = "Game", label = premovesEnabled and "Disable Move Premoves" or "Enable Move Premoves", keywords = "premove queue fast blitz bullet", run = function() app.setPremovesEnabled(not premovesEnabled) end },
+			{ category = "Game", label = "Clear Board Arrows & Highlights (Esc)", keywords = "clear annotations right click arrow highlight", run = function() boardView.clearAnnotations(); boardView.clearPremove(); notify("Cleared board annotations") end },
 			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
 			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
 			{ category = "Game", label = "Resign Game (Unlock Post-Game Review)", keywords = "resign forfeit quit end", run = app.resign },
 			{ category = "Game", label = "Show Hint Arrow (Best Move)" .. lockTag, keywords = "hint best move arrow", run = showHintArrow },
-			{
-				category = "Game",
-				label = "Force Bot Move Now",
-				keywords = "ai play move force bot",
-				run = function()
-					if not botThinking then triggerBotMove(true) end
-				end,
-			},
-			{
-				category = "Audio",
-				label = soundMuted and "Unmute Move Sounds" or "Mute Move Sounds",
-				keywords = "sound audio sfx mute",
-				run = function()
-					soundMuted = not soundMuted
-					vault.setSetting("soundMuted", soundMuted)
-					notify(soundMuted and "Sounds muted" or "Sounds enabled")
-				end,
-			},
-			{
-				category = "Book",
-				label = useBook and "Disable Opening Book" or "Enable Opening Book",
-				keywords = "opening book bot variety",
-				run = function()
-					useBook = not useBook
-					vault.setSetting("useBook", useBook)
-					notify(useBook and "Opening book enabled" or "Opening book disabled")
-				end,
-			},
-			{
-				category = "Book",
-				label = gambitBook and "Book Style: Switch to Mainline Theory" or "Book Style: Enable Sharp Gambits (Alien/Evans/Morra)",
-				keywords = "gambit aggressive alien martian evans king morra stafford",
-				run = function()
-					gambitBook = not gambitBook
-					vault.setSetting("gambitBook", gambitBook)
-					notify(gambitBook and "Bot Book: Sharp Gambits ON" or "Bot Book: Mainline Theory")
-				end,
-			},
-			{
-				category = "Notation",
-				label = "Import FEN Position...",
-				keywords = "load board fen",
-				prompt = {
-					title = "Paste FEN string",
-					placeholder = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-					submit = app.importFEN,
-				},
-			},
-			{
-				category = "Notation",
-				label = "Import PGN Game...",
-				keywords = "load moves pgn",
-				prompt = {
-					title = "Paste PGN moves",
-					placeholder = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6",
-					submit = app.importPGN,
-				},
-			},
-			{
-				category = "Notation",
-				label = "Export FEN (Copy / Print)",
-				keywords = "copy fen",
-				run = function()
-					local fen = Engine.toFEN(pos)
-					local copied = copyToClipboard(fen)
-					print("[chess-rblx] FEN: " .. fen)
-					notify(copied and "Copied FEN to clipboard" or "Printed FEN to console")
-				end,
-			},
-			{
-				category = "Notation",
-				label = "Export PGN (Copy / Print)",
-				keywords = "copy pgn",
-				run = function()
-					local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN })
-					local copied = copyToClipboard(pgn)
-					print("[chess-rblx] PGN:\n" .. pgn)
-					notify(copied and "Copied PGN to clipboard" or "Printed PGN to console")
-				end,
-			},
-			{
-				category = "Files",
-				label = "Export PGN to File (writefile)...",
-				keywords = "save pgn file writefile disk",
-				prompt = {
-					title = "Save PGN under chess-rblx/saves/",
-					initial = "game1.pgn",
-					placeholder = "game1.pgn",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".pgn")
-						local _, res = Engine.gameStatus(pos, repCounts)
-						local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" })
-						local ok, werr = vault.fs.writeText(p, pgn)
-						notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr)))
-					end,
-				},
-			},
-			{
-				category = "Files",
-				label = "Import PGN from File (readfile)...",
-				keywords = "load open pgn file readfile disk",
-				prompt = {
-					title = "Load PGN from chess-rblx/saves/",
-					initial = "game1.pgn",
-					placeholder = "game1.pgn",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".pgn")
-						local body, rerr = vault.fs.readText(p)
-						if not body then
-							notify("Read failed: " .. tostring(rerr))
-							return
-						end
-						app.importPGN(body)
-					end,
-				},
-			},
-			{
-				category = "Files",
-				label = "Export FEN to File (writefile)...",
-				keywords = "save fen file writefile disk",
-				prompt = {
-					title = "Save FEN under chess-rblx/saves/",
-					initial = "pos1.fen",
-					placeholder = "pos1.fen",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".fen")
-						local ok, werr = vault.fs.writeText(p, Engine.toFEN(pos))
-						notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr)))
-					end,
-				},
-			},
-			{
-				category = "Files",
-				label = "Import FEN from File (readfile)...",
-				keywords = "load open fen file readfile disk",
-				prompt = {
-					title = "Load FEN from chess-rblx/saves/",
-					initial = "pos1.fen",
-					placeholder = "pos1.fen",
-					submit = function(name)
-						local p = sanitizeFilename(name, ".fen")
-						local body, rerr = vault.fs.readText(p)
-						if not body then
-							notify("Read failed: " .. tostring(rerr))
-							return
-						end
-						app.importFEN(body:gsub("^%s+", ""):gsub("%s+$", ""))
-					end,
-				},
-			},
-			{
-				category = "Vault",
-				label = "Save Current Game to Vault (writefile)",
-				keywords = "persist save history writefile",
-				run = function()
-					local _, res = Engine.gameStatus(pos, repCounts)
-					local ok = vault.recordGame({
-						pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
-						result = res or "*",
-						preset = currentPreset,
-						fen = Engine.toFEN(pos),
-					})
-					notify(ok and ("Saved (" .. vault.backend .. ")") or "Save failed")
-				end,
-			},
-			{
-				category = "Vault",
-				label = "Browse & Load Saved Games (readfile)...",
-				keywords = "load vault history saved games readfile",
-				placeholder = "Select saved game to load...",
-				submenu = function()
-					local list = vault.listGames()
-					if #list == 0 then
-						return {
-							{
-								category = "Vault",
-								label = "(No saved games in vault yet)",
-								run = function() notify("No saved games in vault") end,
-							},
-						}
+			{ category = "Game", label = "Force Bot Move Now", keywords = "ai play move force bot", run = function() if not botThinking then triggerBotMove(true) end end },
+			{ category = "Audio", label = soundMuted and "Unmute Move Sounds" or "Mute Move Sounds", keywords = "sound audio sfx mute", run = function() soundMuted = not soundMuted; vault.setSetting("soundMuted", soundMuted); notify(soundMuted and "Sounds muted" or "Sounds enabled") end },
+			{ category = "Book", label = useBook and "Disable Opening Book" or "Enable Opening Book", keywords = "opening book bot variety", run = function() useBook = not useBook; vault.setSetting("useBook", useBook); notify(useBook and "Opening book enabled" or "Opening book disabled") end },
+			{ category = "Book", label = gambitBook and "Book Style: Switch to Mainline Theory" or "Book Style: Enable Sharp Gambits (Alien/Evans/Morra)", keywords = "gambit aggressive alien martian evans king morra stafford", run = function() gambitBook = not gambitBook; vault.setSetting("gambitBook", gambitBook); notify(gambitBook and "Bot Book: Sharp Gambits ON" or "Bot Book: Mainline Theory") end },
+			{ category = "Notation", label = "Import FEN Position...", keywords = "load board fen", prompt = { title = "Paste FEN string", placeholder = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", submit = app.importFEN } },
+			{ category = "Notation", label = "Import PGN Game...", keywords = "load moves pgn", prompt = { title = "Paste PGN moves", placeholder = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", submit = app.importPGN } },
+			{ category = "Notation", label = "Export FEN (Copy / Print)", keywords = "copy fen", run = function() local fen = Engine.toFEN(pos); local copied = copyToClipboard(fen); print("[chess-rblx] FEN: " .. fen); notify(copied and "Copied FEN to clipboard" or "Printed FEN to console") end },
+			{ category = "Notation", label = "Export PGN (Copy / Print)", keywords = "copy pgn", run = function() local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN }); local copied = copyToClipboard(pgn); print("[chess-rblx] PGN:\n" .. pgn); notify(copied and "Copied PGN to clipboard" or "Printed PGN to console") end },
+			{ category = "Files", label = "Export PGN to File (writefile)...", keywords = "save pgn file writefile disk", prompt = { title = "Save PGN under chess-rblx/saves/", initial = "game1.pgn", placeholder = "game1.pgn", submit = function(name) local p = sanitizeFilename(name, ".pgn"); local _, res = Engine.gameStatus(pos, repCounts); local pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }); local ok, werr = vault.fs.writeText(p, pgn); notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr))) end } },
+			{ category = "Files", label = "Import PGN from File (readfile)...", keywords = "load open pgn file readfile disk", prompt = { title = "Load PGN from chess-rblx/saves/", initial = "game1.pgn", placeholder = "game1.pgn", submit = function(name) local p = sanitizeFilename(name, ".pgn"); local body, rerr = vault.fs.readText(p); if not body then notify("Read failed: " .. tostring(rerr)); return end; app.importPGN(body) end } },
+			{ category = "Files", label = "Export FEN to File (writefile)...", keywords = "save fen file writefile disk", prompt = { title = "Save FEN under chess-rblx/saves/", initial = "pos1.fen", placeholder = "pos1.fen", submit = function(name) local p = sanitizeFilename(name, ".fen"); local ok, werr = vault.fs.writeText(p, Engine.toFEN(pos)); notify(ok and ("Saved " .. p) or ("Write failed: " .. tostring(werr))) end } },
+			{ category = "Files", label = "Import FEN from File (readfile)...", keywords = "load open fen file readfile disk", prompt = { title = "Load FEN from chess-rblx/saves/", initial = "pos1.fen", placeholder = "pos1.fen", submit = function(name) local p = sanitizeFilename(name, ".fen"); local body, rerr = vault.fs.readText(p); if not body then notify("Read failed: " .. tostring(rerr)); return end; app.importFEN(body:gsub("^%s+", ""):gsub("%s+$", "")) end } },
+			{ category = "Vault", label = "Save Current Game to Vault (writefile)", keywords = "persist save history writefile", run = function() local _, res = Engine.gameStatus(pos, repCounts); local ok = vault.recordGame({ pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }), result = res or "*", preset = currentPreset, fen = Engine.toFEN(pos) }); notify(ok and ("Saved (" .. vault.backend .. ")") or "Save failed") end },
+			{ category = "Vault", label = "Browse & Load Saved Games (readfile)...", keywords = "load vault history saved games readfile", placeholder = "Select saved game to load...", submenu = function()
+				local list = vault.listGames()
+				if #list == 0 then return { { category = "Vault", label = "(No saved games in vault yet)", run = function() notify("No saved games in vault") end } } end
+				local sub = {}
+				for i = #list, 1, -1 do
+					local g = list[i]
+					local preview = (g.pgn and g.pgn ~= "") and g.pgn:sub(1, 28) or (g.fen or ""):sub(1, 28)
+					sub[#sub + 1] = {
+						category = "#" .. tostring(i),
+						label = string.format("%s | %s | %s", tostring(g.result or "*"), tostring(g.preset or "?"), preview),
+						keywords = tostring(g.result) .. " " .. tostring(g.pgn),
+						run = function() if g.pgn and g.pgn ~= "" then app.importPGN(g.pgn) elseif g.fen and g.fen ~= "" then app.importFEN(g.fen) end end,
+					}
+				end
+				return sub
+			end },
+			{ category = "Relay", label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode", keywords = "multiplayer http network 2p fairplay", run = function() app.setTwoPlayerMode(not twoPlayerMode) end },
+			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared tunnel", prompt = { title = "Enter Relay URL (https://...trycloudflare.com or file://room)", initial = relay.baseUrl, placeholder = "https://your-tunnel.trycloudflare.com", submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
+			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
+			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
+			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },
+			{ category = "Relay", label = "Poll Opponent Move Now", keywords = "sync fetch network", run = function()
+				if not relay.enabled then notify("Relay not configured") return end
+				spawnTask(function()
+					local mv, rerr = relay.pollMove(#historyMoves)
+					if mv and mv.uci then
+						local matched = Engine.matchUCI(pos, mv.uci)
+						if matched then commitMove(matched); notify("Applied relay move: " .. mv.uci); return end
 					end
-					local sub = {}
-					for i = #list, 1, -1 do
-						local g = list[i]
-						local preview = (g.pgn and g.pgn ~= "") and g.pgn:sub(1, 28) or (g.fen or ""):sub(1, 28)
-						sub[#sub + 1] = {
-							category = "#" .. tostring(i),
-							label = string.format("%s | %s | %s", tostring(g.result or "*"), tostring(g.preset or "?"), preview),
-							keywords = tostring(g.result) .. " " .. tostring(g.pgn),
-							run = function()
-								if g.pgn and g.pgn ~= "" then
-									app.importPGN(g.pgn)
-								elseif g.fen and g.fen ~= "" then
-									app.importFEN(g.fen)
-								end
-							end,
-						}
-					end
-					return sub
-				end,
-			},
-			{
-				category = "Relay",
-				label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode",
-				keywords = "multiplayer http network 2p fairplay",
-				run = function()
-					app.setTwoPlayerMode(not twoPlayerMode)
-				end,
-			},
-			{
-				category = "Relay",
-				label = "Configure Relay Server URL...",
-				keywords = "http url cloudflared tunnel",
-				prompt = {
-					title = "Enter Relay URL (https://...trycloudflare.com or file://room)",
-					initial = relay.baseUrl,
-					placeholder = "https://your-tunnel.trycloudflare.com",
-					submit = function(url)
-						vault.setSetting("relayUrl", url)
-						relay.configure({ baseUrl = url })
-						enforceRelayFairPlay(false)
-						syncBoard()
-						if relay.enabled and twoPlayerMode then startRelayPoller() end
-						notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)")
-					end,
-				},
-			},
-			{
-				category = "Relay",
-				label = "Set Relay Room ID...",
-				keywords = "room code lobby id",
-				prompt = {
-					title = "Enter Room ID (shared by both players)",
-					initial = relay.roomId,
-					placeholder = "room-42",
-					submit = function(rm)
-						vault.setSetting("relayRoom", rm)
-						relay.configure({ roomId = rm })
-						if relay.enabled and twoPlayerMode then startRelayPoller() end
-						notify("Relay Room: " .. relay.roomId)
-					end,
-				},
-			},
-			{
-				category = "Relay",
-				label = "Set Relay Player ID...",
-				keywords = "player id name white black",
-				prompt = {
-					title = "Enter your unique Player ID (e.g. white or black)",
-					initial = relay.playerId,
-					placeholder = "player1",
-					submit = function(pid)
-						vault.setSetting("relayPlayer", pid)
-						relay.configure({ playerId = pid })
-						notify("Relay Player ID: " .. relay.playerId)
-					end,
-				},
-			},
-			{
-				category = "Relay",
-				label = "Use Local File Relay (writefile/readfile)",
-				keywords = "local file relay writefile readfile same pc",
-				run = function()
-					local url = "file://" .. (relay.roomId or "default")
-					vault.setSetting("relayUrl", url)
-					app.setTwoPlayerMode(true, { baseUrl = url })
-					notify("Local File Relay active (Fair Play Lock ON): " .. url)
-				end,
-			},
-			{
-				category = "Relay",
-				label = "Poll Opponent Move Now",
-				keywords = "sync fetch network",
-				run = function()
-					if not relay.enabled then notify("Relay not configured") return end
-					spawnTask(function()
-						local mv, rerr = relay.pollMove(#historyMoves)
-						if mv and mv.uci then
-							local matched = Engine.matchUCI(pos, mv.uci)
-							if matched then
-								commitMove(matched)
-								notify("Applied relay move: " .. mv.uci)
-								return
-							end
-						end
-						notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move yet")
-					end)
-				end,
-			},
+					notify(rerr and ("Relay: " .. tostring(rerr)) or "No new move yet")
+				end)
+			end },
 		}
 
 		for _, preset in ipairs(Engine.PRESETS) do
 			local activeTag = (preset.id == currentPreset) and " [ACTIVE]" or ""
-			cmds[#cmds + 1] = {
-				category = "AI ELO",
-				label = "Difficulty: " .. preset.label .. activeTag,
-				keywords = "elo bot ai depth level strength " .. preset.id,
-				run = function() app.setPreset(preset.id) end,
-			}
+			cmds[#cmds + 1] = { category = "AI ELO", label = "Difficulty: " .. preset.label .. activeTag, keywords = "elo bot ai depth level strength " .. preset.id, run = function() app.setPreset(preset.id) end }
 		end
-
 		for _, tcItem in ipairs(TIME_CONTROLS) do
-			cmds[#cmds + 1] = {
-				category = "Clock",
-				label = "Time Control: " .. tcItem.label,
-				keywords = "clock timer blitz rapid bullet " .. tcItem.id,
-				run = function() app.setTimeControl(tcItem.id) end,
-			}
+			cmds[#cmds + 1] = { category = "Clock", label = "Time Control: " .. tcItem.label, keywords = "clock timer blitz rapid bullet " .. tcItem.id, run = function() app.setTimeControl(tcItem.id) end }
 		end
-
 		for _, th in ipairs(Mods.listThemes()) do
-			cmds[#cmds + 1] = {
-				category = "Theme",
-				label = "Board Theme: " .. th.name,
-				keywords = "color skin mod " .. th.id,
-				run = function() app.setTheme(th.id) end,
-			}
+			cmds[#cmds + 1] = { category = "Theme", label = "Board Theme: " .. th.name, keywords = "color skin mod " .. th.id, run = function() app.setTheme(th.id) end }
 		end
-
 		for _, wt in ipairs(Mods.listWeights()) do
-			cmds[#cmds + 1] = {
-				category = "PST Mod",
-				label = "Eval Weights: " .. (wt.name or wt.id),
-				keywords = "pst evaluation weights mod " .. wt.id,
-				run = function() app.setWeights(wt.id) end,
-			}
+			cmds[#cmds + 1] = { category = "PST Mod", label = "Eval Weights: " .. (wt.name or wt.id), keywords = "pst evaluation weights mod " .. wt.id, run = function() app.setWeights(wt.id) end }
 		end
-
-		cmds[#cmds + 1] = {
-			category = "System",
-			label = "Unload Chess Client Cleanly",
-			keywords = "exit quit close destroy",
-			run = app.unload,
-		}
+		cmds[#cmds + 1] = { category = "System", label = "Unload Chess Client Cleanly", keywords = "exit quit close destroy", run = app.unload }
 		return cmds
 	end
 
@@ -1851,8 +4217,56 @@ function M.mount(context)
 	win.track(win.cmdButton.MouseButton1Click:Connect(app.palette.toggle))
 	win.track(win.closeButton.MouseButton1Click:Connect(app.unload))
 
+	local okUIS, UIS = pcall(function() return game and game:GetService("UserInputService") end)
+	if okUIS and UIS and Enum and Enum.KeyCode then
+		win.track(UIS.InputBegan:Connect(function(input, gameProcessed)
+			if not app.alive or gameProcessed then return end
+			if app.palette and app.palette.isOpen then return end
+			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+			local kc = input.KeyCode
+			if kc == Enum.KeyCode.Left then
+				app.stepReview(-1)
+			elseif kc == Enum.KeyCode.Right then
+				app.stepReview(1)
+			elseif kc == Enum.KeyCode.Home then
+				app.stepReview("start")
+			elseif kc == Enum.KeyCode.End then
+				app.stepReview("end")
+			elseif kc == Enum.KeyCode.F then
+				app.flipBoard()
+			elseif kc == Enum.KeyCode.Z then
+				app.undo()
+			elseif kc == Enum.KeyCode.H then
+				showHintArrow()
+			elseif kc == Enum.KeyCode.B then
+				app.toggleBlindfold()
+			elseif kc == Enum.KeyCode.N then
+				if lessonState and lessonState.active then
+					app.nextLessonStep()
+				elseif puzzleState and puzzleState.active then
+					app.nextPuzzle()
+				else
+					app.newGame()
+				end
+			elseif kc == Enum.KeyCode.Escape then
+				if welcomeVisible then
+					app.dismissWelcome(false)
+				elseif coordState and coordState.active then
+					app.stopCoordDrill()
+				else
+					boardView.clearAnnotations()
+					boardView.clearPremove()
+				end
+			end
+		end))
+	end
+
+	refreshTabStyles()
 	syncBoard()
 	startClockLoop()
+	if (not onboardingSeen) and (context.skipOnboarding ~= true) and (not twoPlayerMode) and (not analysisMode) then
+		app.showWelcome()
+	end
 	if twoPlayerMode and relay.enabled then
 		startRelayPoller()
 	elseif not analysisMode and not twoPlayerMode and pos.side ~= humanSide then
