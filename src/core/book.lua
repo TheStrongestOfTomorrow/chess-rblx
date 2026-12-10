@@ -173,6 +173,21 @@ function M.pick(pos, opts)
 	return legalCandidates[math.random(1, #legalCandidates)]
 end
 
+function M.candidates(pos, opts)
+	opts = opts or {}
+	local mainBook, gambitBook = ensureBooks()
+	local k = fenKey(pos)
+	local src = opts.gambitBook and gambitBook[k] or mainBook[k]
+	local out = {}
+	if src then
+		for i = 1, #src do
+			local m = FEN.matchUCI(pos, src[i])
+			if m then out[#out + 1] = m end
+		end
+	end
+	return out
+end
+
 function M.validateAll()
 	local mainBook, gambitBook = ensureBooks()
 	local countMain, countGambit = 0, 0

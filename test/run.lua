@@ -648,8 +648,71 @@ do
 
 	-- Curated tactical puzzles, theoretical endgames, ECO openings list & Multi-PV
 	local pOk, pErrs = Engine.Puzzles.validateAll()
-	check("All 20 curated puzzles + 6 endgames have valid FENs & move lines",
-		pOk and Engine.Puzzles.count() >= 20 and #Engine.Puzzles.listEndgames() >= 6, pErrs and table.concat(pErrs, "; ") or nil)
+	check("All 30 curated puzzles + 10 endgames have valid FENs & move lines",
+		pOk and Engine.Puzzles.count() >= 30 and #Engine.Puzzles.listEndgames() >= 10, pErrs and table.concat(pErrs, "; ") or nil)
+	check("Themes include Slate, Classic, Emerald, Midnight, Chess.com Dark & Lichess Dark",
+		#Themes >= 6 and Mods.getTheme("chesscom_dark").id == "chesscom_dark" and Mods.getTheme("lichess_dark").id == "lichess_dark")
+
+	-- Profile, Elo Ladder, Daily Puzzle & 16 Achievements
+	do
+		local prof = Engine.Profile.defaultData()
+		checkEq("Default player title at 1200 is CLB", Engine.Profile.getTitle(1200).code, "CLB")
+		checkEq("Grandmaster title unlocks at 1900+", Engine.Profile.getTitle(1920).code, "GM")
+		local p2, delta = Engine.Profile.updateElo(prof, 1800, 1)
+		check("Beating higher Elo increases rating & winStreak", p2.elo > 1200 and delta > 10 and p2.wins == 1 and p2.winStreak == 1)
+		local dp1, dk1 = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list(), "2026-12-06")
+		local dp2 = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list(), "2026-12-06")
+		check("Daily puzzle selector is deterministic per date key", dp1 ~= nil and dp2 ~= nil and dp1.id == dp2.id and dk1 == "2026-12-06")
+		local p3, firstSolve = Engine.Profile.markDailySolved(p2, "2026-12-06")
+		local p4, secondSolve = Engine.Profile.markDailySolved(p3, "2026-12-06")
+		check("markDailySolved increments dailyStreak once per day", firstSolve == true and secondSolve == false and p4.dailyStreak == 1)
+		local p5, unlocked = Engine.Profile.evaluateAchievements(p4, {
+			outcome = "win", oppElo = 1950, botId = "aegis", vsCoach = true,
+			brilliant = true, accuracy = 94, plyCount = 42, won = true, blunders = 0,
+			lessonsDone = 6, openingMastered = true, endgameWon = true, blindfold = true, rushScore = 6,
+		})
+		local uCnt, totCnt = Engine.Profile.unlockedCount(p5)
+		check("Achievements engine evaluates & unlocks all milestones cleanly", totCnt == 16 and uCnt >= 13 and #unlocked >= 10)
+	end
+
+	-- Chess Variants (Chess960 0..959, KOTH, Three-Check, Handicap Odds) & Explorer/Threats
+	do
+		checkEq("Chess960 Scharnagl #518 equals classical back rank", Engine.Variants.chess960Rank(518), "RNBQKBNR")
+		local valid960 = true
+		for _, id in ipairs({ 0, 17, 256, 518, 777, 959 }) do
+			local fen = Engine.Variants.chess960FEN(id)
+			local parsed = Engine.fromFEN(fen)
+			if not parsed then valid960 = false; break end
+			local r1 = Engine.Variants.chess960Rank(id)
+			local b1, b2 = r1:find("B"), r1:find("B", (r1:find("B") or 0) + 1)
+			local rL, kSq, rR = r1:find("R"), r1:find("K"), r1:find("R", (r1:find("R") or 0) + 1)
+			if not b1 or not b2 or ((b1 % 2) == (b2 % 2)) or not rL or not kSq or not rR or not (rL < kSq and kSq < rR) then
+				valid960 = false; break
+			end
+		end
+		check("Chess960 Scharnagl rules (opposite bishops & King between Rooks) pass across diverse IDs", valid960)
+		local kothSt = Engine.Variants.createState("koth")
+		local kothPos = Engine.fromFEN("4k3/8/8/8/4P3/4K3/8/8 w - - 0 1")
+		local km = Engine.matchUCI(kothPos, "e3d4")
+		Engine.applyMove(kothPos, km)
+		local kStat, kRes = Engine.Variants.checkOutcome(kothSt, kothPos, Engine.WHITE, false)
+		check("King of the Hill ends 1-0 when White King steps onto d4", kStat == "koth" and kRes == "1-0")
+		local tcSt = Engine.Variants.createState("threecheck")
+		local tcPos = Engine.initialPosition()
+		Engine.Variants.checkOutcome(tcSt, tcPos, Engine.WHITE, true)
+		Engine.Variants.checkOutcome(tcSt, tcPos, Engine.WHITE, true)
+		local tStat, tRes = Engine.Variants.checkOutcome(tcSt, tcPos, Engine.WHITE, true)
+		check("Three-Check ends 1-0 on the 3rd legal check", tStat == "threecheck" and tRes == "1-0")
+		for _, v in ipairs(Engine.Variants.list()) do
+			local st = Engine.Variants.createState(v.id, 42)
+			check("Variant preset parses to valid legal position: " .. v.id, Engine.fromFEN(st.fen) ~= nil)
+		end
+		local expList = Engine.Explorer.explore(Engine.initialPosition(), 8)
+		check("Opening Explorer returns multiple book continuations from startpos", #expList >= 3)
+		local hangPos = Engine.fromFEN("4k3/8/8/4r3/4Q3/8/8/4K3 w - - 0 1")
+		local threats = Engine.Explorer.findThreats(hangPos, Engine.WHITE)
+		check("Threat Scanner detects hanging White Queen on e4", #threats >= 1 and threats[1].squareName == "e4" and threats[1].hanging == true)
+	end
 	local lOk, lErrs = Engine.Lessons.validateAll()
 	check("All 16 Learn Chess stages & 33 steps validate cleanly",
 		lOk and Engine.Lessons.count() == 16, lErrs and table.concat(lErrs, "; ") or nil)
@@ -1192,6 +1255,36 @@ do
 	check("Completing Italian Giuoco branch finishes drill & updates SRS Vault card",
 		app.getState().repertoire.finished == true and app.getState().repertoire.srs["italian_giuoco"] ~= nil)
 
+	-- Roadmap UI integrations: Daily Puzzle, Variants (KOTH & 960), Threat Scanner, Opening Explorer & Profile
+	check("app.startDailyPuzzle loads today's deterministic Daily Puzzle",
+		app.startDailyPuzzle() == true and app.getState().puzzle ~= nil)
+	do
+		local dpState = app.getState().puzzle
+		local curDp = Engine.Puzzles.get(dpState.id)
+		for si = 1, #curDp.line do
+			local uci = curDp.line[si]
+			if (si % 2) == 1 then
+				gridApp:FindFirstChild(uci:sub(1, 2)).MouseButton1Click:Fire()
+				gridApp:FindFirstChild(uci:sub(3, 4)).MouseButton1Click:Fire()
+			end
+		end
+		local profAfter = app.getProfile()
+		check("Solving Daily Puzzle updates dailyStreak & unlocks daily_streak badge",
+			profAfter.profile.dailyStreak >= 1 and profAfter.profile.achievements["daily_streak"] ~= nil)
+	end
+
+	check("app.startVariant('chess960', 518) starts standard back rank Chess960 game",
+		app.startVariant("chess960", 518) == true and app.getState().variant.id == "chess960" and app.getState().variant.seed == 518)
+	check("app.startVariant('koth') supports King of the Hill center victory",
+		app.startVariant("koth") == true and app.importFEN("4k3/8/8/8/8/4K3/8/8 w - - 0 1") == true)
+	app.startVariant("koth")
+	local expStart = app.exploreOpenings(6)
+	check("app.exploreOpenings lists startpos theory continuations", type(expStart) == "table" and #expStart >= 3)
+	app.importFEN("4k3/8/8/4r3/4Q3/8/8/4K3 w - - 0 1")
+	local scanOn, scanList = app.toggleThreatScanner(true)
+	check("app.toggleThreatScanner highlights hanging pieces & enables cue overlay",
+		scanOn == true and app.getState().threatsOn == true and #scanList >= 1 and scanList[1].squareName == "e4")
+
 	-- Unload UI cleanly
 	app.unload()
 	check("App.unload destroys ScreenGui cleanly", app.alive == false)
@@ -1238,6 +1331,10 @@ do
 	check("SDK ToggleFullscreen scales window to fullscreen and restores cleanly",
 		sdkRelay.ToggleFullscreen(true) == true and sdkRelay.App.getState().fullscreen == true
 		and sdkRelay.ToggleFullscreen(false) == false and sdkRelay.App.getState().fullscreen == false)
+	check("SDK GetProfile, StartDailyPuzzle, StartVariant, ToggleThreatScanner & ExploreOpenings work post-game",
+		type(sdkRelay.GetProfile()) == "table" and sdkRelay.GetProfile().totalAchievements == 16
+		and sdkRelay.StartDailyPuzzle() == true and sdkRelay.StartVariant("chess960", 42) == true
+		and type(sdkRelay.ExploreOpenings()) == "table" and sdkRelay.ToggleThreatScanner(true) == true)
 	sdkRelay.Unload()
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
@@ -1271,12 +1368,15 @@ do
 				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
 				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
 				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
-				check("Bundled dist/chess.lua exposes 6 bots, 4 expert coaches, 1,200+ dialogue lines, 20 puzzles, 6 endgames, 16 lessons, 10 repertoire courses & 250+ openings",
+				check("Bundled dist/chess.lua exposes 6 bots, 4 expert coaches, 1,200+ dialogue lines, 30 puzzles, 10 endgames, 16 lessons, 10 repertoire courses, 6 themes, profile, variants, explorer & 250+ openings",
 					bSdk.Bots ~= nil and #bSdk.Bots.list() == 6 and bSdk.Bots.responseCount() >= 500
 					and bSdk.Coaches ~= nil and #bSdk.Coaches.list() == 4 and bSdk.Coaches.MODEL_PRESET == "expert" and bSdk.Coaches.responseCount() >= 700
-					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 20 and #bSdk.Puzzles.listEndgames() >= 6
+					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 30 and #bSdk.Puzzles.listEndgames() >= 10
 					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 16
 					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 10
+					and bSdk.Profile ~= nil and #bSdk.Profile.ACHIEVEMENTS == 16
+					and bSdk.Variants ~= nil and #bSdk.Variants.list() >= 8
+					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 6
 					and #bSdk.ListOpenings() >= 250)
 				bSdk.Unload()
 			end

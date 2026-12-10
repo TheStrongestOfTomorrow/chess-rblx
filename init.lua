@@ -198,7 +198,56 @@ local function boot(explicitOpts)
 	sdk.Repertoire = Engine.Repertoire
 	sdk.Bots = Engine.Bots
 	sdk.Coaches = Engine.Coaches
+	sdk.Profile = Engine.Profile
+	sdk.Variants = Engine.Variants
+	sdk.Explorer = Engine.Explorer
 	sdk.ListOpenings = Engine.listOpenings
+
+	function sdk.GetProfile()
+		if app and app.getProfile then return app.getProfile() end
+		local p = Engine.Profile.normalize(vault.getSetting("playerProfile", Engine.Profile.defaultData()))
+		local u, tot = Engine.Profile.unlockedCount(p)
+		local dp, dk = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
+		return {
+			profile = p,
+			title = Engine.Profile.getTitle(p.elo),
+			dailyPuzzle = dp,
+			dailyKey = dk,
+			unlockedCount = u,
+			totalAchievements = tot,
+		}
+	end
+
+	function sdk.StartDailyPuzzle()
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.startDailyPuzzle then return app.startDailyPuzzle() end
+		return false, "no-ui"
+	end
+
+	function sdk.StartVariant(variantId, seed)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.startVariant then return app.startVariant(variantId, seed) end
+		return true, Engine.Variants.createState(variantId, seed)
+	end
+
+	function sdk.ToggleThreatScanner(flag)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.toggleThreatScanner then return app.toggleThreatScanner(flag) end
+		return false, "no-ui"
+	end
+
+	function sdk.ExploreOpenings(fenOrPos, limit)
+		if sdk.IsRelayLocked() then return {}, "fair-play-lock" end
+		if type(fenOrPos) == "string" then
+			local pos = assert(Engine.fromFEN(fenOrPos))
+			return Engine.Explorer.explore(pos, limit)
+		elseif type(fenOrPos) == "table" and fenOrPos.board then
+			return Engine.Explorer.explore(fenOrPos, limit)
+		elseif app and app.exploreOpenings then
+			return app.exploreOpenings(type(fenOrPos) == "number" and fenOrPos or limit)
+		end
+		return Engine.Explorer.explore(Engine.initialPosition(), limit)
+	end
 
 	function sdk.SetCoach(coachIdOrIdx)
 		if app and app.setCoach then return app.setCoach(coachIdOrIdx) end
