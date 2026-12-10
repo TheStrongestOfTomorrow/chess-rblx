@@ -66,9 +66,33 @@ endgame.pst[P_KING] = {
 	-40,-30,-20,-10,-10,-20,-30,-40,
 }
 
+-- Tal Chaos: sacrifices pawns gladly for king-attack activity and dynamic knights/queens.
+local talChaos = cloneTable(EV.DEFAULT)
+talChaos.id = "tal_chaos"
+talChaos.name = "Tal Chaos (King Attack)"
+talChaos.values[P_PAWN] = 90
+talChaos.values[P_KNIGHT] = 345
+talChaos.values[P_BISHOP] = 340
+talChaos.values[P_QUEEN] = 955
+talChaos.doubledPawn = 8
+talChaos.isolatedPawn = 6
+talChaos.bishopPair = 36
+
+-- Petrosian Iron Fortress: hyper-solid pawn structure, ultra-safe king, and exchange-loving defense.
+local petrosian = cloneTable(EV.DEFAULT)
+petrosian.id = "petrosian_fortress"
+petrosian.name = "Petrosian Fortress"
+petrosian.values[P_PAWN] = 108
+petrosian.values[P_ROOK] = 520
+petrosian.doubledPawn = 36
+petrosian.isolatedPawn = 30
+petrosian.bishopPair = 42
+
 return {
 	EV.DEFAULT,
 	aggressive,
 	positional,
 	endgame,
+	talChaos,
+	petrosian,
 }

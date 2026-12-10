@@ -167,9 +167,17 @@ function M.mount(context)
 		threatsOn = false,
 		dailyPuzzle = nil,
 		dailyKey = "",
+		blunderGuard = vault.getSetting("blunderGuard", false) == true,
+		gauntlet = Engine.Gauntlet.normalize(vault.getSetting("gauntletProgress", nil)),
+		gauntletActive = false,
+		studyChapters = vault.getSetting("studyChapters", {}),
+		activeStudy = nil,
+		editor = nil,
+		pendingBlunder = nil,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
+	if type(botPrefs.studyChapters) ~= "table" then botPrefs.studyChapters = {} end
 	do
 		botPrefs.dailyPuzzle, botPrefs.dailyKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
 		botPrefs.syncAchievements = function(ctx, notifyFn)
@@ -1571,6 +1579,20 @@ function M.mount(context)
 	syncBoard = function()
 		enforceRelayFairPlay(true)
 		refreshReviewPanel()
+		if botPrefs.editor and botPrefs.editor.active then
+			local edFen = Engine.Studies.editorToFEN(botPrefs.editor)
+			local edPos = Engine.fromFEN(edFen)
+			if not edPos then
+				edPos = Engine.initialPosition()
+				for s = 0, 63 do edPos.board[s] = botPrefs.editor.board[s] or 0 end
+				edPos.side = botPrefs.editor.side
+			end
+			boardView.setInteractive(false, 0, false)
+			boardView.setPosition(edPos, nil, flipped)
+			updateSidebar(edPos)
+			if refreshReviewTabUI then refreshReviewTabUI() end
+			return
+		end
 		if reviewIdx ~= nil then
 			local rPos, rLast = buildPositionAt(reviewIdx)
 			boardView.setInteractive(false, 0, false)
@@ -1674,6 +1696,14 @@ function M.mount(context)
 				vault.recordBotMatchup(botPrefs.bot.id, outcome)
 				vault.recordCoachGame(botPrefs.coach.id, outcome, false)
 			end
+			local stageAward = nil
+			if botPrefs.gauntletActive then
+				local curSt = Engine.Gauntlet.currentStage(botPrefs.gauntlet)
+				botPrefs.gauntlet = Engine.Gauntlet.recordOutcome(botPrefs.gauntlet, curSt.id, outcome == "win")
+				vault.setSetting("gauntletProgress", botPrefs.gauntlet)
+				stageAward = curSt
+				botPrefs.gauntletActive = false
+			end
 			botPrefs.syncAchievements({
 				outcome = outcome,
 				oppElo = oppElo,
@@ -1681,8 +1711,17 @@ function M.mount(context)
 				vsCoach = botPrefs.vsCoach == true,
 				plyCount = #historyMoves,
 				blindfold = boardView and boardView.isBlindfold() or false,
+				variantId = botPrefs.variant and botPrefs.variant.id or "standard",
+				gauntletCrown = botPrefs.gauntlet and botPrefs.gauntlet.crownEarned == true,
 			}, notify)
-			if delta ~= 0 then
+			if stageAward then
+				if outcome == "win" then
+					local sumG = Engine.Gauntlet.summary(botPrefs.gauntlet)
+					notify(sumG.crownEarned and "GAUNTLET COMPLETE! Grandmaster Crown Earned!" or string.format("Gauntlet Stage Cleared (%d/%d)! Next: %s", sumG.clearedCount, sumG.totalStages, sumG.current.name))
+				else
+					notify("Gauntlet Stage Failed — retry " .. stageAward.name .. " anytime!")
+				end
+			elseif delta ~= 0 then
 				notify(string.format("Profile Elo: %d (%+d) [%s]", botPrefs.profile.elo, delta, Engine.Profile.getTitle(botPrefs.profile.elo).code))
 			end
 			refreshBotCard()
@@ -1851,6 +1890,9 @@ function M.mount(context)
 		endgameDrill = nil
 		lessonState = nil
 		repState = nil
+		botPrefs.editor = nil
+		botPrefs.activeStudy = nil
+		botPrefs.pendingBlunder = nil
 		if coordState then coordState = nil end
 		if boardView then
 			boardView.setSquareIntercept(nil)
@@ -2942,17 +2984,17 @@ function M.mount(context)
 	local showHintArrow
 	do
 		local trainTopRow = Instance.new("Frame")
-		trainTopRow.Size = UDim2.new(1, 0, 0, 82)
+		trainTopRow.Size = UDim2.new(1, 0, 0, 88)
 		trainTopRow.BackgroundTransparency = 1
 		trainTopRow.Parent = trainPanel
 		local trainTopGrid = Instance.new("UIGridLayout")
-		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 24)
-		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
+		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 19)
+		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 3)
 		trainTopGrid.Parent = trainTopRow
 
 		trainStatsLabel = Instance.new("TextLabel")
 		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
-		trainStatsLabel.Position = UDim2.fromOffset(0, 86)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 90)
 		trainStatsLabel.BackgroundTransparency = 1
 		trainStatsLabel.Font = Enum.Font.GothamBold
 		trainStatsLabel.TextSize = 11
@@ -2963,8 +3005,8 @@ function M.mount(context)
 		regAccent(trainStatsLabel)
 
 		trainScroll = Instance.new("ScrollingFrame")
-		trainScroll.Size = UDim2.new(1, 0, 1, -108)
-		trainScroll.Position = UDim2.fromOffset(0, 108)
+		trainScroll.Size = UDim2.new(1, 0, 1, -112)
+		trainScroll.Position = UDim2.fromOffset(0, 112)
 		trainScroll.BackgroundTransparency = 1
 		trainScroll.BorderSizePixel = 0
 		trainScroll.ScrollBarThickness = 5
@@ -2982,6 +3024,8 @@ function M.mount(context)
 		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
 			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
 		end)
+		makeRoundButton(trainTopRow, "Gauntlet Ladder", UDim2.fromScale(1, 1), nil, function() app.startGauntletMatch() end)
+		makeRoundButton(trainTopRow, "Master Studies", UDim2.fromScale(1, 1), nil, function() app.startStudy(1) end)
 		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
 		makeRoundButton(trainTopRow, "Threat Scan", UDim2.fromScale(1, 1), nil, function() app.toggleThreatScanner() end)
 	end
@@ -3098,7 +3142,7 @@ function M.mount(context)
 	end
 
 	refreshReviewTabUI = function()
-		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Locked]" or (analysisMode and "Live Multi-PV: ON" or "Live Multi-PV: OFF")
+		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Lock]" or (analysisMode and "Multi-PV: ON" or "Multi-PV: OFF")
 		for id, entry in pairs(revThemeBtns) do
 			local on = (id == currentTheme.id)
 			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
@@ -3107,11 +3151,30 @@ function M.mount(context)
 		local parts = {}
 		local pRank = Engine.Profile.getTitle(botPrefs.profile.elo)
 		local unlA, totA = Engine.Profile.unlockedCount(botPrefs.profile)
+		local gSum = Engine.Gauntlet.summary(botPrefs.gauntlet)
 		parts[#parts + 1] = string.format(
-			"PLAYER PROFILE: [%s] %s · %d Elo (Peak %d) · %dW-%dL-%dD · Badges %d/%d",
+			"PROFILE: [%s] %s · %d Elo (Peak %d) · %dW-%dL-%dD · Badges %d/%d",
 			pRank.code, pRank.name, botPrefs.profile.elo, botPrefs.profile.peakElo or botPrefs.profile.elo,
 			botPrefs.profile.wins or 0, botPrefs.profile.losses or 0, botPrefs.profile.draws or 0, unlA, totA
 		)
+		parts[#parts + 1] = string.format(
+			"GAUNTLET: %d/%d Cleared (%s) · Blunder Guard: %s",
+			gSum.clearedCount, gSum.totalStages, gSum.crownEarned and "CROWN EARNED!" or gSum.current.name,
+			botPrefs.blunderGuard and "ON" or "OFF"
+		)
+		if botPrefs.editor and botPrefs.editor.active then
+			local okEd, errEd = Engine.Studies.validateEditor(botPrefs.editor)
+			parts[#parts + 1] = string.format(
+				"BOARD EDITOR ACTIVE: Click squares to place/toggle pieces · Turn: %s · Status: %s · Click 'Edit Board' or run 'Apply Editor FEN' in Ctrl+K to play!",
+				(botPrefs.editor.side == Engine.WHITE) and "White" or "Black",
+				okEd and "VALID FEN" or tostring(errEd)
+			)
+		elseif botPrefs.activeStudy and botPrefs.activeStudy.compiled then
+			local comp = botPrefs.activeStudy.compiled
+			local stPly = botPrefs.activeStudy.ply or 0
+			local noteStr = comp.notes[stPly] or "(Step through moves with Left/Right or Ctrl+K Step Study)"
+			parts[#parts + 1] = string.format("STUDY [%d/%d]: %s — %s", stPly, #comp.moves, comp.title, noteStr)
+		end
 		if analysisMode and analysisLineText ~= "" then
 			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
 		elseif reviewData then
@@ -3121,9 +3184,17 @@ function M.mount(context)
 				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
 			)
 		else
-			parts[#parts + 1] = "Tip: Toggle 'Live Multi-PV' to see top engine lines, or press 'Analyze Game'."
+			parts[#parts + 1] = "Tip: Toggle 'Multi-PV', run 'Analyze Game', or open Ctrl+K for Studies & Board Editor."
 		end
 		if not isRelayFairPlayLocked() then
+			local repPos = Engine.Explorer.positionalReport(pos)
+			if repPos then
+				parts[#parts + 1] = string.format(
+					"WDL ODDS: W %d%% · D %d%% · B %d%% | Mat %+d | Center %+d | Moves %d | Hanging %d",
+					repPos.wdl.white, repPos.wdl.draw, repPos.wdl.black,
+					math.floor(repPos.materialDiff / 100), repPos.centerDiff, repPos.legalMoves, repPos.hangingCount
+				)
+			end
 			local threats = Engine.Explorer.findThreats(pos)
 			if #threats > 0 then
 				local tList = {}
@@ -3800,6 +3871,35 @@ function M.mount(context)
 		local userCap = move.cap or 0
 		local userPromo = (move.promo and move.promo ~= 0)
 		local userCastle = (move.flag == "k" or move.flag == "q")
+		if botPrefs.blunderGuard and (not analysisMode) and (not twoPlayerMode) and (not isRelayFairPlayLocked()) then
+			local uciCand = Engine.toUCI(move)
+			local fenPre = Engine.toFEN(pos)
+			if botPrefs.pendingBlunder and botPrefs.pendingBlunder.uci == uciCand and botPrefs.pendingBlunder.fen == fenPre then
+				botPrefs.pendingBlunder = nil
+			else
+				local postGuardPos = Engine.clone(pos)
+				Engine.applyMove(postGuardPos, move)
+				local bg = Engine.Gauntlet.checkBlunder(Engine, pos, move, postGuardPos, {
+					weights = currentWeights,
+					repCounts = repCounts,
+				})
+				if bg and bg.dangerous then
+					botPrefs.pendingBlunder = { uci = uciCand, fen = fenPre, info = bg }
+					if boardView then
+						boardView.setArrow(move.from, move.to, { 229, 143, 42 })
+					end
+					notify(string.format(
+						"BLUNDER GUARD: %s %s! Best: %s — Play %s again to confirm or pick another move.",
+						Engine.toSAN(pos, move),
+						bg.missedMate and "misses forced Mate" or ("drops ~" .. tostring(bg.dropCp) .. " cp"),
+						tostring(bg.bestSAN or "?"),
+						Engine.toSAN(pos, move)
+					))
+					return
+				end
+				botPrefs.pendingBlunder = nil
+			end
+		end
 		local preMovePos = (not analysisMode and not twoPlayerMode) and Engine.clone(pos) or nil
 		local san, result = commitMove(move)
 		if analysisMode then return end
@@ -4858,6 +4958,217 @@ function M.mount(context)
 		return Engine.Explorer.explore(pos, limit or 8)
 	end
 
+	function app.getPositionalReport()
+		if isRelayFairPlayLocked() then
+			return nil, "fair-play-lock"
+		end
+		return Engine.Explorer.positionalReport(pos)
+	end
+
+	function app.toggleBlunderGuard(flag)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Blunder Guard disabled during live 2P Relay")
+			return false
+		end
+		botPrefs.blunderGuard = (flag ~= nil) and (flag == true) or (not botPrefs.blunderGuard)
+		botPrefs.pendingBlunder = nil
+		vault.setSetting("blunderGuard", botPrefs.blunderGuard)
+		if refreshReviewTabUI then refreshReviewTabUI() end
+		notify(botPrefs.blunderGuard and "Blunder Guard ON (warns before dropping 250+ cp)" or "Blunder Guard OFF")
+		return botPrefs.blunderGuard
+	end
+
+	function app.getGauntletStatus()
+		return Engine.Gauntlet.summary(botPrefs.gauntlet), botPrefs.gauntlet
+	end
+
+	function app.startGauntletMatch(stageIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Gauntlet disabled during active 2P Relay")
+			return false
+		end
+		app.dismissWelcome(false)
+		local st
+		if stageIdx then
+			local idx = math.max(1, math.min(#Engine.Gauntlet.STAGES, math.floor(tonumber(stageIdx) or 1)))
+			st = Engine.Gauntlet.STAGES[idx]
+		else
+			st = Engine.Gauntlet.currentStage(botPrefs.gauntlet)
+		end
+		botPrefs.gauntletActive = true
+		if st.kind == "coach" then
+			app.challengeCoach(st.id)
+		else
+			app.setBot(st.id)
+			app.newGame()
+		end
+		notify("GAUNTLET " .. st.name .. " (" .. st.medal .. ") — Win to advance!")
+		return true, st
+	end
+
+	function app.enterBoardEditor(fromCurrentPos)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Board Editor disabled during live 2P Relay")
+			return false
+		end
+		app.dismissWelcome(false)
+		clearTrainingModes()
+		botPrefs.editor = Engine.Studies.createEditorState(fromCurrentPos ~= false and pos or Engine.initialPosition())
+		boardView.setSquareIntercept(function(sq)
+			local cur = botPrefs.editor.board[sq] or 0
+			local brush = botPrefs.editor.selectedPiece or Engine.P_QUEEN
+			botPrefs.editor.board[sq] = (cur == brush) and 0 or brush
+			syncBoard()
+		end)
+		syncBoard()
+		notify("Board Editor ON — click squares to place/remove " .. tostring(botPrefs.editor.selectedPiece) .. "; use Ctrl+K or Edit Board to apply!")
+		return true
+	end
+
+	function app.editorPlacePiece(sqOrName, pieceCode)
+		if not botPrefs.editor or not botPrefs.editor.active then
+			app.enterBoardEditor(true)
+		end
+		local sq = (type(sqOrName) == "string") and Engine.parseSquare(sqOrName) or tonumber(sqOrName)
+		if pieceCode ~= nil then
+			botPrefs.editor.selectedPiece = pieceCode
+		end
+		local ok = Engine.Studies.setEditorPiece(botPrefs.editor, sq, botPrefs.editor.selectedPiece)
+		syncBoard()
+		return ok
+	end
+
+	function app.editorToggleSide()
+		if not botPrefs.editor or not botPrefs.editor.active then return false end
+		botPrefs.editor.side = (botPrefs.editor.side == Engine.WHITE) and Engine.BLACK or Engine.WHITE
+		syncBoard()
+		return botPrefs.editor.side
+	end
+
+	function app.editorClear()
+		if not botPrefs.editor or not botPrefs.editor.active then return false end
+		Engine.Studies.clearEditorBoard(botPrefs.editor)
+		syncBoard()
+		return true
+	end
+
+	function app.editorReset()
+		if not botPrefs.editor or not botPrefs.editor.active then return false end
+		Engine.Studies.resetEditorBoard(botPrefs.editor)
+		syncBoard()
+		return true
+	end
+
+	function app.exitBoardEditor(applyToGame)
+		if not botPrefs.editor then return false end
+		local ed = botPrefs.editor
+		if applyToGame ~= false then
+			local ok, errMsg = Engine.Studies.validateEditor(ed)
+			if not ok then
+				notify("Cannot apply custom position: " .. tostring(errMsg))
+				return false, errMsg
+			end
+			local customFen = Engine.Studies.editorToFEN(ed)
+			boardView.setSquareIntercept(nil)
+			botPrefs.editor = nil
+			local okLoad = app.importFEN(customFen)
+			if okLoad then
+				notify("Custom Board Editor FEN loaded cleanly!")
+			end
+			return okLoad
+		end
+		boardView.setSquareIntercept(nil)
+		botPrefs.editor = nil
+		syncBoard()
+		notify("Exited Board Editor")
+		return true
+	end
+
+	function app.listStudies()
+		return Engine.Studies.listStudies(), botPrefs.studyChapters
+	end
+
+	function app.startStudy(idOrIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Studies disabled during live 2P Relay")
+			return false
+		end
+		app.dismissWelcome(false)
+		local target = nil
+		for _, ch in ipairs(botPrefs.studyChapters or {}) do
+			if ch.id == idOrIdx or ch.title == idOrIdx then
+				target = ch
+				break
+			end
+		end
+		target = target or Engine.Studies.getStudy(idOrIdx or 1)
+		local compiled, errMsg = Engine.Studies.compileStudy(target)
+		if not compiled then
+			notify("Study error: " .. tostring(errMsg))
+			return false, errMsg
+		end
+		clearTrainingModes()
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = true
+		reviewIdx = nil
+		reviewData = nil
+		pos = Engine.clone(compiled.positions[0])
+		startFEN = compiled.startFEN
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		for i = 1, #compiled.moves do
+			local m = compiled.moves[i]
+			sanLog[i] = compiled.sans[i]
+			historyMoves[i] = m
+			local beforeSnap = Engine.clone(compiled.positions[i - 1])
+			local stateBefore = Engine.applyMove(beforeSnap, m)
+			historyStates[i] = stateBefore
+		end
+		pos = Engine.clone(compiled.positions[#compiled.moves] or compiled.positions[0])
+		reviewIdx = 0
+		botPrefs.activeStudy = { compiled = compiled, ply = 0 }
+		botPrefs.syncAchievements({ studyOpened = true }, notify)
+		syncBoard()
+		notify("Study: " .. compiled.title .. " — Step moves with Left/Right or StepStudy!")
+		return true, compiled
+	end
+
+	function app.stepStudy(delta)
+		if not botPrefs.activeStudy or not botPrefs.activeStudy.compiled then
+			return false
+		end
+		local maxPly = #botPrefs.activeStudy.compiled.moves
+		local nextPly = math.max(0, math.min(maxPly, (botPrefs.activeStudy.ply or 0) + (delta or 1)))
+		botPrefs.activeStudy.ply = nextPly
+		reviewIdx = nextPly
+		syncBoard()
+		local noteStr = botPrefs.activeStudy.compiled.notes[nextPly]
+		if noteStr then
+			notify(string.format("Move %d: %s", nextPly, noteStr))
+		end
+		return nextPly, noteStr
+	end
+
+	function app.saveStudyChapter(title)
+		local uciTokens = {}
+		for i = 1, #historyMoves do
+			uciTokens[#uciTokens + 1] = Engine.toUCI(historyMoves[i])
+		end
+		local list, ch = Engine.Studies.addChapter(botPrefs.studyChapters, {
+			title = title,
+			startFEN = startFEN,
+			uciLine = table.concat(uciTokens, " "),
+		})
+		botPrefs.studyChapters = list
+		vault.setSetting("studyChapters", list)
+		botPrefs.syncAchievements({ studyOpened = true }, notify)
+		if refreshReviewTabUI then refreshReviewTabUI() end
+		notify("Saved Study Chapter: " .. ch.title)
+		return ch
+	end
+
 	function app.getState()
 		return {
 			activeTab = activeTab,
@@ -4874,6 +5185,11 @@ function M.mount(context)
 			title = Engine.Profile.getTitle(botPrefs.profile.elo),
 			variant = botPrefs.variant,
 			threatsOn = botPrefs.threatsOn == true,
+			blunderGuard = botPrefs.blunderGuard == true,
+			gauntlet = Engine.Gauntlet.summary(botPrefs.gauntlet),
+			editorActive = (botPrefs.editor ~= nil and botPrefs.editor.active == true),
+			studyActive = (botPrefs.activeStudy ~= nil),
+			studyChaptersCount = #(botPrefs.studyChapters or {}),
 			bot = {
 				id = botPrefs.bot.id,
 				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
@@ -5224,6 +5540,75 @@ function M.mount(context)
 				return sub
 			end },
 			{ category = "Tactics", label = (botPrefs.threatsOn and "Disable Hanging-Piece Threat Scanner" or "Enable Hanging-Piece Threat Scanner") .. lockTag, keywords = "threat scanner hanging piece blunder guard", run = function() app.toggleThreatScanner() end },
+			{ category = "Safety", label = (botPrefs.blunderGuard and "Disable Anti-Blunder Guard (250cp Warning)" or "Enable Anti-Blunder Guard (250cp Warning)") .. lockTag, keywords = "blunder guard confirmation warning protect safety", run = function() app.toggleBlunderGuard() end },
+			{ category = "Gauntlet", label = string.format("Bot Ladder Gauntlet: Start Next Stage (%s)%s", Engine.Gauntlet.currentStage(botPrefs.gauntlet).name, lockTag), keywords = "gauntlet ladder campaign boss pip milo sora vex atlas aegis rex", run = function() app.startGauntletMatch() end },
+			{ category = "Studies", label = "Master Studies: Browse 5 Immortal Games & Saved Chapters..." .. lockTag, keywords = "study notebook chapter opera morphy immortal fischer fried liver legal", placeholder = "Open an annotated study or saved chapter...", submenu = function()
+				local sub = {}
+				for _, ms in ipairs(Engine.Studies.listStudies()) do
+					sub[#sub + 1] = {
+						category = "Master",
+						label = ms.title .. " — " .. ms.subtitle,
+						keywords = ms.id .. " " .. ms.title,
+						run = function() app.startStudy(ms.id) end,
+					}
+				end
+				for _, ch in ipairs(botPrefs.studyChapters or {}) do
+					sub[#sub + 1] = {
+						category = "Saved",
+						label = ch.title .. " (" .. ch.subtitle .. ")",
+						keywords = ch.id .. " " .. ch.title,
+						run = function() app.startStudy(ch.id) end,
+					}
+				end
+				sub[#sub + 1] = {
+					category = "Save",
+					label = "Save Current Game as New Study Chapter...",
+					prompt = { title = "Chapter title:", placeholder = "My Brilliant Attack", submit = function(t) app.saveStudyChapter(t) end },
+				}
+				return sub
+			end },
+			{ category = "Editor", label = (botPrefs.editor and botPrefs.editor.active) and "Board Editor: Apply Custom FEN & Exit" or "Board Editor: Enter Interactive FEN Builder..." .. lockTag, keywords = "board editor setup fen custom position builder place pieces", run = function()
+				if botPrefs.editor and botPrefs.editor.active then
+					app.exitBoardEditor(true)
+				else
+					app.enterBoardEditor(true)
+				end
+			end },
+			{ category = "Editor", label = "Board Editor: Select Piece / Flip Turn / Clear...", keywords = "editor piece queen rook bishop knight pawn king side clear reset", submenu = function()
+				local defs = {
+					{ label = "Brush: White Queen (wQ)", code = Engine.P_QUEEN },
+					{ label = "Brush: White Rook (wR)", code = Engine.P_ROOK },
+					{ label = "Brush: White Bishop (wB)", code = Engine.P_BISHOP },
+					{ label = "Brush: White Knight (wN)", code = Engine.P_KNIGHT },
+					{ label = "Brush: White Pawn (wP)", code = Engine.P_PAWN },
+					{ label = "Brush: White King (wK)", code = Engine.P_KING },
+					{ label = "Brush: Black Queen (bQ)", code = -Engine.P_QUEEN },
+					{ label = "Brush: Black Rook (bR)", code = -Engine.P_ROOK },
+					{ label = "Brush: Black Bishop (bB)", code = -Engine.P_BISHOP },
+					{ label = "Brush: Black Knight (bN)", code = -Engine.P_KNIGHT },
+					{ label = "Brush: Black Pawn (bP)", code = -Engine.P_PAWN },
+					{ label = "Brush: Black King (bK)", code = -Engine.P_KING },
+					{ label = "Brush: Eraser (Empty Square)", code = 0 },
+				}
+				local sub = {
+					{ category = "Action", label = "Toggle Side to Move (White / Black)", run = function() app.editorToggleSide() end },
+					{ category = "Action", label = "Reset Editor to Starting Position", run = function() app.editorReset() end },
+					{ category = "Action", label = "Clear All Pieces From Board", run = function() app.editorClear() end },
+					{ category = "Action", label = "Apply Editor Position & Start Playing", run = function() app.exitBoardEditor(true) end },
+				}
+				for _, d in ipairs(defs) do
+					sub[#sub + 1] = {
+						category = "Brush",
+						label = d.label,
+						run = function()
+							if not botPrefs.editor or not botPrefs.editor.active then app.enterBoardEditor(true) end
+							botPrefs.editor.selectedPiece = d.code
+							notify("Editor Brush: " .. d.label)
+						end,
+					}
+				end
+				return sub
+			end },
 			{ category = "Openings", label = "Opening Explorer: Top Continuations Here..." .. lockTag, keywords = "opening explorer book moves lines theory gambit", placeholder = "Inspect or play a continuation...", submenu = function()
 				local rows = app.exploreOpenings(10)
 				if #rows == 0 then
@@ -5244,8 +5629,8 @@ function M.mount(context)
 				return sub
 			end },
 			{ category = "Learn", label = "Show Welcome & Learn Chess Guide", keywords = "welcome onboarding tutorial guide learn chess help", run = app.showWelcome },
-			{ category = "Learn", label = "Learn Chess: Browse 16 Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
-			{ category = "Openings", label = "Opening Blueprints & Concept Drills (SRS)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
+			{ category = "Learn", label = "Learn Chess: Browse " .. tostring(Engine.Lessons.count()) .. " Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
+			{ category = "Openings", label = "Opening Blueprints & Concept Drills (" .. tostring(Engine.Repertoire.count()) .. " Courses)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann catalan sveshnikov", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
 			{ category = "Openings", label = "Practice Any ECO Opening / Gambit vs Bot (" .. tostring(Engine.openingCount()) .. " Lines)..." .. lockTag, keywords = "opening gambit practice eco sicilian italian fried liver stafford alien", placeholder = "Search ECO opening or gambit...", submenu = buildOpeningSubmenu },
 			{ category = "UI Tab", label = "Switch Tab: Play / Learn / Openings / Train / Review", keywords = "tab switch workspace play learn openings train review", submenu = function()
 				local out = {}
@@ -5511,9 +5896,9 @@ function M.mount(context)
 			if kc == Enum.KeyCode.F11 then
 				app.toggleFullscreen()
 			elseif kc == Enum.KeyCode.Left then
-				app.stepReview(-1)
+				if botPrefs.activeStudy then app.stepStudy(-1) else app.stepReview(-1) end
 			elseif kc == Enum.KeyCode.Right then
-				app.stepReview(1)
+				if botPrefs.activeStudy then app.stepStudy(1) else app.stepReview(1) end
 			elseif kc == Enum.KeyCode.Home then
 				app.stepReview("start")
 			elseif kc == Enum.KeyCode.End then

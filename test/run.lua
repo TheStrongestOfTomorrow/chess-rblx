@@ -648,12 +648,16 @@ do
 
 	-- Curated tactical puzzles, theoretical endgames, ECO openings list & Multi-PV
 	local pOk, pErrs = Engine.Puzzles.validateAll()
-	check("All 30 curated puzzles + 10 endgames have valid FENs & move lines",
-		pOk and Engine.Puzzles.count() >= 30 and #Engine.Puzzles.listEndgames() >= 10, pErrs and table.concat(pErrs, "; ") or nil)
-	check("Themes include Slate, Classic, Emerald, Midnight, Chess.com Dark & Lichess Dark",
-		#Themes >= 6 and Mods.getTheme("chesscom_dark").id == "chesscom_dark" and Mods.getTheme("lichess_dark").id == "lichess_dark")
+	check("All 50 curated puzzles + 14 endgames have valid FENs & move lines",
+		pOk and Engine.Puzzles.count() >= 50 and #Engine.Puzzles.listEndgames() >= 14, pErrs and table.concat(pErrs, "; ") or nil)
+	check("Themes include 10 presets (Slate through Nord Frost, Dracula, Sakura & Tournament Marble)",
+		#Themes >= 10 and Mods.getTheme("chesscom_dark").id == "chesscom_dark" and Mods.getTheme("lichess_dark").id == "lichess_dark"
+		and Mods.getTheme("nord_frost").id == "nord_frost" and Mods.getTheme("dracula").id == "dracula"
+		and Mods.getTheme("sakura").id == "sakura" and Mods.getTheme("marble").id == "marble")
+	check("Weights registry includes 6 evaluation playstyles (including Tal Chaos & Petrosian Fortress)",
+		#Mods.listWeights() >= 6 and Mods.getWeights("tal_chaos").id == "tal_chaos" and Mods.getWeights("petrosian_fortress").id == "petrosian_fortress")
 
-	-- Profile, Elo Ladder, Daily Puzzle & 16 Achievements
+	-- Profile, Elo Ladder, Daily Puzzle & 20 Achievements
 	do
 		local prof = Engine.Profile.defaultData()
 		checkEq("Default player title at 1200 is CLB", Engine.Profile.getTitle(1200).code, "CLB")
@@ -670,9 +674,53 @@ do
 			outcome = "win", oppElo = 1950, botId = "aegis", vsCoach = true,
 			brilliant = true, accuracy = 94, plyCount = 42, won = true, blunders = 0,
 			lessonsDone = 6, openingMastered = true, endgameWon = true, blindfold = true, rushScore = 6,
+			gauntletCrown = true, studyOpened = true, variantId = "chess960",
 		})
 		local uCnt, totCnt = Engine.Profile.unlockedCount(p5)
-		check("Achievements engine evaluates & unlocks all milestones cleanly", totCnt == 16 and uCnt >= 13 and #unlocked >= 10)
+		check("Achievements engine evaluates & unlocks all 20 milestones cleanly", totCnt == 20 and uCnt >= 16 and #unlocked >= 12)
+	end
+
+	-- Annotated Master Studies, Board Editor Validator, Bot Gauntlet, Anti-Blunder Guard & WDL Breakdown
+	do
+		local sOk, sErrs = Engine.Studies.validateAll()
+		check("All 5 Master Studies compile cleanly with legal move sequences", sOk and #Engine.Studies.listStudies() == 5, sErrs and table.concat(sErrs, "; ") or nil)
+		local opera = Engine.Studies.compileStudy("opera_morphy_1858")
+		check("Opera Game study compiles 33 plies and ends with checkmate Rd8#", opera ~= nil and #opera.moves == 33 and opera.sans[33] == "Rd8#")
+
+		local ed = Engine.Studies.createEditorState(Engine.initialPosition())
+		check("Board Editor validates standard starting setup", Engine.Studies.validateEditor(ed) == true)
+		Engine.Studies.clearEditorBoard(ed)
+		local edBad, edErr = Engine.Studies.validateEditor(ed)
+		check("Board Editor rejects kingless setup cleanly", edBad == false and type(edErr) == "string")
+		Engine.Studies.setEditorPiece(ed, Engine.parseSquare("e1"), "wK")
+		Engine.Studies.setEditorPiece(ed, Engine.parseSquare("e8"), "bK")
+		Engine.Studies.setEditorPiece(ed, Engine.parseSquare("a2"), "wP")
+		Engine.Studies.setEditorPiece(ed, Engine.parseSquare("a8"), "wP")
+		local pawnRankBad = Engine.Studies.validateEditor(ed)
+		check("Board Editor rejects pawns on Rank 8", pawnRankBad == false)
+		Engine.Studies.setEditorPiece(ed, Engine.parseSquare("a8"), 0)
+		Engine.Studies.setEditorPiece(ed, Engine.parseSquare("d1"), "wQ")
+		local customFen = Engine.Studies.editorToFEN(ed)
+		check("Board Editor exports valid legal custom FEN & strips invalid castling",
+			Engine.Studies.validateEditor(ed) == true and customFen:find(" - ", 1, true) ~= nil and Engine.fromFEN(customFen) ~= nil)
+
+		local gProg = Engine.Gauntlet.defaultData()
+		for _, st in ipairs(Engine.Gauntlet.STAGES) do
+			gProg = Engine.Gauntlet.recordOutcome(gProg, st.id, true)
+		end
+		local gSum = Engine.Gauntlet.summary(gProg)
+		check("Gauntlet Ladder advances across all 7 stages and awards Grandmaster Crown",
+			gSum.clearedCount == 7 and gSum.totalStages == 7 and gSum.crownEarned == true)
+
+		local trapPos = Engine.fromFEN("4k3/3r4/8/3p4/8/8/3Q4/4K3 w - - 0 1")
+		local badQ = Engine.matchUCI(trapPos, "d2d5")
+		local postQ = Engine.clone(trapPos); Engine.applyMove(postQ, badQ)
+		local bgVerdict = Engine.Gauntlet.checkBlunder(Engine, trapPos, badQ, postQ)
+		check("Blunder Guard flags Qxd5?? into defended Rook (>=250 cp)", bgVerdict.dangerous == true and bgVerdict.dropCp >= 250)
+
+		local wdlRep = Engine.Explorer.positionalReport(Engine.initialPosition())
+		check("Positional Report computes W/D/L% summing to 100 and legal mobility = 20",
+			wdlRep ~= nil and (wdlRep.wdl.white + wdlRep.wdl.draw + wdlRep.wdl.black) == 100 and wdlRep.legalMoves == 20)
 	end
 
 	-- Chess Variants (Chess960 0..959, KOTH, Three-Check, Handicap Odds) & Explorer/Threats
@@ -714,21 +762,21 @@ do
 		check("Threat Scanner detects hanging White Queen on e4", #threats >= 1 and threats[1].squareName == "e4" and threats[1].hanging == true)
 	end
 	local lOk, lErrs = Engine.Lessons.validateAll()
-	check("All 16 Learn Chess stages & 33 steps validate cleanly",
-		lOk and Engine.Lessons.count() == 16, lErrs and table.concat(lErrs, "; ") or nil)
+	check("All 20 Learn Chess stages & steps validate cleanly",
+		lOk and Engine.Lessons.count() == 20, lErrs and table.concat(lErrs, "; ") or nil)
 	local soloRook = Engine.fromFEN("8/8/8/8/8/8/4R3/8 w - - 0 1")
 	checkEq("Kingless board generates 14 legal Rook moves safely", #Engine.legalMoves(soloRook), 14)
 
 	local rOk, rErrs = Engine.Repertoire.validateAll()
-	check("All 10 anti-rote opening courses & 30 branches validate cleanly",
-		rOk and #Engine.Repertoire.list() == 10, rErrs and table.concat(rErrs, "; ") or nil)
+	check("All 12 anti-rote opening courses & branches validate cleanly",
+		rOk and #Engine.Repertoire.list() == 12, rErrs and table.concat(rErrs, "; ") or nil)
 	local srsTest = {}
 	local cPass = Engine.Repertoire.recordResult(srsTest, "italian_giuoco", true, 1000)
 	check("Opening SRS clean solve promotes level & sets dueAt", cPass.level == 1 and cPass.streak == 1 and cPass.dueAt > 1000)
 	local cFail = Engine.Repertoire.recordResult(srsTest, "italian_giuoco", false, 20000)
 	check("Opening SRS mistake resets streak & keeps line due immediately", cFail.streak == 0 and cFail.dueAt == 20000 and cFail.lapses == 1)
 	local openList = Engine.listOpenings()
-	check("Engine.listOpenings exposes full 250+ ECO catalog", #openList >= 250 and openList[1].eco ~= nil and openList[1].uciLine ~= nil)
+	check("Engine.listOpenings exposes full 300+ ECO catalog", #openList >= 300 and openList[1].eco ~= nil and openList[1].uciLine ~= nil)
 	local mpv = Engine.analyze(Engine.fromFEN("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"), { maxDepth = 3, timeLimit = 0.25, multiPV = 3 })
 	check("Engine.analyze multiPV=3 populates ranked candidate lines", mpv.lines ~= nil and #mpv.lines >= 2 and mpv.lines[1].uci == "d1d8")
 
@@ -1285,6 +1333,39 @@ do
 	check("app.toggleThreatScanner highlights hanging pieces & enables cue overlay",
 		scanOn == true and app.getState().threatsOn == true and #scanList >= 1 and scanList[1].squareName == "e4")
 
+	-- Roadmap v2 Workbench Features: Board Editor, Master Studies, Bot Gauntlet, Blunder Guard & Positional Breakdown
+	check("app.enterBoardEditor places/edits pieces & loads custom FEN cleanly",
+		app.enterBoardEditor(false) == true and app.getState().editorActive == true
+		and app.editorClear() == true
+		and app.editorPlacePiece("e1", "wK") == true
+		and app.editorPlacePiece("e8", "bK") == true
+		and app.editorPlacePiece("d2", "wQ") == true
+		and app.exitBoardEditor(true) == true and app.getState().editorActive == false)
+	check("app.startStudy opens Opera Game and steps moves with Master notes",
+		app.startStudy("opera_morphy_1858") == true and app.getState().studyActive == true
+		and select(1, app.stepStudy(33)) == 33 and app.saveStudyChapter("Opera Copy") ~= nil
+		and app.getState().studyChaptersCount >= 1)
+	if app.getState().analysisMode then app.toggleAnalysis() end
+	if app.getState().humanSide ~= Engine.WHITE then app.swapSide() end
+	app.newGame()
+	check("app.toggleBlunderGuard intercepts hanging Qxd5?? until confirmed by repeat move",
+		app.toggleBlunderGuard(true) == true and app.importFEN("4k3/3r4/8/3p4/8/8/3Q4/4K3 w - - 0 1") == true
+		and (function()
+			gridApp:FindFirstChild("d2").MouseButton1Click:Fire()
+			gridApp:FindFirstChild("d5").MouseButton1Click:Fire()
+			local blockedOnce = (app.getState().moveCount == 0)
+			gridApp:FindFirstChild("d2").MouseButton1Click:Fire()
+			gridApp:FindFirstChild("d5").MouseButton1Click:Fire()
+			local playedConfirm = (app.getState().moveCount >= 1)
+			return blockedOnce and playedConfirm
+		end)())
+	app.toggleBlunderGuard(false)
+	check("app.startGauntletMatch launches Stage 1 Pip and tracks Gauntlet status",
+		app.startGauntletMatch(1) == true and app.getGauntletStatus().totalStages == 7)
+	local posRep = app.getPositionalReport()
+	check("app.getPositionalReport returns WDL odds & mobility breakdown",
+		posRep ~= nil and (posRep.wdl.white + posRep.wdl.draw + posRep.wdl.black) == 100)
+
 	-- Unload UI cleanly
 	app.unload()
 	check("App.unload destroys ScreenGui cleanly", app.alive == false)
@@ -1332,9 +1413,16 @@ do
 		sdkRelay.ToggleFullscreen(true) == true and sdkRelay.App.getState().fullscreen == true
 		and sdkRelay.ToggleFullscreen(false) == false and sdkRelay.App.getState().fullscreen == false)
 	check("SDK GetProfile, StartDailyPuzzle, StartVariant, ToggleThreatScanner & ExploreOpenings work post-game",
-		type(sdkRelay.GetProfile()) == "table" and sdkRelay.GetProfile().totalAchievements == 16
+		type(sdkRelay.GetProfile()) == "table" and sdkRelay.GetProfile().totalAchievements == 20
 		and sdkRelay.StartDailyPuzzle() == true and sdkRelay.StartVariant("chess960", 42) == true
 		and type(sdkRelay.ExploreOpenings()) == "table" and sdkRelay.ToggleThreatScanner(true) == true)
+	check("SDK v2 Studies, BoardEditor, Gauntlet, BlunderGuard & PositionalReport work cleanly",
+		sdkRelay.EnterBoardEditor(false) == true and sdkRelay.EditorPlacePiece("d3", "wQ") == true and sdkRelay.ExitBoardEditor(false) == true
+		and sdkRelay.StartStudy("opera_morphy_1858") == true and select(1, sdkRelay.StepStudy(1)) == 1
+		and sdkRelay.SaveStudyChapter("SDK Chapter") ~= nil
+		and sdkRelay.ToggleBlunderGuard(true) == true and sdkRelay.ToggleBlunderGuard(false) == false
+		and sdkRelay.StartGauntletMatch(1) == true and sdkRelay.GetGauntletStatus().totalStages == 7
+		and sdkRelay.GetPositionalReport() ~= nil)
 	sdkRelay.Unload()
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
@@ -1368,16 +1456,18 @@ do
 				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
 				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
 				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
-				check("Bundled dist/chess.lua exposes 6 bots, 4 expert coaches, 1,200+ dialogue lines, 30 puzzles, 10 endgames, 16 lessons, 10 repertoire courses, 6 themes, profile, variants, explorer & 250+ openings",
+				check("Bundled dist/chess.lua exposes 6 bots, 4 expert coaches, 1,200+ dialogue lines, 50 puzzles, 14 endgames, 20 lessons, 12 repertoire courses, 10 themes, 6 weights, studies, gauntlet, profile, variants, explorer & 300+ openings",
 					bSdk.Bots ~= nil and #bSdk.Bots.list() == 6 and bSdk.Bots.responseCount() >= 500
 					and bSdk.Coaches ~= nil and #bSdk.Coaches.list() == 4 and bSdk.Coaches.MODEL_PRESET == "expert" and bSdk.Coaches.responseCount() >= 700
-					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 30 and #bSdk.Puzzles.listEndgames() >= 10
-					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 16
-					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 10
-					and bSdk.Profile ~= nil and #bSdk.Profile.ACHIEVEMENTS == 16
+					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 50 and #bSdk.Puzzles.listEndgames() >= 14
+					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 20
+					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 12
+					and bSdk.Studies ~= nil and #bSdk.Studies.listStudies() == 5
+					and bSdk.Gauntlet ~= nil and #bSdk.Gauntlet.STAGES == 7
+					and bSdk.Profile ~= nil and #bSdk.Profile.ACHIEVEMENTS == 20
 					and bSdk.Variants ~= nil and #bSdk.Variants.list() >= 8
-					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 6
-					and #bSdk.ListOpenings() >= 250)
+					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 10 and #bSdk.Mods.listWeights() >= 6
+					and #bSdk.ListOpenings() >= 300)
 				bSdk.Unload()
 			end
 		end

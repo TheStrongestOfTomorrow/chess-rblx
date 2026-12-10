@@ -30,6 +30,10 @@ M.ACHIEVEMENTS = {
 	{ id = "endgame_tech",   name = "Endgame Maestro",   desc = "Win an Endgame Drill" },
 	{ id = "marathon",       name = "Marathon Battle",   desc = "Finish a game lasting 40+ plies" },
 	{ id = "blindfold_ace",  name = "Third Eye",         desc = "Win a game with Blindfold Mode active" },
+	{ id = "gauntlet_champ", name = "Gauntlet Champion", desc = "Earn the Grandmaster Crown across all 7 Gauntlet stages" },
+	{ id = "master_scholar", name = "Master Annotator",  desc = "Study an Immortal Master Study or save your own chapter" },
+	{ id = "chess960_win",   name = "Fischer Random Ace",desc = "Win a Chess960 / Custom Variant match" },
+	{ id = "tactician_25",   name = "Puzzle Centurion",  desc = "Solve 25+ tactical puzzles total" },
 }
 
 local ACH_BY_ID = {}
@@ -183,6 +187,10 @@ function M.evaluateAchievements(profile, ctx)
 	try("endgame_tech", ctx.endgameWon == true)
 	try("marathon", (tonumber(ctx.plyCount) or 0) >= 40)
 	try("blindfold_ace", ctx.outcome == "win" and ctx.blindfold == true)
+	try("gauntlet_champ", ctx.gauntletCrown == true)
+	try("master_scholar", ctx.studyOpened == true)
+	try("chess960_win", ctx.outcome == "win" and ctx.variantId ~= nil and ctx.variantId ~= "standard")
+	try("tactician_25", (p.puzzlesSolved or 0) >= 25)
 
 	return p, newly
 end

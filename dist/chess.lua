@@ -1,12 +1,12 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-6e2399aca458
+-- Build: 1.0.0-d26e7c0086f9
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 30 modules, 681260 bytes of source.
+-- 32 modules, 737417 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
---   mods.themes                    5286 bytes  6b216ab0a2d9c000
---   mods.weights                   2055 bytes  5ff2ea781232b800
+--   mods.themes                    8435 bytes  0d615288185d0e00
+--   mods.weights                   2839 bytes  7aff63f096d9e600
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  6148 bytes  2a8d29e0afded400
@@ -14,28 +14,30 @@
 --   src.core.bots                  8963 bytes  4f16084012a44600
 --   src.core.coach_lines          67444 bytes  0847d60067691c00
 --   src.core.coaches               9909 bytes  0a9a8d78ddda9540
---   src.core.engine               22418 bytes  39f26228d550ce00
+--   src.core.engine               22550 bytes  882e70bf3a0e1800
 --   src.core.evaluate             18176 bytes  ad9652081651d800
---   src.core.explorer              3144 bytes  422ee7386a75c900
+--   src.core.explorer              4669 bytes  a90aad37f6b09a00
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
---   src.core.lessons              23737 bytes  efc383275fdb9400
+--   src.core.gauntlet              4028 bytes  140ca6a0f5b4c800
+--   src.core.lessons              27805 bytes  ae76760883f34c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
---   src.core.openings             24369 bytes  1e16ce68144c2c00
---   src.core.profile               6598 bytes  7b3bcb4084480000
---   src.core.puzzles               9814 bytes  587eea203085a000
---   src.core.repertoire           59239 bytes  3639ccf8e3ea0c00
+--   src.core.openings             27943 bytes  a969dee8032b1c00
+--   src.core.profile               7294 bytes  1e91fd1873692c00
+--   src.core.puzzles              14540 bytes  2bf97907657d3a00
+--   src.core.repertoire           67537 bytes  712111c0f3c8e800
 --   src.core.search               21022 bytes  1db4699038458800
+--   src.core.studies               9123 bytes  384f18f886871400
 --   src.core.variants              5296 bytes  39a7e0d70ee6e080
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 11497 bytes  9cedf388689b7000
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   220311 bytes  857ee7d8ddba6c00
+--   src.ui.app                   236365 bytes  1cc51a6028627400
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  37641 bytes  ce2c0418e5c4ec00
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-6e2399aca458"
+local __CHESS_BUILD = "1.0.0-d26e7c0086f9"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -322,6 +324,110 @@ local BUILTIN = {
 		blackPieceText = rgb(244, 238, 226),
 		blackPieceStroke = rgb(196, 172, 140),
 	},
+	{
+		id = "nord_frost",
+		name = "Nord Frost",
+		lightSq = rgb(216, 222, 233),
+		darkSq = rgb(94, 129, 172),
+		selectSq = rgb(235, 203, 139),
+		legalDot = rgb(163, 190, 140),
+		captureRing = rgb(191, 97, 106),
+		lastMove = rgb(136, 192, 208),
+		checkSq = rgb(191, 97, 106),
+		windowBg = rgb(36, 41, 51),
+		panelBg = rgb(46, 52, 64),
+		surfaceBg = rgb(59, 66, 82),
+		border = rgb(76, 86, 106),
+		accent = rgb(136, 192, 208),
+		text = rgb(236, 239, 244),
+		mutedText = rgb(165, 177, 196),
+		whitePiece = rgb(236, 239, 244),
+		blackPiece = rgb(32, 37, 46),
+		whitePieceFill = rgb(236, 239, 244),
+		whitePieceText = rgb(46, 52, 64),
+		whitePieceStroke = rgb(76, 86, 106),
+		blackPieceFill = rgb(46, 52, 64),
+		blackPieceText = rgb(229, 233, 240),
+		blackPieceStroke = rgb(136, 192, 208),
+	},
+	{
+		id = "dracula",
+		name = "Dracula Purple",
+		lightSq = rgb(218, 214, 235),
+		darkSq = rgb(104, 88, 148),
+		selectSq = rgb(241, 250, 140),
+		legalDot = rgb(80, 250, 123),
+		captureRing = rgb(255, 85, 85),
+		lastMove = rgb(189, 147, 249),
+		checkSq = rgb(255, 85, 85),
+		windowBg = rgb(28, 30, 42),
+		panelBg = rgb(36, 38, 52),
+		surfaceBg = rgb(46, 49, 66),
+		border = rgb(68, 71, 90),
+		accent = rgb(189, 147, 249),
+		text = rgb(248, 248, 242),
+		mutedText = rgb(164, 174, 202),
+		whitePiece = rgb(248, 248, 242),
+		blackPiece = rgb(28, 30, 42),
+		whitePieceFill = rgb(248, 248, 242),
+		whitePieceText = rgb(40, 42, 54),
+		whitePieceStroke = rgb(98, 114, 164),
+		blackPieceFill = rgb(40, 42, 54),
+		blackPieceText = rgb(248, 248, 242),
+		blackPieceStroke = rgb(189, 147, 249),
+	},
+	{
+		id = "sakura",
+		name = "Sakura Blossom",
+		lightSq = rgb(250, 236, 240),
+		darkSq = rgb(198, 132, 152),
+		selectSq = rgb(252, 224, 136),
+		legalDot = rgb(116, 196, 138),
+		captureRing = rgb(224, 72, 92),
+		lastMove = rgb(232, 184, 198),
+		checkSq = rgb(232, 68, 88),
+		windowBg = rgb(38, 26, 32),
+		panelBg = rgb(48, 34, 42),
+		surfaceBg = rgb(62, 44, 54),
+		border = rgb(96, 68, 82),
+		accent = rgb(244, 154, 182),
+		text = rgb(252, 242, 246),
+		mutedText = rgb(198, 168, 180),
+		whitePiece = rgb(255, 248, 250),
+		blackPiece = rgb(42, 26, 34),
+		whitePieceFill = rgb(255, 246, 249),
+		whitePieceText = rgb(52, 32, 42),
+		whitePieceStroke = rgb(146, 96, 114),
+		blackPieceFill = rgb(46, 28, 38),
+		blackPieceText = rgb(252, 234, 240),
+		blackPieceStroke = rgb(244, 154, 182),
+	},
+	{
+		id = "marble",
+		name = "Tournament Marble",
+		lightSq = rgb(236, 238, 240),
+		darkSq = rgb(134, 144, 156),
+		selectSq = rgb(242, 218, 102),
+		legalDot = rgb(72, 168, 112),
+		captureRing = rgb(212, 68, 64),
+		lastMove = rgb(194, 206, 124),
+		checkSq = rgb(226, 64, 64),
+		windowBg = rgb(24, 26, 30),
+		panelBg = rgb(34, 37, 42),
+		surfaceBg = rgb(44, 48, 55),
+		border = rgb(72, 78, 88),
+		accent = rgb(214, 182, 102),
+		text = rgb(242, 244, 248),
+		mutedText = rgb(164, 170, 182),
+		whitePiece = rgb(252, 253, 255),
+		blackPiece = rgb(26, 28, 32),
+		whitePieceFill = rgb(250, 252, 255),
+		whitePieceText = rgb(26, 30, 36),
+		whitePieceStroke = rgb(84, 92, 104),
+		blackPieceFill = rgb(30, 34, 40),
+		blackPieceText = rgb(242, 245, 250),
+		blackPieceStroke = rgb(192, 198, 210),
+	},
 }
 
 return BUILTIN
@@ -399,11 +505,35 @@ endgame.pst[P_KING] = {
 	-40,-30,-20,-10,-10,-20,-30,-40,
 }
 
+-- Tal Chaos: sacrifices pawns gladly for king-attack activity and dynamic knights/queens.
+local talChaos = cloneTable(EV.DEFAULT)
+talChaos.id = "tal_chaos"
+talChaos.name = "Tal Chaos (King Attack)"
+talChaos.values[P_PAWN] = 90
+talChaos.values[P_KNIGHT] = 345
+talChaos.values[P_BISHOP] = 340
+talChaos.values[P_QUEEN] = 955
+talChaos.doubledPawn = 8
+talChaos.isolatedPawn = 6
+talChaos.bishopPair = 36
+
+-- Petrosian Iron Fortress: hyper-solid pawn structure, ultra-safe king, and exchange-loving defense.
+local petrosian = cloneTable(EV.DEFAULT)
+petrosian.id = "petrosian_fortress"
+petrosian.name = "Petrosian Fortress"
+petrosian.values[P_PAWN] = 108
+petrosian.values[P_ROOK] = 520
+petrosian.doubledPawn = 36
+petrosian.isolatedPawn = 30
+petrosian.bishopPair = 42
+
 return {
 	EV.DEFAULT,
 	aggressive,
 	positional,
 	endgame,
+	talChaos,
+	petrosian,
 }
 end
 
@@ -3648,6 +3778,8 @@ local Coaches = require("src.core.coaches")
 local Profile = require("src.core.profile")
 local Variants = require("src.core.variants")
 local Explorer = require("src.core.explorer")
+local Studies = require("src.core.studies")
+local Gauntlet = require("src.core.gauntlet")
 
 local M = {}
 
@@ -3706,6 +3838,8 @@ M.Coaches = Coaches
 M.Profile = Profile
 M.Variants = Variants
 M.Explorer = Explorer
+M.Studies = Studies
+M.Gauntlet = Gauntlet
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -5012,6 +5146,7 @@ local Mv = require("src.core.moves")
 local FEN = require("src.core.fen")
 local Book = require("src.core.book")
 local Openings = require("src.core.openings")
+local EV = require("src.core.evaluate")
 
 local M = {}
 
@@ -5116,6 +5251,49 @@ function M.findThreats(pos, targetSide)
 		return a.value > b.value
 	end)
 	return threats
+end
+
+-- Computes WDL win probabilities & positional factor breakdown for any board.
+function M.positionalReport(pos)
+	if not pos then return nil end
+	local wMat, bMat = 0, 0
+	local centerSq = { [27] = true, [28] = true, [35] = true, [36] = true }
+	local wCenter, bCenter = 0, 0
+	for sq = 0, 63 do
+		local p = pos.board[sq]
+		if p ~= 0 then
+			local pt = math.abs(p)
+			local val = PIECE_VALUES[pt] or 0
+			if p > 0 then
+				wMat = wMat + val
+				if centerSq[sq] then wCenter = wCenter + 1 end
+			else
+				bMat = bMat + val
+				if centerSq[sq] then bCenter = bCenter + 1 end
+			end
+		end
+	end
+	local legalCnt = #Mv.legal(pos)
+	local rawEval = EV.evaluate(pos)
+	local whiteCp = (pos.side == B.WHITE) and rawEval or -rawEval
+	local winProb = 100.0 / (1.0 + math.exp(-0.00368208 * math.max(-2000, math.min(2000, whiteCp))))
+	local drawProb = math.max(5, math.floor(38 * math.exp(-math.abs(whiteCp) / 380) + 0.5))
+	local winWhite = math.max(1, math.min(99 - drawProb, math.floor(winProb * (100 - drawProb) / 100 + 0.5)))
+	local winBlack = math.max(0, 100 - drawProb - winWhite)
+	local threatsSide = M.findThreats(pos, pos.side)
+	local hangingCnt = 0
+	for i = 1, #threatsSide do
+		if threatsSide[i].hanging then hangingCnt = hangingCnt + 1 end
+	end
+	return {
+		whiteCp = whiteCp,
+		materialDiff = wMat - bMat,
+		centerDiff = wCenter - bCenter,
+		legalMoves = legalCnt,
+		hangingCount = hangingCnt,
+		threats = threatsSide,
+		wdl = { white = winWhite, draw = drawProb, black = winBlack },
+	}
 end
 
 return M
@@ -5397,6 +5575,144 @@ function M.importPGN(pgn)
 		headers = headers,
 		result = result or headers.Result,
 		startFEN = headers.FEN,
+	}
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.gauntlet
+-- ==========================================================================
+__CHESS_MODULES["src.core.gauntlet"] = function(require)
+--!optimize 2
+-- src/core/gauntlet.lua
+-- 7-Stage Bot Ladder Gauntlet Campaign & Anti-Blunder Guard Trainer Helper.
+local M = {}
+
+M.STAGES = {
+	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~850)",         medal = "Bronze" },
+	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1200)",       medal = "Bronze+" },
+	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1550)",       medal = "Silver" },
+	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1750)",        medal = "Gold" },
+	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1850)",      medal = "Platinum" },
+	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~1950+)",     medal = "Diamond" },
+	{ order = 7, kind = "coach", id = "rex",   name = "Final Boss: Coach Rex (1950+)", medal = "Grandmaster Crown" },
+}
+
+function M.defaultData()
+	return {
+		stage = 1,
+		cleared = {},
+		wins = 0,
+		attempts = 0,
+		crownEarned = false,
+	}
+end
+
+function M.normalize(raw)
+	local d = M.defaultData()
+	if type(raw) == "table" then
+		if type(raw.stage) == "number" then d.stage = math.max(1, math.min(#M.STAGES, math.floor(raw.stage))) end
+		if type(raw.wins) == "number" then d.wins = raw.wins end
+		if type(raw.attempts) == "number" then d.attempts = raw.attempts end
+		if raw.crownEarned == true then d.crownEarned = true end
+		if type(raw.cleared) == "table" then
+			for k, v in pairs(raw.cleared) do
+				if v then d.cleared[k] = true end
+			end
+		end
+	end
+	return d
+end
+
+function M.currentStage(data)
+	local d = M.normalize(data)
+	return M.STAGES[d.stage] or M.STAGES[1]
+end
+
+function M.recordOutcome(data, stageId, won)
+	local d = M.normalize(data)
+	d.attempts = (d.attempts or 0) + 1
+	if won then
+		d.wins = (d.wins or 0) + 1
+		d.cleared[stageId] = true
+		local clearedCount = 0
+		for i = 1, #M.STAGES do
+			if d.cleared[M.STAGES[i].id] then clearedCount = clearedCount + 1 end
+		end
+		if clearedCount >= #M.STAGES then
+			d.crownEarned = true
+			d.stage = #M.STAGES
+		else
+			for i = 1, #M.STAGES do
+				if not d.cleared[M.STAGES[i].id] then
+					d.stage = i
+					break
+				end
+			end
+		end
+	end
+	return d
+end
+
+function M.summary(data)
+	local d = M.normalize(data)
+	local cleared = 0
+	for i = 1, #M.STAGES do
+		if d.cleared[M.STAGES[i].id] then cleared = cleared + 1 end
+	end
+	return {
+		clearedCount = cleared,
+		totalStages = #M.STAGES,
+		current = M.currentStage(d),
+		crownEarned = d.crownEarned == true,
+		wins = d.wins or 0,
+		attempts = d.attempts or 0,
+	}
+end
+
+-- Anti-Blunder Guard: quickly checks if a human move drops >= threshold cp or misses Mate-in-1.
+function M.checkBlunder(Engine, prePos, move, postPos, opts)
+	opts = opts or {}
+	local threshold = tonumber(opts.thresholdCp) or 250
+	if not Engine or not prePos or not move or not postPos then
+		return { dangerous = false }
+	end
+	local stAfter = Engine.gameStatus(postPos, opts.repCounts)
+	if stAfter == "checkmate" then
+		return { dangerous = false }
+	end
+	local preAna = Engine.analyze(prePos, {
+		maxDepth = opts.maxDepth or 3,
+		timeLimit = opts.timeLimit or 0.12,
+		maxNodes = opts.maxNodes or 4000,
+		weights = opts.weights,
+	})
+	if not preAna or not preAna.bestMove then
+		return { dangerous = false }
+	end
+	if preAna.bestMove.from == move.from and preAna.bestMove.to == move.to and preAna.bestMove.promo == move.promo then
+		return { dangerous = false }
+	end
+	local postAna = Engine.analyze(postPos, {
+		maxDepth = math.max(2, (opts.maxDepth or 3) - 1),
+		timeLimit = opts.timeLimit or 0.10,
+		maxNodes = opts.maxNodes or 3500,
+		weights = opts.weights,
+	})
+	local beforeCp = preAna.score or 0
+	local afterCp = -(postAna and postAna.score or 0)
+	local drop = beforeCp - afterCp
+	local missedMate = (beforeCp >= 900000 and afterCp < 900000)
+	local dangerous = missedMate or (drop >= threshold and afterCp < 400)
+	return {
+		dangerous = dangerous,
+		dropCp = math.max(0, drop),
+		missedMate = missedMate,
+		bestSAN = preAna.bestSAN,
+		bestUCI = preAna.bestUCI,
+		afterCp = afterCp,
 	}
 end
 
@@ -5965,6 +6281,116 @@ local STAGES = {
 				traps = {
 					e5e6 = "Careful! Pushing e6+ without clearing the 7th rank allows 1...Ke7 -> stalemate/draw! Step to d6 or f6 first!",
 				},
+			},
+		},
+	},
+	{
+		id = "zwischenzug",
+		unit = "tactics",
+		order = 17,
+		title = "Zwischenzug (In-Between Move)",
+		subtitle = "Insert a stronger check or threat before recapturing!",
+		intro = "Before automatically recapturing a piece, always ask: do I have an in-between check or mate threat that gains a huge tempo?",
+		steps = {
+			{
+				title = "Throw In the In-Between Check!",
+				kind = "move",
+				fen = "4r1k1/5ppp/8/8/8/2Q5/5PPP/4R1K1 w - - 0 1",
+				acceptMoves = { "e1e8", "c3e5" },
+				goal = "Seize the back rank immediately instead of passive play!",
+				explain = "1. Rxe8# delivers instant checkmate on the back rank! Checking first changes everything.",
+				hintSquare = "e1",
+				hintArrow = "e1e8",
+			},
+			{
+				title = "Deflect Before Recapturing",
+				kind = "sequence",
+				fen = "3r2k1/5ppp/8/4Q3/8/8/5PPP/4R1K1 w - - 0 1",
+				line = { "e5e8", "d8e8", "e1e8" },
+				goal = "Sacrifice the Queen to drag the defender away from the back rank, then mate!",
+				explain = "1. Qe8+ Rxe8 2. Rxe8#! Always check forcing moves first!",
+				hintSquare = "e5",
+				hintArrow = "e5e8",
+			},
+		},
+	},
+	{
+		id = "rule_of_square",
+		unit = "tactics",
+		order = 18,
+		title = "Passed Pawns & The Square Rule",
+		subtitle = "Race to Queen or intercept a runaway pawn!",
+		intro = "Count the squares from a passed pawn to its promotion square: if the enemy King can step inside that square, it catches the pawn; if not, push and promote!",
+		steps = {
+			{
+				title = "Push Outside the Square!",
+				kind = "move",
+				fen = "8/8/8/P7/8/8/4k3/7K w - - 0 1",
+				acceptMoves = { "a5a6" },
+				goal = "Your a5 pawn needs 3 steps to reach a8 — Black's King on e2 is way outside the square! Push it!",
+				explain = "1. a6 runs straight to a8! Never waste King moves when a passed pawn cannot be caught.",
+				hintSquare = "a5",
+				hintArrow = "a5a6",
+			},
+			{
+				title = "Build the Pawn Breakthrough",
+				kind = "move",
+				fen = "8/5ppp/8/5PPP/8/8/7k/5K2 w - - 0 1",
+				acceptMoves = { "g5g6" },
+				goal = "3 pawns face 3 pawns — play the classic 1. g6 breakthrough sacrifice to force promotion!",
+				explain = "After 1. g6! fxg6 2. h6! (or hxg6 2. f6!) one pawn breaks through unavoidably!",
+				hintSquare = "g5",
+				hintArrow = "g5g6",
+			},
+		},
+	},
+	{
+		id = "rook_seventh",
+		unit = "tactics",
+		order = 19,
+		title = "Pigs on the Seventh Rank",
+		subtitle = "Invade the 7th rank with your Rooks to paralyze the enemy!",
+		intro = "A Rook on the 7th rank traps the enemy King on the back rank and attacks every unmoved pawn horizontally.",
+		steps = {
+			{
+				title = "Invade with Tempo",
+				kind = "move",
+				fen = "6k1/5ppp/8/8/8/8/1R6/5RK1 w - - 0 1",
+				acceptMoves = { "b2b7" },
+				goal = "Your Rook is already on the open b-file — crash onto the 7th rank to freeze Black's King and eye f7!",
+				explain = "1. Rb7 pins down f7 and sets up lethal double-Rook threats on the 7th rank!",
+				hintSquare = "b2",
+				hintArrow = "b2b7",
+			},
+			{
+				title = "Double Rook Guillotine",
+				kind = "move",
+				fen = "5k2/R7/8/8/8/8/1R6/6K1 w - - 0 1",
+				acceptMoves = { "b2b8" },
+				goal = "Ra7 already traps Black's King on the 8th rank! Deliver the finishing Ladder Checkmate!",
+				explain = "1. Rb8# seals every escape square cleanly!",
+				hintSquare = "b2",
+				hintArrow = "b2b8",
+			},
+		},
+	},
+	{
+		id = "deflection_mastery",
+		unit = "tactics",
+		order = 20,
+		title = "Deflection & Overloading",
+		subtitle = "Pull the overworked defender off its post!",
+		intro = "When one enemy piece is doing two defensive jobs at once, hit one target to overload it and collapse the defense!",
+		steps = {
+			{
+				title = "Pull the Defender Off d8",
+				kind = "sequence",
+				fen = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w - - 0 1",
+				line = { "b3b8", "d7b8", "d1d8" },
+				goal = "Black's d7 Knight guards d8! Recreate Paul Morphy's 1858 Opera House finish in 2 moves!",
+				explain = "1. Qb8+!! Nxb8 2. Rd8# — one of the most famous deflections in chess history!",
+				hintSquare = "b3",
+				hintArrow = "b3b8",
 			},
 		},
 	},
@@ -6565,6 +6991,46 @@ local RAW_LINES = {
 	{ "A20", "English: Reversed Sicilian", "c2c4 e7e5" },
 	{ "A22", "English: Bremen / Carls-Bremen", "c2c4 e7e5 b1c3 g8f6" },
 	{ "A30", "English: Symmetrical Variation", "c2c4 c7c5" },
+
+	-- =========================================================================
+	-- Extended Grandmaster Theory Expansion (35+ Deep Variations)
+	-- =========================================================================
+	{ "C65", "Ruy Lopez: Berlin Wall Endgame", "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f6e4 d2d4 e4d6 b5c6 d7c6 d4e5 d6f5 d1d8 e8d8" },
+	{ "C78", "Ruy Lopez: Arkhangelsk Variation", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 b7b5 a4b3 c8b7" },
+	{ "C86", "Ruy Lopez: Worrall Attack", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 d1e2" },
+	{ "C92", "Ruy Lopez: Zaitsev System", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c8b7" },
+	{ "C95", "Ruy Lopez: Breyer Variation", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6b8" },
+	{ "C98", "Ruy Lopez: Chigorin Closed", "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 d2d4 d8c7" },
+	{ "C42", "Petrov: Stafford Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 b8c6" },
+	{ "C42", "Petrov: Cochrane Gambit", "e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f7" },
+	{ "B22", "Sicilian: Alapin Variation", "e2e4 c7c5 c2c3" },
+	{ "B23", "Sicilian: Grand Prix Attack", "e2e4 c7c5 b1c3 b8c6 f2f4" },
+	{ "B30", "Sicilian: Rossolimo Attack", "e2e4 c7c5 g1f3 b8c6 f1b5" },
+	{ "B33", "Sicilian: Sveshnikov Variation", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5" },
+	{ "B32", "Sicilian: Kalashnikov Variation", "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 e7e5" },
+	{ "B41", "Sicilian: Kan / Paulsen", "e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 a7a6" },
+	{ "B47", "Sicilian: Taimanov Bastion", "e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4 b8c6 b1c3 d8c7" },
+	{ "B52", "Sicilian: Moscow Check", "e2e4 c7c5 g1f3 d7d6 f1b5 c8d7" },
+	{ "B63", "Sicilian: Richter-Rauzer Attack", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 b8c6 c1g5" },
+	{ "B96", "Sicilian: Najdorf Polugaevsky", "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6 c1g5 e7e6 f2f4 b7b5" },
+	{ "B12", "Caro-Kann: Fantasy Variation", "e2e4 c7c6 d2d4 d7d5 f2f3" },
+	{ "B13", "Caro-Kann: Panov-Botvinnik Attack", "e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 c2c4" },
+	{ "B18", "Caro-Kann: Classical Mainline", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5" },
+	{ "C03", "French: Tarrasch System", "e2e4 e7e6 d2d4 d7d5 b1d2" },
+	{ "C10", "French: Rubinstein Variation", "e2e4 e7e6 d2d4 d7d5 b1c3 d5e4" },
+	{ "C11", "French: Classical Burn / Steinitz", "e2e4 e7e6 d2d4 d7d5 b1c3 g8f6" },
+	{ "C18", "French: Winawer Poisoned Pawn", "e2e4 e7e6 d2d4 d7d5 b1c3 f8b4 e4e5 c7c5 a2a3 b4c3 b2c3 g8e7 d1g4" },
+	{ "D11", "Slav: Breyer / Chameleon", "d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 e2e3" },
+	{ "D15", "Slav: Chebanenko (4...a6)", "d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 a7a6" },
+	{ "D37", "QGD: 5.Bf4 Classical", "d2d4 d7d5 c2c4 e7e6 g1f3 g8f6 b1c3 f8e7 c1f4" },
+	{ "D78", "Grunfeld: Russian System", "d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 g1f3 f8g7 d1b3" },
+	{ "D90", "Grunfeld: Three Knights / Bf4", "d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 g1f3 f8g7 c1f4" },
+	{ "E04", "Catalan: Open Mainline", "d2d4 g8f6 c2c4 e7e6 g2g3 d7d5 f1g2 d5c4 g1f3" },
+	{ "E30", "Nimzo-Indian: Leningrad", "d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 c1g5" },
+	{ "E46", "Nimzo-Indian: Reshevsky / O-O", "d2d4 g8f6 c2c4 e7e6 b1c3 f8b4 e2e3 e8g8" },
+	{ "E97", "King's Indian: Mar del Plata", "d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8 f1e2 e7e5 e1g1 b8c6 d4d5 c6e7" },
+	{ "A70", "Modern Benoni: Classical", "d2d4 g8f6 c2c4 c7c5 d4d5 e7e6 b1c3 e6d5 c4d5 d7d6 e2e4 g7g6" },
+	{ "A90", "Dutch: Stonewall Formation", "d2d4 f7f5 c2c4 e7e6 g2g3 g8f6 f1g2 d7d5" },
 }
 
 local INDEX = nil
@@ -6714,6 +7180,10 @@ M.ACHIEVEMENTS = {
 	{ id = "endgame_tech",   name = "Endgame Maestro",   desc = "Win an Endgame Drill" },
 	{ id = "marathon",       name = "Marathon Battle",   desc = "Finish a game lasting 40+ plies" },
 	{ id = "blindfold_ace",  name = "Third Eye",         desc = "Win a game with Blindfold Mode active" },
+	{ id = "gauntlet_champ", name = "Gauntlet Champion", desc = "Earn the Grandmaster Crown across all 7 Gauntlet stages" },
+	{ id = "master_scholar", name = "Master Annotator",  desc = "Study an Immortal Master Study or save your own chapter" },
+	{ id = "chess960_win",   name = "Fischer Random Ace",desc = "Win a Chess960 / Custom Variant match" },
+	{ id = "tactician_25",   name = "Puzzle Centurion",  desc = "Solve 25+ tactical puzzles total" },
 }
 
 local ACH_BY_ID = {}
@@ -6867,6 +7337,10 @@ function M.evaluateAchievements(profile, ctx)
 	try("endgame_tech", ctx.endgameWon == true)
 	try("marathon", (tonumber(ctx.plyCount) or 0) >= 40)
 	try("blindfold_ace", ctx.outcome == "win" and ctx.blindfold == true)
+	try("gauntlet_champ", ctx.gauntletCrown == true)
+	try("master_scholar", ctx.studyOpened == true)
+	try("chess960_win", ctx.outcome == "win" and ctx.variantId ~= nil and ctx.variantId ~= "standard")
+	try("tactician_25", (p.puzzlesSolved or 0) >= 25)
 
 	return p, newly
 end
@@ -7130,6 +7604,166 @@ local PUZZLES = {
 		fen = "2r3k1/5ppp/8/8/8/4Q3/5PPP/4R1K1 w - - 0 1",
 		line = { "e3e8", "c8e8", "e1e8" },
 	},
+	{
+		id = "arabian_clean_m2",
+		title = "Arabian Rook & Knight Mate",
+		theme = "Checkmate Pattern",
+		rating = 960,
+		fen = "6rk/6pp/5N2/8/8/8/7R/6K1 w - - 0 1",
+		line = { "h2h7" },
+	},
+	{
+		id = "ladder_mate_m1",
+		title = "Two-Rook Ladder Finale",
+		theme = "Mate in 1",
+		rating = 820,
+		fen = "5k2/R7/8/8/8/8/1R6/6K1 w - - 0 1",
+		line = { "b2b8" },
+	},
+	{
+		id = "epaulette_m1_clean",
+		title = "Epaulette Checkmate",
+		theme = "Checkmate Pattern",
+		rating = 980,
+		fen = "3rkr2/8/8/8/8/4Q3/8/6K1 w - - 0 1",
+		line = { "e3e6" },
+	},
+	{
+		id = "hook_m2_clean",
+		title = "Hook Checkmate Pattern",
+		theme = "Checkmate Pattern",
+		rating = 1040,
+		fen = "5rk1/5p2/5N2/6P1/8/8/7R/6K1 w - - 0 1",
+		line = { "h2h7" },
+	},
+	{
+		id = "smothered_king_box_m2",
+		title = "Corner Rook & Knight Box",
+		theme = "Checkmate Pattern",
+		rating = 1060,
+		fen = "7k/5Kpp/8/6N1/8/8/8/7R w - - 0 1",
+		line = { "h1h7" },
+	},
+	{
+		id = "double_bishop_disc_m1",
+		title = "King Discovery Checkmate",
+		theme = "Discovered Check",
+		rating = 1140,
+		fen = "7k/8/5K2/8/2B5/8/1B6/8 w - - 0 1",
+		line = { "f6g6" },
+	},
+	{
+		id = "x_ray_backrank_m2",
+		title = "X-Ray Queen Battery Mate",
+		theme = "X-Ray Attack",
+		rating = 1100,
+		fen = "3r2k1/5ppp/8/8/8/8/3Q4/3R2K1 w - - 0 1",
+		line = { "d2d8" },
+	},
+	{
+		id = "greco_battery_m1",
+		title = "Greco Bishop-Queen Battery",
+		theme = "Mate in 1",
+		rating = 1020,
+		fen = "5r1k/5ppp/8/8/3Q4/2B5/8/6K1 w - - 0 1",
+		line = { "d4g7" },
+	},
+	{
+		id = "royal_fork_c7",
+		title = "Knight Royal Fork",
+		theme = "Fork",
+		rating = 1180,
+		fen = "q3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+		line = { "d5c7", "e8d7", "c7a8" },
+	},
+	{
+		id = "queen_diag_skewer",
+		title = "Diagonal Skewer Wins Rook",
+		theme = "Skewer",
+		rating = 1220,
+		fen = "7r/8/8/4k3/8/8/8/2Q3K1 w - - 0 1",
+		line = { "c1b2", "e5e6", "b2h8" },
+	},
+	{
+		id = "discover_check_win_r",
+		title = "Absolute Pin on the d-File",
+		theme = "Pin",
+		rating = 1260,
+		fen = "4k3/3r4/8/8/8/3B4/3R4/6K1 w - - 0 1",
+		line = { "d3b5" },
+	},
+	{
+		id = "fork_bishop_m2",
+		title = "Queen Check Fork Wins Bishop",
+		theme = "Double Attack",
+		rating = 1300,
+		fen = "4k3/8/8/3b4/8/2Q5/8/6K1 w - - 0 1",
+		line = { "c3e5", "e8f7", "e5d5" },
+	},
+	{
+		id = "fork_deflect_m2",
+		title = "Knight Fork Deflection",
+		theme = "Deflection",
+		rating = 1420,
+		fen = "4r1k1/5ppp/8/8/4N3/8/4R3/4R1K1 w - - 0 1",
+		line = { "e4f6", "g7f6", "e2e8" },
+	},
+	{
+		id = "damiano_m2_exact",
+		title = "Damiano's Checkmate M2",
+		theme = "Checkmate Pattern",
+		rating = 1480,
+		fen = "4r1k1/5p2/6P1/7Q/8/8/8/6K1 w - - 0 1",
+		line = { "h5h7", "g8f8", "h7f7" },
+	},
+	{
+		id = "legal_mate_m2",
+		title = "Legal's Classic Trap Mate",
+		theme = "Checkmate Pattern",
+		rating = 1520,
+		fen = "r2qkbnr/ppp2ppp/2np4/4N3/2B1P1b1/2N5/PPPP1PPP/R1BQK2R w KQkq - 0 1",
+		line = { "c4f7", "e8e7", "c3d5" },
+	},
+	{
+		id = "boden_q_sac_m2",
+		title = "Boden's Criss-Cross Sacrifice",
+		theme = "Queen Sacrifice",
+		rating = 1600,
+		fen = "2kr4/pp1n4/2p5/8/5B2/2QB4/PPP5/4K3 w - - 0 1",
+		line = { "c3c6", "b7c6", "d3a6" },
+	},
+	{
+		id = "morphy_real_opera_m2",
+		title = "Morphy's Opera Finale (1858)",
+		theme = "Queen Sacrifice",
+		rating = 1640,
+		fen = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w - - 0 1",
+		line = { "b3b8", "d7b8", "d1d8" },
+	},
+	{
+		id = "underpromo_rook_stlm",
+		title = "Stalemate-Avoidance Rook Promo",
+		theme = "Underpromotion",
+		rating = 1720,
+		fen = "8/2P5/2K5/k7/p7/P1P5/8/8 w - - 0 1",
+		line = { "c7c8r", "a5a6", "c8a8" },
+	},
+	{
+		id = "promo_rook_combo",
+		title = "Promotion Decoy Mate in 3",
+		theme = "Mate in 3",
+		rating = 1760,
+		fen = "5rk1/4P3/5K2/8/8/8/8/4R3 w - - 0 1",
+		line = { "e7f8q", "g8f8", "f6g6", "f8g8", "e1e8" },
+	},
+	{
+		id = "black_rank_windmill",
+		title = "Seventh-Rank Windmill Combo",
+		theme = "Windmill",
+		rating = 1820,
+		fen = "5rk1/5ppp/8/8/8/2B5/6R1/6K1 w - - 0 1",
+		line = { "g2g7", "g8h8", "g7f7", "h8g8", "f7g7" },
+	},
 }
 
 local ENDGAMES = {
@@ -7194,7 +7828,7 @@ local ENDGAMES = {
 		title = "Three-Pawn Breakthrough",
 		category = "Pawn Endgame",
 		goal = "Sacrifice to Force Promotion",
-		fen = "8/5ppp/8/5PPP/8/8/6k1/6K1 w - - 0 1",
+		fen = "8/5ppp/8/5PPP/8/8/7k/5K2 w - - 0 1",
 	},
 	{
 		id = "ocb_fortress",
@@ -7202,6 +7836,34 @@ local ENDGAMES = {
 		category = "Bishop Endgame",
 		goal = "Blockade Pawns & Hold Draw as Black",
 		fen = "8/4k3/8/2b1PP2/4K3/8/4B3/8 b - - 0 1",
+	},
+	{
+		id = "kbn_vs_k",
+		title = "Bishop & Knight Corner Mate",
+		category = "Master Mate",
+		goal = "Drive Enemy King to Matching Corner",
+		fen = "8/8/8/3k4/8/3K4/3BN3/8 w - - 0 1",
+	},
+	{
+		id = "wrong_rook_pawn",
+		title = "Wrong-Colored Bishop + h-Pawn Draw",
+		category = "Fortress Hold",
+		goal = "Reach h8 Corner Fortress as Black",
+		fen = "7k/8/5K2/7P/8/4B3/8/8 b - - 0 1",
+	},
+	{
+		id = "vancura_hold",
+		title = "Vancura Rook Side-Checks",
+		category = "Rook Endgame",
+		goal = "Harass a6-Pawn From Side as Black",
+		fen = "r7/8/P4k2/8/1K6/R7/8/8 b - - 0 1",
+	},
+	{
+		id = "queen_vs_rook_fort",
+		title = "Philidor Queen vs Rook Endgame",
+		category = "Master Endgame",
+		goal = "Separate King & Rook to Win as White",
+		fen = "4k3/4r3/8/4K3/8/3Q4/8/8 w - - 0 1",
 	},
 }
 
@@ -8069,6 +8731,132 @@ local COURSES = {
 					{ uci = "d7d6", cue = "Support a future ...e5 break (or ...c5) while keeping your pieces coordinated!", plan = "4...d6 holds e5.", hint = "Support e5 with d6." },
 					{ uci = "g1f3", plan = "White develops." },
 					{ uci = "e8g8", cue = "Castle to safety, ready to strike with ...c5 or ...Nbd7-e5!", plan = "5...O-O reaches a healthy King's Indian setup (~+0.4 balanced).", hint = "Castle kingside." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 11. CATALAN OPENING (White)
+	-- =========================================================================
+	{
+		id = "catalan",
+		eco = "E00-E09",
+		name = "Catalan Opening (Fianchetto Squeeze)",
+		side = B.WHITE,
+		tag = "Grandmaster · Positional Squeeze",
+		summary = "Combine 1. d4 2. c4 with a radiant g2 Bishop pressuring Black's entire queenside along the long diagonal.",
+		blueprint = {
+			pawnStructure = "Push d4 + c4 + g3; play e4 when Black surrenders the center, or target c7/b7 with Ne5 + Bg2.",
+			kingSafety = "Castle early (O-O) behind your safe fianchettoed g2 Bishop.",
+			bestPiece = "Your g2 'Catalan Dragon' Bishop — it controls b7/a8 and often outlasts every opponent minor piece!",
+			middlegamePlan = "If Black takes ...dxc4, win it back harmoniously with Qa4+ / Qxc4 or Ne5. If Closed, expand with e4 or b3-Bb2.",
+			watchOut = "In Open Catalan (...dxc4), don't panic to grab c4 immediately — finish development first!",
+			tabiya = "d2d4 g8f6 c2c4 e7e6 g2g3",
+			cueArrows = { "g2b7", "d1a4", "e2e4", "g1f3" },
+			cueSquares = { "g2", "d4", "c4" },
+		},
+		lines = {
+			{
+				id = "catalan_open",
+				name = "Open Catalan (4...dxc4)",
+				moves = {
+					{ uci = "d2d4", cue = "Claim the center with your Queen's pawn.", plan = "1. d4 seizes d4 and e5.", hint = "Push the d-pawn two squares." },
+					{ uci = "g8f6", plan = "Black develops and stops 2. e4." },
+					{ uci = "c2c4", cue = "Expand on the queenside and challenge d5.", plan = "2. c4 grabs space.", hint = "Push c2-c4." },
+					{ uci = "e7e6", plan = "Black prepares ...d5 and ...Be7." },
+					{ uci = "g2g3", cue = "Prepare to fianchetto your light-squared Bishop onto the unstoppable a8-h1 diagonal!", plan = "3. g3 launches the Catalan.", hint = "Push g2-g3." },
+					{ uci = "d7d5", plan = "Black fights for d5." },
+					{ uci = "f1g2", cue = "Place your Bishop on g2 aiming directly down toward c6 and b7.", plan = "4. Bg2 pins down Black's queenside development.", hint = "Fianchetto your Bishop to g2." },
+					{ uci = "d5c4", plan = "BRANCH! Black plays Open Catalan (4...dxc4) grabbing the pawn." },
+					{ uci = "g1f3", cue = "Stay calm! Develop Nf3 first to prepare castling — Black cannot hold c4 for long.", plan = "5. Nf3 prevents ...Nc6/e5 tricks and gets ready to castle.", hint = "Develop your kingside Knight." },
+					{ uci = "f8e7", plan = "Black develops." },
+					{ uci = "e1g1", cue = "Tuck your King safely away before reclaiming c4 with Qc2 or Na3.", plan = "6. O-O reaches the elite Grandmaster Open Catalan setup.", hint = "Castle kingside." },
+				},
+			},
+			{
+				id = "catalan_closed",
+				name = "Closed Catalan (4...Be7)",
+				moves = {
+					{ uci = "d2d4", cue = "Open with d4.", plan = "1. d4.", hint = "Push d4." },
+					{ uci = "g8f6", plan = "Black plays Nf6." },
+					{ uci = "c2c4", cue = "Expand with c4.", plan = "2. c4.", hint = "Push c4." },
+					{ uci = "e7e6", plan = "Black holds solidly." },
+					{ uci = "g2g3", cue = "Launch the Catalan fianchetto.", plan = "3. g3.", hint = "Push g3." },
+					{ uci = "d7d5", plan = "Black stakes out d5." },
+					{ uci = "f1g2", cue = "Place the Dragon Bishop on g2.", plan = "4. Bg2.", hint = "Bishop to g2." },
+					{ uci = "f8e7", plan = "BRANCH! Black keeps the center tense with 4...Be7 (Closed Catalan)." },
+					{ uci = "g1f3", cue = "Develop smoothly toward O-O while eyeing e5.", plan = "5. Nf3 keeps full central flexibility.", hint = "Develop Knight to f3." },
+					{ uci = "e8g8", plan = "Black castles." },
+					{ uci = "e1g1", cue = "Castle kingside to complete the Catalan fortress — next aim for Qc2, Nbd2, and b3!", plan = "6. O-O secures your King with lasting long-term pressure.", hint = "Castle kingside." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 12. SICILIAN SVESHNIKOV (Black)
+	-- =========================================================================
+	{
+		id = "sveshnikov",
+		eco = "B33",
+		name = "Sicilian Sveshnikov (Dynamic Counterattack)",
+		side = B.BLACK,
+		tag = "Sharp · Dynamic Counterplay",
+		summary = "Shock White with 5...e5!, accepting a backward d6 pawn in exchange for rapid piece play, the Bishop pair, and ...f5!",
+		blueprint = {
+			pawnStructure = "Play ...e5 to kick White's d4 Knight off the center, accept the d5 hole temporarily, and break with ...f5!",
+			kingSafety = "Castle kingside (O-O) after 6...d6 and 7...Be7, or challenge f3 directly with ...Bxf3.",
+			bestPiece = "Your dark-squared Bishop on g5/f8 and your ...f5 pawn break tearing open the kingside!",
+			middlegamePlan = "After 6. Ndb5 d6 7. Bg5 a6 8. Na3 b5 9. Nd5 Be7 10. Bxf6 Bxf6 11. c3 Bg5, fight for d5 and prepare ...f5!",
+			watchOut = "Never let White cement a permanent Knight on d5 unchallenged — trade it or drive it away with ...Nxd5 / ...Be6 / ...Bg5!",
+			tabiya = "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5",
+			cueArrows = { "e7e5", "a7a6", "b7b5", "f7f5" },
+			cueSquares = { "e5", "d4", "f5" },
+		},
+		lines = {
+			{
+				id = "sveshnikov_main",
+				name = "9. Nd5 Be7 Mainline",
+				moves = {
+					{ uci = "e2e4", plan = "White opens with e4." },
+					{ uci = "c7c5", cue = "Challenge d4 asymmetrically with the Sicilian!", plan = "1...c5 fights for d4.", hint = "Push c7-c5." },
+					{ uci = "g1f3", plan = "White develops." },
+					{ uci = "b8c6", cue = "Control d4 and prepare 5...e5!", plan = "2...Nc6 fights for central dark squares.", hint = "Knight to c6." },
+					{ uci = "d2d4", plan = "White opens the center." },
+					{ uci = "c5d4", cue = "Trade the wing c-pawn for White's central d-pawn.", plan = "3...cxd4 nets a half-open c-file.", hint = "Capture on d4." },
+					{ uci = "f3d4", plan = "White recaptures." },
+					{ uci = "g8f6", cue = "Attack e4 with tempo to force White's Knight to c3!", plan = "4...Nf6 attacks e4.", hint = "Develop Knight to f6." },
+					{ uci = "b1c3", plan = "White defends e4." },
+					{ uci = "e7e5", cue = "The signature Sveshnikov shock! Kick White's d4 Knight immediately!", plan = "5...e5! gains space and forces 6. Ndb5 into the sideline.", hint = "Strike the Knight with e7-e5!" },
+					{ uci = "d4b5", plan = "White jumps toward d6." },
+					{ uci = "d7d6", cue = "Stop Nd6+ cold and open your c8 Bishop!", plan = "6...d6 blocks d6 and frees Bc8.", hint = "Defend c5/d6 with d7-d6." },
+					{ uci = "c1g5", plan = "White pins f6 to seize d5." },
+					{ uci = "a7a6", cue = "Kick the annoying b5 Knight back to the rim!", plan = "7...a6 drives White's Knight to a3.", hint = "Kick the Knight with a7-a6." },
+					{ uci = "b5a3", plan = "White's Knight retreats to a3." },
+					{ uci = "b7b5", cue = "Seize huge queenside space and lock the a3 Knight out of c4!", plan = "8...b5 dominates the queenside and threatens ...b4.", hint = "Expand with b7-b5!" },
+				},
+			},
+			{
+				id = "sveshnikov_bxf6",
+				name = "9. Bxf6 g6 Sharp Line",
+				moves = {
+					{ uci = "e2e4", plan = "White plays 1. e4." },
+					{ uci = "c7c5", cue = "Sicilian counterattack.", plan = "1...c5.", hint = "Push c5." },
+					{ uci = "g1f3", plan = "2. Nf3." },
+					{ uci = "b8c6", cue = "Develop Nc6.", plan = "2...Nc6.", hint = "Knight to c6." },
+					{ uci = "d2d4", plan = "3. d4." },
+					{ uci = "c5d4", cue = "Trade on d4.", plan = "3...cxd4.", hint = "Capture d4." },
+					{ uci = "f3d4", plan = "White retakes." },
+					{ uci = "g8f6", cue = "Hit e4 immediately.", plan = "4...Nf6.", hint = "Knight to f6." },
+					{ uci = "b1c3", plan = "White defends e4." },
+					{ uci = "e7e5", cue = "Strike with the Sveshnikov ...e5!", plan = "5...e5!", hint = "Push e7-e5." },
+					{ uci = "d4b5", plan = "White hits d6." },
+					{ uci = "d7d6", cue = "Shut down d6.", plan = "6...d6.", hint = "Push d7-d6." },
+					{ uci = "c1g5", plan = "White pins f6." },
+					{ uci = "a7a6", cue = "Chase the Knight back to a3.", plan = "7...a6.", hint = "Push a7-a6." },
+					{ uci = "g5f6", plan = "BRANCH! White tries 8. Bxf6 first before retreating Na3." },
+					{ uci = "g7f6", cue = "Recapture with the g-pawn — prepare ...f5 and claim the Bishop pair!", plan = "8...gxf6! fights for the open g-file and dynamic ...f5 counterplay!", hint = "Capture on f6 with your g-pawn." },
 				},
 			},
 		},
@@ -9005,6 +9793,266 @@ M.moveKey = moveKey
 M.genCaptures = genCaptures
 M.orderMoves = scoreMoves
 M.MATE = MATE
+return M
+end
+
+-- ==========================================================================
+-- src.core.studies
+-- ==========================================================================
+__CHESS_MODULES["src.core.studies"] = function(require)
+--!optimize 2
+-- src/core/studies.lua
+-- Curated Annotated Master Studies, Vault-Persisted User Study Chapters,
+-- and Interactive Board Editor / Custom FEN Builder & Legality Validator.
+local B = require("src.core.board")
+local FEN = require("src.core.fen")
+
+local M = {}
+
+local PIECE_TO_CHAR = {
+	[1] = "P", [2] = "N", [3] = "B", [4] = "R", [5] = "Q", [6] = "K",
+	[-1] = "p", [-2] = "n", [-3] = "b", [-4] = "r", [-5] = "q", [-6] = "k",
+}
+
+-- 5 Famous Annotated Master Studies (100% legal UCI sequences + ply commentary).
+M.MASTER_STUDIES = {
+	{
+		id = "opera_morphy_1858",
+		title = "The Opera Game (Morphy vs Allies, 1858)",
+		subtitle = "Rapid development, open files & Queen sacrifice finish",
+		uciLine = "e2e4 e7e5 g1f3 d7d6 d2d4 c8g4 d4e5 g4f3 d1f3 d6e5 f1c4 g8f6 f3b3 d8e7 b1c3 c7c6 c1g5 b7b5 c3b5 c6b5 c4b5 b8d7 e1c1 a8d8 d1d7 d8d7 h1d1 e7e6 b5d7 f6d7 b3b8 d7b8 d1d8",
+		notes = {
+			[1] = "White claims the center immediately.",
+			[6] = "3...Bg4 fights for the pin, allowing Morphy to seize a huge lead in development.",
+			[19] = "10. Nxb5!! sacrifices a Knight to shred Black's queenside and pin the d7 Knight.",
+			[23] = "12. O-O-O brings the final Rook straight onto the open d-file with tempo.",
+			[31] = "16. Qb8+!! deflects Black's last defender on d7.",
+			[33] = "17. Rd8# — The iconic Opera Mate!",
+		},
+	},
+	{
+		id = "legal_trap_classic",
+		title = "Legal's Mate (Paris, 1750)",
+		subtitle = "Ignoring the pin to unleash a deadly minor-piece checkmate",
+		uciLine = "e2e4 e7e5 g1f3 d7d6 f1c4 c8g4 b1c3 b8c6 f3e5 g4d1 c4f7 e8e7 c3d5",
+		notes = {
+			[9] = "5. Nxe5!! sacrifices the Queen to exploit Black's exposed f7 square and uncastled King.",
+			[10] = "5...Bxd1 falls right into the forced mate-in-2!",
+			[11] = "6. Bxf7+ drives the King onto e7.",
+			[13] = "7. Nd5# — Pure coordination with two Knights and a Bishop.",
+		},
+	},
+	{
+		id = "scholars_refutation",
+		title = "Scholar's Trap & Crisp Refutation",
+		subtitle = "How aggressive early Queen sorties lose tempo against calm development",
+		uciLine = "e2e4 e7e5 d1h5 b8c6 f1c4 g7g6 h5f3 g8f6 g1e2 f8g7 e1g1 d7d6 d2d3 c8g4",
+		notes = {
+			[3] = "2. Qh5 looks menacing but leaves the Queen vulnerable to development with tempo.",
+			[6] = "3...g6 kicks the Queen cleanly without allowing Qxe5+ (thanks to 2...Nc6!).",
+			[8] = "4...Nf6 seals the f7 weakness and finishes kingside development.",
+			[14] = "7...Bg4 seizes the initiative and exposes White's cramped setup.",
+		},
+	},
+	{
+		id = "fried_liver_attack",
+		title = "Fried Liver & Lolli Sacrifice (C57)",
+		subtitle = "Knight sacrifice on f7 pulling the Black King into a crossfire",
+		uciLine = "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5 d7d5 e4d5 f6d5 g5f7 e8f7 d1f3 f7e6 b1c3 c6b4",
+		notes = {
+			[7] = "4. Ng5 targets the vulnerable f7 square immediately.",
+			[10] = "5...Nxd5 allows the classic 6. Nxf7!! Fried Liver sacrifice (5...Na5 avoids it).",
+			[13] = "7. Qf3+ forces the Black King to step onto e6 to hold the pinned Knight.",
+			[15] = "8. Nc3 piles on d5 while Black's King stands exposed in the center.",
+		},
+	},
+	{
+		id = "fischer_byrne_1956",
+		title = "Game of the Century Opening (Byrne vs Fischer, 1956)",
+		subtitle = "13-year-old Bobby Fischer's Grunfeld counterattack & Queen sacrifice",
+		uciLine = "g1f3 g8f6 c2c4 g7g6 b1c3 f8g7 d2d4 e8g8 c1f4 d7d5 d1b3 d5c4 b3c4 c7c6 e2e4 b8d7 a1d1 d7b6 c4c5 c8g4 f4g5 b6a4 c5a3 a4c3 b2c3 f6e4",
+		notes = {
+			[10] = "5...d5 strikes straight into White's center before White castles.",
+			[22] = "11...Na4!! launches a stunning queenside & tactical counterattack.",
+			[26] = "13...Nxe4! opens the e-file directly against White's uncastled King.",
+		},
+	},
+}
+
+function M.listStudies()
+	return M.MASTER_STUDIES
+end
+
+function M.getStudy(idOrIdx)
+	if type(idOrIdx) == "number" then
+		return M.MASTER_STUDIES[((idOrIdx - 1) % #M.MASTER_STUDIES) + 1]
+	end
+	for i = 1, #M.MASTER_STUDIES do
+		if M.MASTER_STUDIES[i].id == idOrIdx then
+			return M.MASTER_STUDIES[i]
+		end
+	end
+	return M.MASTER_STUDIES[1]
+end
+
+function M.compileStudy(study)
+	local s = (type(study) == "table") and study or M.getStudy(study)
+	if not s then return nil, "study not found" end
+	local pos = s.startFEN and assert(B.fromFEN(s.startFEN)) or B.initialPosition()
+	local positions = { [0] = B.clone(pos) }
+	local moves = {}
+	local sans = {}
+	for tok in tostring(s.uciLine or ""):gmatch("%S+") do
+		local m = FEN.matchUCI(pos, tok)
+		if not m then
+			return nil, "illegal move in study: " .. tok
+		end
+		sans[#sans + 1] = FEN.toSAN(pos, m)
+		moves[#moves + 1] = m
+		B.applyMove(pos, m)
+		positions[#positions + 1] = B.clone(pos)
+	end
+	return {
+		id = s.id or "custom",
+		title = s.title or "Study Chapter",
+		subtitle = s.subtitle or "",
+		notes = s.notes or {},
+		startFEN = s.startFEN,
+		moves = moves,
+		sans = sans,
+		positions = positions,
+	}
+end
+
+function M.validateAll()
+	local errs = {}
+	for i = 1, #M.MASTER_STUDIES do
+		local c, err = M.compileStudy(M.MASTER_STUDIES[i])
+		if not c then
+			errs[#errs + 1] = tostring(M.MASTER_STUDIES[i].id) .. ": " .. tostring(err)
+		end
+	end
+	return #errs == 0, errs
+end
+
+-- User Study Notebook helpers (stored neatly in Vault settings table)
+function M.addChapter(chapters, entry)
+	local list = (type(chapters) == "table") and chapters or {}
+	list[#list + 1] = {
+		id = entry.id or ("ch_" .. tostring(os.time()) .. "_" .. tostring(#list + 1)),
+		title = tostring(entry.title or ("Chapter " .. tostring(#list + 1))),
+		subtitle = tostring(entry.subtitle or "Custom saved position / game"),
+		startFEN = entry.startFEN,
+		uciLine = tostring(entry.uciLine or ""),
+		notes = (type(entry.notes) == "table") and entry.notes or {},
+		createdAt = tonumber(entry.createdAt) or os.time(),
+	}
+	return list, list[#list]
+end
+
+-- =========================================================================
+-- INTERACTIVE BOARD EDITOR & FEN VALIDATOR
+-- =========================================================================
+function M.createEditorState(fromPos)
+	local board = {}
+	for s = 0, 63 do
+		board[s] = fromPos and fromPos.board[s] or 0
+	end
+	return {
+		active = true,
+		board = board,
+		side = fromPos and fromPos.side or B.WHITE,
+		castling = fromPos and fromPos.castling or 15,
+		selectedPiece = B.P_QUEEN,
+	}
+end
+
+function M.clearEditorBoard(st)
+	for s = 0, 63 do st.board[s] = 0 end
+	st.castling = 0
+	return st
+end
+
+function M.resetEditorBoard(st)
+	local init = B.initialPosition()
+	for s = 0, 63 do st.board[s] = init.board[s] end
+	st.side = B.WHITE
+	st.castling = 15
+	return st
+end
+
+function M.setEditorPiece(st, sq, pieceCode)
+	if not st or sq == nil or sq < 0 or sq > 63 then return false end
+	if type(pieceCode) == "string" then
+		local map = {
+			wP = 1, wN = 2, wB = 3, wR = 4, wQ = 5, wK = 6,
+			bP = -1, bN = -2, bB = -3, bR = -4, bQ = -5, bK = -6,
+			empty = 0, [""] = 0,
+		}
+		pieceCode = map[pieceCode] or 0
+	end
+	st.board[sq] = tonumber(pieceCode) or 0
+	return true
+end
+
+function M.validateEditor(st)
+	if not st then return false, "no editor state" end
+	local wk, bk = 0, 0
+	local wkSq, bkSq = -1, -1
+	for s = 0, 63 do
+		local p = st.board[s] or 0
+		if p == B.P_KING then wk = wk + 1; wkSq = s
+		elseif p == -B.P_KING then bk = bk + 1; bkSq = s
+		elseif math.abs(p) == B.P_PAWN then
+			local r = (s - s % 8) / 8
+			if r == 0 or r == 7 then
+				return false, "Pawns cannot stand on Rank 1 or Rank 8"
+			end
+		end
+	end
+	if wk ~= 1 then return false, "Board must contain exactly 1 White King" end
+	if bk ~= 1 then return false, "Board must contain exactly 1 Black King" end
+	local opp = -st.side
+	local oppKingSq = (opp == B.WHITE) and wkSq or bkSq
+	if B.isSquareAttacked(st.board, oppKingSq, st.side) then
+		return false, "Opponent King is already in check on your turn"
+	end
+	return true, nil
+end
+
+function M.editorToFEN(st)
+	local rows = {}
+	for r = 7, 0, -1 do
+		local empty = 0
+		local rowStr = {}
+		for f = 0, 7 do
+			local p = st.board[r * 8 + f] or 0
+			if p == 0 then
+				empty = empty + 1
+			else
+				if empty > 0 then rowStr[#rowStr + 1] = tostring(empty); empty = 0 end
+				rowStr[#rowStr + 1] = PIECE_TO_CHAR[p] or "P"
+			end
+		end
+		if empty > 0 then rowStr[#rowStr + 1] = tostring(empty) end
+		rows[#rows + 1] = table.concat(rowStr)
+	end
+
+	-- Auto-strip invalid castling flags if King/Rooks are not on home squares
+	local cMask = st.castling or 0
+	if st.board[4] ~= B.P_KING then cMask = cMask - (cMask % 4) end
+	if st.board[60] ~= -B.P_KING then cMask = cMask % 4 end
+	local cChars = {}
+	if (cMask % 2) >= 1 and st.board[7] == B.P_ROOK and st.board[4] == B.P_KING then cChars[#cChars + 1] = "K" end
+	if ((cMask - (cMask % 2)) % 4) >= 2 and st.board[0] == B.P_ROOK and st.board[4] == B.P_KING then cChars[#cChars + 1] = "Q" end
+	if ((cMask - (cMask % 4)) % 8) >= 4 and st.board[63] == -B.P_ROOK and st.board[60] == -B.P_KING then cChars[#cChars + 1] = "k" end
+	if cMask >= 8 and st.board[56] == -B.P_ROOK and st.board[60] == -B.P_KING then cChars[#cChars + 1] = "q" end
+	local cStr = (#cChars > 0) and table.concat(cChars) or "-"
+
+	local sideChar = (st.side == B.BLACK) and "b" or "w"
+	return string.format("%s %s %s - 0 1", table.concat(rows, "/"), sideChar, cStr)
+end
+
 return M
 end
 
@@ -10556,9 +11604,17 @@ function M.mount(context)
 		threatsOn = false,
 		dailyPuzzle = nil,
 		dailyKey = "",
+		blunderGuard = vault.getSetting("blunderGuard", false) == true,
+		gauntlet = Engine.Gauntlet.normalize(vault.getSetting("gauntletProgress", nil)),
+		gauntletActive = false,
+		studyChapters = vault.getSetting("studyChapters", {}),
+		activeStudy = nil,
+		editor = nil,
+		pendingBlunder = nil,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
+	if type(botPrefs.studyChapters) ~= "table" then botPrefs.studyChapters = {} end
 	do
 		botPrefs.dailyPuzzle, botPrefs.dailyKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
 		botPrefs.syncAchievements = function(ctx, notifyFn)
@@ -11960,6 +13016,20 @@ function M.mount(context)
 	syncBoard = function()
 		enforceRelayFairPlay(true)
 		refreshReviewPanel()
+		if botPrefs.editor and botPrefs.editor.active then
+			local edFen = Engine.Studies.editorToFEN(botPrefs.editor)
+			local edPos = Engine.fromFEN(edFen)
+			if not edPos then
+				edPos = Engine.initialPosition()
+				for s = 0, 63 do edPos.board[s] = botPrefs.editor.board[s] or 0 end
+				edPos.side = botPrefs.editor.side
+			end
+			boardView.setInteractive(false, 0, false)
+			boardView.setPosition(edPos, nil, flipped)
+			updateSidebar(edPos)
+			if refreshReviewTabUI then refreshReviewTabUI() end
+			return
+		end
 		if reviewIdx ~= nil then
 			local rPos, rLast = buildPositionAt(reviewIdx)
 			boardView.setInteractive(false, 0, false)
@@ -12063,6 +13133,14 @@ function M.mount(context)
 				vault.recordBotMatchup(botPrefs.bot.id, outcome)
 				vault.recordCoachGame(botPrefs.coach.id, outcome, false)
 			end
+			local stageAward = nil
+			if botPrefs.gauntletActive then
+				local curSt = Engine.Gauntlet.currentStage(botPrefs.gauntlet)
+				botPrefs.gauntlet = Engine.Gauntlet.recordOutcome(botPrefs.gauntlet, curSt.id, outcome == "win")
+				vault.setSetting("gauntletProgress", botPrefs.gauntlet)
+				stageAward = curSt
+				botPrefs.gauntletActive = false
+			end
 			botPrefs.syncAchievements({
 				outcome = outcome,
 				oppElo = oppElo,
@@ -12070,8 +13148,17 @@ function M.mount(context)
 				vsCoach = botPrefs.vsCoach == true,
 				plyCount = #historyMoves,
 				blindfold = boardView and boardView.isBlindfold() or false,
+				variantId = botPrefs.variant and botPrefs.variant.id or "standard",
+				gauntletCrown = botPrefs.gauntlet and botPrefs.gauntlet.crownEarned == true,
 			}, notify)
-			if delta ~= 0 then
+			if stageAward then
+				if outcome == "win" then
+					local sumG = Engine.Gauntlet.summary(botPrefs.gauntlet)
+					notify(sumG.crownEarned and "GAUNTLET COMPLETE! Grandmaster Crown Earned!" or string.format("Gauntlet Stage Cleared (%d/%d)! Next: %s", sumG.clearedCount, sumG.totalStages, sumG.current.name))
+				else
+					notify("Gauntlet Stage Failed — retry " .. stageAward.name .. " anytime!")
+				end
+			elseif delta ~= 0 then
 				notify(string.format("Profile Elo: %d (%+d) [%s]", botPrefs.profile.elo, delta, Engine.Profile.getTitle(botPrefs.profile.elo).code))
 			end
 			refreshBotCard()
@@ -12240,6 +13327,9 @@ function M.mount(context)
 		endgameDrill = nil
 		lessonState = nil
 		repState = nil
+		botPrefs.editor = nil
+		botPrefs.activeStudy = nil
+		botPrefs.pendingBlunder = nil
 		if coordState then coordState = nil end
 		if boardView then
 			boardView.setSquareIntercept(nil)
@@ -13331,17 +14421,17 @@ function M.mount(context)
 	local showHintArrow
 	do
 		local trainTopRow = Instance.new("Frame")
-		trainTopRow.Size = UDim2.new(1, 0, 0, 82)
+		trainTopRow.Size = UDim2.new(1, 0, 0, 88)
 		trainTopRow.BackgroundTransparency = 1
 		trainTopRow.Parent = trainPanel
 		local trainTopGrid = Instance.new("UIGridLayout")
-		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 24)
-		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
+		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 19)
+		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 3)
 		trainTopGrid.Parent = trainTopRow
 
 		trainStatsLabel = Instance.new("TextLabel")
 		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
-		trainStatsLabel.Position = UDim2.fromOffset(0, 86)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 90)
 		trainStatsLabel.BackgroundTransparency = 1
 		trainStatsLabel.Font = Enum.Font.GothamBold
 		trainStatsLabel.TextSize = 11
@@ -13352,8 +14442,8 @@ function M.mount(context)
 		regAccent(trainStatsLabel)
 
 		trainScroll = Instance.new("ScrollingFrame")
-		trainScroll.Size = UDim2.new(1, 0, 1, -108)
-		trainScroll.Position = UDim2.fromOffset(0, 108)
+		trainScroll.Size = UDim2.new(1, 0, 1, -112)
+		trainScroll.Position = UDim2.fromOffset(0, 112)
 		trainScroll.BackgroundTransparency = 1
 		trainScroll.BorderSizePixel = 0
 		trainScroll.ScrollBarThickness = 5
@@ -13371,6 +14461,8 @@ function M.mount(context)
 		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
 			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
 		end)
+		makeRoundButton(trainTopRow, "Gauntlet Ladder", UDim2.fromScale(1, 1), nil, function() app.startGauntletMatch() end)
+		makeRoundButton(trainTopRow, "Master Studies", UDim2.fromScale(1, 1), nil, function() app.startStudy(1) end)
 		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
 		makeRoundButton(trainTopRow, "Threat Scan", UDim2.fromScale(1, 1), nil, function() app.toggleThreatScanner() end)
 	end
@@ -13487,7 +14579,7 @@ function M.mount(context)
 	end
 
 	refreshReviewTabUI = function()
-		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Locked]" or (analysisMode and "Live Multi-PV: ON" or "Live Multi-PV: OFF")
+		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Lock]" or (analysisMode and "Multi-PV: ON" or "Multi-PV: OFF")
 		for id, entry in pairs(revThemeBtns) do
 			local on = (id == currentTheme.id)
 			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
@@ -13496,11 +14588,30 @@ function M.mount(context)
 		local parts = {}
 		local pRank = Engine.Profile.getTitle(botPrefs.profile.elo)
 		local unlA, totA = Engine.Profile.unlockedCount(botPrefs.profile)
+		local gSum = Engine.Gauntlet.summary(botPrefs.gauntlet)
 		parts[#parts + 1] = string.format(
-			"PLAYER PROFILE: [%s] %s · %d Elo (Peak %d) · %dW-%dL-%dD · Badges %d/%d",
+			"PROFILE: [%s] %s · %d Elo (Peak %d) · %dW-%dL-%dD · Badges %d/%d",
 			pRank.code, pRank.name, botPrefs.profile.elo, botPrefs.profile.peakElo or botPrefs.profile.elo,
 			botPrefs.profile.wins or 0, botPrefs.profile.losses or 0, botPrefs.profile.draws or 0, unlA, totA
 		)
+		parts[#parts + 1] = string.format(
+			"GAUNTLET: %d/%d Cleared (%s) · Blunder Guard: %s",
+			gSum.clearedCount, gSum.totalStages, gSum.crownEarned and "CROWN EARNED!" or gSum.current.name,
+			botPrefs.blunderGuard and "ON" or "OFF"
+		)
+		if botPrefs.editor and botPrefs.editor.active then
+			local okEd, errEd = Engine.Studies.validateEditor(botPrefs.editor)
+			parts[#parts + 1] = string.format(
+				"BOARD EDITOR ACTIVE: Click squares to place/toggle pieces · Turn: %s · Status: %s · Click 'Edit Board' or run 'Apply Editor FEN' in Ctrl+K to play!",
+				(botPrefs.editor.side == Engine.WHITE) and "White" or "Black",
+				okEd and "VALID FEN" or tostring(errEd)
+			)
+		elseif botPrefs.activeStudy and botPrefs.activeStudy.compiled then
+			local comp = botPrefs.activeStudy.compiled
+			local stPly = botPrefs.activeStudy.ply or 0
+			local noteStr = comp.notes[stPly] or "(Step through moves with Left/Right or Ctrl+K Step Study)"
+			parts[#parts + 1] = string.format("STUDY [%d/%d]: %s — %s", stPly, #comp.moves, comp.title, noteStr)
+		end
 		if analysisMode and analysisLineText ~= "" then
 			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
 		elseif reviewData then
@@ -13510,9 +14621,17 @@ function M.mount(context)
 				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
 			)
 		else
-			parts[#parts + 1] = "Tip: Toggle 'Live Multi-PV' to see top engine lines, or press 'Analyze Game'."
+			parts[#parts + 1] = "Tip: Toggle 'Multi-PV', run 'Analyze Game', or open Ctrl+K for Studies & Board Editor."
 		end
 		if not isRelayFairPlayLocked() then
+			local repPos = Engine.Explorer.positionalReport(pos)
+			if repPos then
+				parts[#parts + 1] = string.format(
+					"WDL ODDS: W %d%% · D %d%% · B %d%% | Mat %+d | Center %+d | Moves %d | Hanging %d",
+					repPos.wdl.white, repPos.wdl.draw, repPos.wdl.black,
+					math.floor(repPos.materialDiff / 100), repPos.centerDiff, repPos.legalMoves, repPos.hangingCount
+				)
+			end
 			local threats = Engine.Explorer.findThreats(pos)
 			if #threats > 0 then
 				local tList = {}
@@ -14189,6 +15308,35 @@ function M.mount(context)
 		local userCap = move.cap or 0
 		local userPromo = (move.promo and move.promo ~= 0)
 		local userCastle = (move.flag == "k" or move.flag == "q")
+		if botPrefs.blunderGuard and (not analysisMode) and (not twoPlayerMode) and (not isRelayFairPlayLocked()) then
+			local uciCand = Engine.toUCI(move)
+			local fenPre = Engine.toFEN(pos)
+			if botPrefs.pendingBlunder and botPrefs.pendingBlunder.uci == uciCand and botPrefs.pendingBlunder.fen == fenPre then
+				botPrefs.pendingBlunder = nil
+			else
+				local postGuardPos = Engine.clone(pos)
+				Engine.applyMove(postGuardPos, move)
+				local bg = Engine.Gauntlet.checkBlunder(Engine, pos, move, postGuardPos, {
+					weights = currentWeights,
+					repCounts = repCounts,
+				})
+				if bg and bg.dangerous then
+					botPrefs.pendingBlunder = { uci = uciCand, fen = fenPre, info = bg }
+					if boardView then
+						boardView.setArrow(move.from, move.to, { 229, 143, 42 })
+					end
+					notify(string.format(
+						"BLUNDER GUARD: %s %s! Best: %s — Play %s again to confirm or pick another move.",
+						Engine.toSAN(pos, move),
+						bg.missedMate and "misses forced Mate" or ("drops ~" .. tostring(bg.dropCp) .. " cp"),
+						tostring(bg.bestSAN or "?"),
+						Engine.toSAN(pos, move)
+					))
+					return
+				end
+				botPrefs.pendingBlunder = nil
+			end
+		end
 		local preMovePos = (not analysisMode and not twoPlayerMode) and Engine.clone(pos) or nil
 		local san, result = commitMove(move)
 		if analysisMode then return end
@@ -15247,6 +16395,217 @@ function M.mount(context)
 		return Engine.Explorer.explore(pos, limit or 8)
 	end
 
+	function app.getPositionalReport()
+		if isRelayFairPlayLocked() then
+			return nil, "fair-play-lock"
+		end
+		return Engine.Explorer.positionalReport(pos)
+	end
+
+	function app.toggleBlunderGuard(flag)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Blunder Guard disabled during live 2P Relay")
+			return false
+		end
+		botPrefs.blunderGuard = (flag ~= nil) and (flag == true) or (not botPrefs.blunderGuard)
+		botPrefs.pendingBlunder = nil
+		vault.setSetting("blunderGuard", botPrefs.blunderGuard)
+		if refreshReviewTabUI then refreshReviewTabUI() end
+		notify(botPrefs.blunderGuard and "Blunder Guard ON (warns before dropping 250+ cp)" or "Blunder Guard OFF")
+		return botPrefs.blunderGuard
+	end
+
+	function app.getGauntletStatus()
+		return Engine.Gauntlet.summary(botPrefs.gauntlet), botPrefs.gauntlet
+	end
+
+	function app.startGauntletMatch(stageIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Gauntlet disabled during active 2P Relay")
+			return false
+		end
+		app.dismissWelcome(false)
+		local st
+		if stageIdx then
+			local idx = math.max(1, math.min(#Engine.Gauntlet.STAGES, math.floor(tonumber(stageIdx) or 1)))
+			st = Engine.Gauntlet.STAGES[idx]
+		else
+			st = Engine.Gauntlet.currentStage(botPrefs.gauntlet)
+		end
+		botPrefs.gauntletActive = true
+		if st.kind == "coach" then
+			app.challengeCoach(st.id)
+		else
+			app.setBot(st.id)
+			app.newGame()
+		end
+		notify("GAUNTLET " .. st.name .. " (" .. st.medal .. ") — Win to advance!")
+		return true, st
+	end
+
+	function app.enterBoardEditor(fromCurrentPos)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Board Editor disabled during live 2P Relay")
+			return false
+		end
+		app.dismissWelcome(false)
+		clearTrainingModes()
+		botPrefs.editor = Engine.Studies.createEditorState(fromCurrentPos ~= false and pos or Engine.initialPosition())
+		boardView.setSquareIntercept(function(sq)
+			local cur = botPrefs.editor.board[sq] or 0
+			local brush = botPrefs.editor.selectedPiece or Engine.P_QUEEN
+			botPrefs.editor.board[sq] = (cur == brush) and 0 or brush
+			syncBoard()
+		end)
+		syncBoard()
+		notify("Board Editor ON — click squares to place/remove " .. tostring(botPrefs.editor.selectedPiece) .. "; use Ctrl+K or Edit Board to apply!")
+		return true
+	end
+
+	function app.editorPlacePiece(sqOrName, pieceCode)
+		if not botPrefs.editor or not botPrefs.editor.active then
+			app.enterBoardEditor(true)
+		end
+		local sq = (type(sqOrName) == "string") and Engine.parseSquare(sqOrName) or tonumber(sqOrName)
+		if pieceCode ~= nil then
+			botPrefs.editor.selectedPiece = pieceCode
+		end
+		local ok = Engine.Studies.setEditorPiece(botPrefs.editor, sq, botPrefs.editor.selectedPiece)
+		syncBoard()
+		return ok
+	end
+
+	function app.editorToggleSide()
+		if not botPrefs.editor or not botPrefs.editor.active then return false end
+		botPrefs.editor.side = (botPrefs.editor.side == Engine.WHITE) and Engine.BLACK or Engine.WHITE
+		syncBoard()
+		return botPrefs.editor.side
+	end
+
+	function app.editorClear()
+		if not botPrefs.editor or not botPrefs.editor.active then return false end
+		Engine.Studies.clearEditorBoard(botPrefs.editor)
+		syncBoard()
+		return true
+	end
+
+	function app.editorReset()
+		if not botPrefs.editor or not botPrefs.editor.active then return false end
+		Engine.Studies.resetEditorBoard(botPrefs.editor)
+		syncBoard()
+		return true
+	end
+
+	function app.exitBoardEditor(applyToGame)
+		if not botPrefs.editor then return false end
+		local ed = botPrefs.editor
+		if applyToGame ~= false then
+			local ok, errMsg = Engine.Studies.validateEditor(ed)
+			if not ok then
+				notify("Cannot apply custom position: " .. tostring(errMsg))
+				return false, errMsg
+			end
+			local customFen = Engine.Studies.editorToFEN(ed)
+			boardView.setSquareIntercept(nil)
+			botPrefs.editor = nil
+			local okLoad = app.importFEN(customFen)
+			if okLoad then
+				notify("Custom Board Editor FEN loaded cleanly!")
+			end
+			return okLoad
+		end
+		boardView.setSquareIntercept(nil)
+		botPrefs.editor = nil
+		syncBoard()
+		notify("Exited Board Editor")
+		return true
+	end
+
+	function app.listStudies()
+		return Engine.Studies.listStudies(), botPrefs.studyChapters
+	end
+
+	function app.startStudy(idOrIdx)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Studies disabled during live 2P Relay")
+			return false
+		end
+		app.dismissWelcome(false)
+		local target = nil
+		for _, ch in ipairs(botPrefs.studyChapters or {}) do
+			if ch.id == idOrIdx or ch.title == idOrIdx then
+				target = ch
+				break
+			end
+		end
+		target = target or Engine.Studies.getStudy(idOrIdx or 1)
+		local compiled, errMsg = Engine.Studies.compileStudy(target)
+		if not compiled then
+			notify("Study error: " .. tostring(errMsg))
+			return false, errMsg
+		end
+		clearTrainingModes()
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = true
+		reviewIdx = nil
+		reviewData = nil
+		pos = Engine.clone(compiled.positions[0])
+		startFEN = compiled.startFEN
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		for i = 1, #compiled.moves do
+			local m = compiled.moves[i]
+			sanLog[i] = compiled.sans[i]
+			historyMoves[i] = m
+			local beforeSnap = Engine.clone(compiled.positions[i - 1])
+			local stateBefore = Engine.applyMove(beforeSnap, m)
+			historyStates[i] = stateBefore
+		end
+		pos = Engine.clone(compiled.positions[#compiled.moves] or compiled.positions[0])
+		reviewIdx = 0
+		botPrefs.activeStudy = { compiled = compiled, ply = 0 }
+		botPrefs.syncAchievements({ studyOpened = true }, notify)
+		syncBoard()
+		notify("Study: " .. compiled.title .. " — Step moves with Left/Right or StepStudy!")
+		return true, compiled
+	end
+
+	function app.stepStudy(delta)
+		if not botPrefs.activeStudy or not botPrefs.activeStudy.compiled then
+			return false
+		end
+		local maxPly = #botPrefs.activeStudy.compiled.moves
+		local nextPly = math.max(0, math.min(maxPly, (botPrefs.activeStudy.ply or 0) + (delta or 1)))
+		botPrefs.activeStudy.ply = nextPly
+		reviewIdx = nextPly
+		syncBoard()
+		local noteStr = botPrefs.activeStudy.compiled.notes[nextPly]
+		if noteStr then
+			notify(string.format("Move %d: %s", nextPly, noteStr))
+		end
+		return nextPly, noteStr
+	end
+
+	function app.saveStudyChapter(title)
+		local uciTokens = {}
+		for i = 1, #historyMoves do
+			uciTokens[#uciTokens + 1] = Engine.toUCI(historyMoves[i])
+		end
+		local list, ch = Engine.Studies.addChapter(botPrefs.studyChapters, {
+			title = title,
+			startFEN = startFEN,
+			uciLine = table.concat(uciTokens, " "),
+		})
+		botPrefs.studyChapters = list
+		vault.setSetting("studyChapters", list)
+		botPrefs.syncAchievements({ studyOpened = true }, notify)
+		if refreshReviewTabUI then refreshReviewTabUI() end
+		notify("Saved Study Chapter: " .. ch.title)
+		return ch
+	end
+
 	function app.getState()
 		return {
 			activeTab = activeTab,
@@ -15263,6 +16622,11 @@ function M.mount(context)
 			title = Engine.Profile.getTitle(botPrefs.profile.elo),
 			variant = botPrefs.variant,
 			threatsOn = botPrefs.threatsOn == true,
+			blunderGuard = botPrefs.blunderGuard == true,
+			gauntlet = Engine.Gauntlet.summary(botPrefs.gauntlet),
+			editorActive = (botPrefs.editor ~= nil and botPrefs.editor.active == true),
+			studyActive = (botPrefs.activeStudy ~= nil),
+			studyChaptersCount = #(botPrefs.studyChapters or {}),
 			bot = {
 				id = botPrefs.bot.id,
 				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
@@ -15613,6 +16977,75 @@ function M.mount(context)
 				return sub
 			end },
 			{ category = "Tactics", label = (botPrefs.threatsOn and "Disable Hanging-Piece Threat Scanner" or "Enable Hanging-Piece Threat Scanner") .. lockTag, keywords = "threat scanner hanging piece blunder guard", run = function() app.toggleThreatScanner() end },
+			{ category = "Safety", label = (botPrefs.blunderGuard and "Disable Anti-Blunder Guard (250cp Warning)" or "Enable Anti-Blunder Guard (250cp Warning)") .. lockTag, keywords = "blunder guard confirmation warning protect safety", run = function() app.toggleBlunderGuard() end },
+			{ category = "Gauntlet", label = string.format("Bot Ladder Gauntlet: Start Next Stage (%s)%s", Engine.Gauntlet.currentStage(botPrefs.gauntlet).name, lockTag), keywords = "gauntlet ladder campaign boss pip milo sora vex atlas aegis rex", run = function() app.startGauntletMatch() end },
+			{ category = "Studies", label = "Master Studies: Browse 5 Immortal Games & Saved Chapters..." .. lockTag, keywords = "study notebook chapter opera morphy immortal fischer fried liver legal", placeholder = "Open an annotated study or saved chapter...", submenu = function()
+				local sub = {}
+				for _, ms in ipairs(Engine.Studies.listStudies()) do
+					sub[#sub + 1] = {
+						category = "Master",
+						label = ms.title .. " — " .. ms.subtitle,
+						keywords = ms.id .. " " .. ms.title,
+						run = function() app.startStudy(ms.id) end,
+					}
+				end
+				for _, ch in ipairs(botPrefs.studyChapters or {}) do
+					sub[#sub + 1] = {
+						category = "Saved",
+						label = ch.title .. " (" .. ch.subtitle .. ")",
+						keywords = ch.id .. " " .. ch.title,
+						run = function() app.startStudy(ch.id) end,
+					}
+				end
+				sub[#sub + 1] = {
+					category = "Save",
+					label = "Save Current Game as New Study Chapter...",
+					prompt = { title = "Chapter title:", placeholder = "My Brilliant Attack", submit = function(t) app.saveStudyChapter(t) end },
+				}
+				return sub
+			end },
+			{ category = "Editor", label = (botPrefs.editor and botPrefs.editor.active) and "Board Editor: Apply Custom FEN & Exit" or "Board Editor: Enter Interactive FEN Builder..." .. lockTag, keywords = "board editor setup fen custom position builder place pieces", run = function()
+				if botPrefs.editor and botPrefs.editor.active then
+					app.exitBoardEditor(true)
+				else
+					app.enterBoardEditor(true)
+				end
+			end },
+			{ category = "Editor", label = "Board Editor: Select Piece / Flip Turn / Clear...", keywords = "editor piece queen rook bishop knight pawn king side clear reset", submenu = function()
+				local defs = {
+					{ label = "Brush: White Queen (wQ)", code = Engine.P_QUEEN },
+					{ label = "Brush: White Rook (wR)", code = Engine.P_ROOK },
+					{ label = "Brush: White Bishop (wB)", code = Engine.P_BISHOP },
+					{ label = "Brush: White Knight (wN)", code = Engine.P_KNIGHT },
+					{ label = "Brush: White Pawn (wP)", code = Engine.P_PAWN },
+					{ label = "Brush: White King (wK)", code = Engine.P_KING },
+					{ label = "Brush: Black Queen (bQ)", code = -Engine.P_QUEEN },
+					{ label = "Brush: Black Rook (bR)", code = -Engine.P_ROOK },
+					{ label = "Brush: Black Bishop (bB)", code = -Engine.P_BISHOP },
+					{ label = "Brush: Black Knight (bN)", code = -Engine.P_KNIGHT },
+					{ label = "Brush: Black Pawn (bP)", code = -Engine.P_PAWN },
+					{ label = "Brush: Black King (bK)", code = -Engine.P_KING },
+					{ label = "Brush: Eraser (Empty Square)", code = 0 },
+				}
+				local sub = {
+					{ category = "Action", label = "Toggle Side to Move (White / Black)", run = function() app.editorToggleSide() end },
+					{ category = "Action", label = "Reset Editor to Starting Position", run = function() app.editorReset() end },
+					{ category = "Action", label = "Clear All Pieces From Board", run = function() app.editorClear() end },
+					{ category = "Action", label = "Apply Editor Position & Start Playing", run = function() app.exitBoardEditor(true) end },
+				}
+				for _, d in ipairs(defs) do
+					sub[#sub + 1] = {
+						category = "Brush",
+						label = d.label,
+						run = function()
+							if not botPrefs.editor or not botPrefs.editor.active then app.enterBoardEditor(true) end
+							botPrefs.editor.selectedPiece = d.code
+							notify("Editor Brush: " .. d.label)
+						end,
+					}
+				end
+				return sub
+			end },
 			{ category = "Openings", label = "Opening Explorer: Top Continuations Here..." .. lockTag, keywords = "opening explorer book moves lines theory gambit", placeholder = "Inspect or play a continuation...", submenu = function()
 				local rows = app.exploreOpenings(10)
 				if #rows == 0 then
@@ -15633,8 +17066,8 @@ function M.mount(context)
 				return sub
 			end },
 			{ category = "Learn", label = "Show Welcome & Learn Chess Guide", keywords = "welcome onboarding tutorial guide learn chess help", run = app.showWelcome },
-			{ category = "Learn", label = "Learn Chess: Browse 16 Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
-			{ category = "Openings", label = "Opening Blueprints & Concept Drills (SRS)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
+			{ category = "Learn", label = "Learn Chess: Browse " .. tostring(Engine.Lessons.count()) .. " Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
+			{ category = "Openings", label = "Opening Blueprints & Concept Drills (" .. tostring(Engine.Repertoire.count()) .. " Courses)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann catalan sveshnikov", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
 			{ category = "Openings", label = "Practice Any ECO Opening / Gambit vs Bot (" .. tostring(Engine.openingCount()) .. " Lines)..." .. lockTag, keywords = "opening gambit practice eco sicilian italian fried liver stafford alien", placeholder = "Search ECO opening or gambit...", submenu = buildOpeningSubmenu },
 			{ category = "UI Tab", label = "Switch Tab: Play / Learn / Openings / Train / Review", keywords = "tab switch workspace play learn openings train review", submenu = function()
 				local out = {}
@@ -15900,9 +17333,9 @@ function M.mount(context)
 			if kc == Enum.KeyCode.F11 then
 				app.toggleFullscreen()
 			elseif kc == Enum.KeyCode.Left then
-				app.stepReview(-1)
+				if botPrefs.activeStudy then app.stepStudy(-1) else app.stepReview(-1) end
 			elseif kc == Enum.KeyCode.Right then
-				app.stepReview(1)
+				if botPrefs.activeStudy then app.stepStudy(1) else app.stepReview(1) end
 			elseif kc == Enum.KeyCode.Home then
 				app.stepReview("start")
 			elseif kc == Enum.KeyCode.End then
@@ -18447,6 +19880,8 @@ local function boot(explicitOpts)
 	sdk.Profile = Engine.Profile
 	sdk.Variants = Engine.Variants
 	sdk.Explorer = Engine.Explorer
+	sdk.Studies = Engine.Studies
+	sdk.Gauntlet = Engine.Gauntlet
 	sdk.ListOpenings = Engine.listOpenings
 
 	function sdk.GetProfile()
@@ -18650,6 +20085,66 @@ local function boot(explicitOpts)
 	function sdk.ToggleBlindfold(flag)
 		if app then return app.toggleBlindfold(flag) end
 		return false
+	end
+
+	function sdk.EnterBoardEditor(fromCurrent)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.enterBoardEditor(fromCurrent) end
+		return false, "no-ui"
+	end
+
+	function sdk.ExitBoardEditor(applyToGame)
+		if app then return app.exitBoardEditor(applyToGame) end
+		return false, "no-ui"
+	end
+
+	function sdk.EditorPlacePiece(sqOrName, pieceCode)
+		if app then return app.editorPlacePiece(sqOrName, pieceCode) end
+		return false
+	end
+
+	function sdk.StartStudy(idOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startStudy(idOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StepStudy(delta)
+		if app then return app.stepStudy(delta) end
+		return false
+	end
+
+	function sdk.SaveStudyChapter(title)
+		if app then return app.saveStudyChapter(title) end
+		return nil
+	end
+
+	function sdk.StartGauntletMatch(stageIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startGauntletMatch(stageIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.GetGauntletStatus()
+		if app then return app.getGauntletStatus() end
+		local st = Engine.Gauntlet.normalize(vault.getSetting("gauntletProgress", nil))
+		return Engine.Gauntlet.summary(st), st
+	end
+
+	function sdk.ToggleBlunderGuard(flag)
+		if sdk.IsRelayLocked() then return false end
+		if app then return app.toggleBlunderGuard(flag) end
+		local cur = vault.getSetting("blunderGuard", false) == true
+		local nxt = (flag ~= nil) and (flag == true) or (not cur)
+		vault.setSetting("blunderGuard", nxt)
+		return nxt
+	end
+
+	function sdk.GetPositionalReport(fenOrPos)
+		if sdk.IsRelayLocked() then return nil, "fair-play-lock" end
+		if app and not fenOrPos then return app.getPositionalReport() end
+		local p = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
+		return Engine.Explorer.positionalReport(p)
 	end
 
 	function sdk.ToggleFullscreen(flag)
