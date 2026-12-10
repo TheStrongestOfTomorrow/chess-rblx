@@ -15,6 +15,9 @@ local Lessons = require("src.core.lessons")
 local Repertoire = require("src.core.repertoire")
 local Bots = require("src.core.bots")
 local Coaches = require("src.core.coaches")
+local Profile = require("src.core.profile")
+local Variants = require("src.core.variants")
+local Explorer = require("src.core.explorer")
 
 local M = {}
 
@@ -70,6 +73,9 @@ M.Lessons = Lessons
 M.Repertoire = Repertoire
 M.Bots = Bots
 M.Coaches = Coaches
+M.Profile = Profile
+M.Variants = Variants
+M.Explorer = Explorer
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 

@@ -162,10 +162,25 @@ function M.mount(context)
 		lastOpeningName = nil,
 		vsCoach = (context.vsCoach ~= nil) and (context.vsCoach == true) or (vault.getSetting("vsCoach", false) == true),
 		gameRecorded = false,
+		profile = Engine.Profile.normalize(vault.getSetting("playerProfile", Engine.Profile.defaultData())),
+		variant = Engine.Variants.createState("standard"),
+		threatsOn = false,
+		dailyPuzzle = nil,
+		dailyKey = "",
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
 	do
+		botPrefs.dailyPuzzle, botPrefs.dailyKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
+		botPrefs.syncAchievements = function(ctx, notifyFn)
+			local pNext, newly = Engine.Profile.evaluateAchievements(botPrefs.profile, ctx)
+			botPrefs.profile = pNext
+			vault.setSetting("playerProfile", botPrefs.profile)
+			if newly and #newly > 0 and notifyFn then
+				notifyFn("Achievement Unlocked: " .. newly[1].name .. " (" .. newly[1].desc .. ")")
+			end
+			return newly
+		end
 		local reqBot = context.bot or context.botId or (context.preset and nil) or vault.getSetting("botId", nil)
 		botPrefs.bot = reqBot and Engine.Bots.get(reqBot) or Engine.Bots.forPreset(currentPreset)
 		if (context.bot or context.botId) and not context.preset then
@@ -1341,6 +1356,10 @@ function M.mount(context)
 			statusTitle.Text = string.format("Review (%d / %d)", reviewIdx, #historyMoves)
 		elseif status == "timeout" then
 			statusTitle.Text = "Time out (" .. tostring(result) .. ")"
+		elseif status == "koth" then
+			statusTitle.Text = "King of the Hill! (" .. tostring(result) .. ")"
+		elseif status == "threecheck" then
+			statusTitle.Text = "Three-Check Win! (" .. tostring(result) .. ")"
 		elseif status == "resign" then
 			statusTitle.Text = "Resigned (" .. tostring(result) .. ")"
 		elseif status == "checkmate" then
@@ -1363,10 +1382,12 @@ function M.mount(context)
 
 		local presetObj = Engine.preset(currentPreset)
 		local modeLabel
+		local pRank = Engine.Profile.getTitle(botPrefs.profile.elo)
+		local pTag = string.format("[%s %d]", pRank.code, botPrefs.profile.elo)
 		if analysisMode then
-			modeLabel = "Analysis Engine (" .. presetObj.id .. ")"
+			modeLabel = pTag .. " Analysis Engine (" .. presetObj.id .. ")"
 		elseif twoPlayerMode then
-			modeLabel = "2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")"
+			modeLabel = pTag .. " 2P " .. (relay.mode == "file" and "File" or "Relay") .. " (" .. relay.roomId .. ")"
 		elseif lessonState and lessonState.active then
 			modeLabel = string.format("Interactive Lesson · Step %d/%d", lessonState.stepIdx, #lessonState.stage.steps)
 		elseif repState and repState.active then
@@ -1377,11 +1398,11 @@ function M.mount(context)
 			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
 			if botPrefs.vsCoach then
 				local cs = vault.getCoachStats(botPrefs.coach.id)
-				modeLabel = string.format("You: %s | VS Coach %s (~1950+) · Beat %dx", youColor, coachDisplay, cs.vsWins or 0)
+				modeLabel = string.format("%s You: %s | VS Coach %s (~1950+) · Beat %dx", pTag, youColor, coachDisplay, cs.vsWins or 0)
 			else
 				local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
 				local bm = vault.getBotMatchup(botPrefs.bot.id)
-				modeLabel = string.format("You: %s | vs %s (~%d · %d-%d-%d) · Coach %s", youColor, botDisplay, botPrefs.bot.elo, bm.wins or 0, bm.losses or 0, bm.draws or 0, coachDisplay)
+				modeLabel = string.format("%s You: %s | vs %s (~%d · %d-%d-%d)", pTag, youColor, botDisplay, botPrefs.bot.elo, bm.wins or 0, bm.losses or 0, bm.draws or 0)
 			end
 		end
 
@@ -1442,6 +1463,11 @@ function M.mount(context)
 			openingLabel.Text = string.format("Puzzle %s (%d) · %s | Streak %d", p.title, puzzleRating, p.theme, puzzleStreak)
 		elseif endgameDrill and endgameDrill.active then
 			openingLabel.Text = string.format("Endgame: %s · %s", endgameDrill.item.title, endgameDrill.item.goal)
+		elseif botPrefs.variant and botPrefs.variant.id ~= "standard" then
+			local extraTxt = (botPrefs.variant.id == "threecheck")
+				and string.format(" · Checks W:%d/3 B:%d/3", botPrefs.variant.checksByWhite or 0, botPrefs.variant.checksByBlack or 0)
+				or (botPrefs.variant.seed and (" #" .. tostring(botPrefs.variant.seed)) or "")
+			openingLabel.Text = "Variant: " .. botPrefs.variant.name .. extraTxt
 		else
 			local op = Engine.detectOpening(historyMoves, startFEN, reviewIdx)
 			if op.eco and op.eco ~= "-" then
@@ -1590,6 +1616,16 @@ function M.mount(context)
 			and (not inLesson) and (not inRep) and (not (coordState and coordState.active)) and (activeSide ~= 0)
 		boardView.setInteractive(allowInput, activeSide, allowPremove)
 		boardView.setPosition(pos, last, flipped)
+		if botPrefs.threatsOn and not inLesson and not inRep and not isRelayFairPlayLocked() then
+			local th = Engine.Explorer.findThreats(pos)
+			local hangSq = {}
+			for i = 1, #th do
+				if th[i].hanging then hangSq[#hangSq + 1] = th[i].square end
+			end
+			boardView.setCueSquares(hangSq, { 224, 62, 62 })
+		elseif not inRep then
+			boardView.clearCueSquares()
+		end
 		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
 		if refreshPlayPills then refreshPlayPills() end
@@ -1621,18 +1657,40 @@ function M.mount(context)
 		})
 		if not twoPlayerMode and not analysisMode and not endgameDrill then
 			local outcome = "draw"
+			local scoreNum = 0.5
 			if result == "1-0" then
 				outcome = (humanSide == Engine.WHITE) and "win" or "loss"
+				scoreNum = (humanSide == Engine.WHITE) and 1 or 0
 			elseif result == "0-1" then
 				outcome = (humanSide == Engine.BLACK) and "win" or "loss"
+				scoreNum = (humanSide == Engine.BLACK) and 1 or 0
 			end
+			local oppElo = botPrefs.vsCoach and Engine.Coaches.MODEL_ELO or (botPrefs.bot and botPrefs.bot.elo or 1200)
+			local pUp, delta = Engine.Profile.updateElo(botPrefs.profile, oppElo, scoreNum)
+			botPrefs.profile = pUp
 			if botPrefs.vsCoach then
 				vault.recordCoachGame(botPrefs.coach.id, outcome, true)
 			else
 				vault.recordBotMatchup(botPrefs.bot.id, outcome)
 				vault.recordCoachGame(botPrefs.coach.id, outcome, false)
 			end
+			botPrefs.syncAchievements({
+				outcome = outcome,
+				oppElo = oppElo,
+				botId = (not botPrefs.vsCoach) and botPrefs.bot.id or nil,
+				vsCoach = botPrefs.vsCoach == true,
+				plyCount = #historyMoves,
+				blindfold = boardView and boardView.isBlindfold() or false,
+			}, notify)
+			if delta ~= 0 then
+				notify(string.format("Profile Elo: %d (%+d) [%s]", botPrefs.profile.elo, delta, Engine.Profile.getTitle(botPrefs.profile.elo).code))
+			end
 			refreshBotCard()
+		elseif endgameDrill and endgameDrill.active then
+			local pWon = (result == "1-0" and humanSide == Engine.WHITE) or (result == "0-1" and humanSide == Engine.BLACK)
+			if pWon then
+				botPrefs.syncAchievements({ endgameWon = true, plyCount = #historyMoves }, notify)
+			end
 		end
 	end
 
@@ -1736,6 +1794,14 @@ function M.mount(context)
 		repCounts[k] = (repCounts[k] or 0) + 1
 
 		local status, result = Engine.gameStatus(pos, repCounts)
+		if not result and not skipGameOverRecord and botPrefs.variant and botPrefs.variant.id ~= "standard" then
+			local vStat, vRes = Engine.Variants.checkOutcome(botPrefs.variant, pos, mover, status == "check")
+			if vRes then
+				status = vStat
+				result = vRes
+				manualGameResult = vRes
+			end
+		end
 		if result then
 			playSound("gameover")
 		elseif status == "check" then
@@ -2496,6 +2562,9 @@ function M.mount(context)
 					local lineId = repState.activeLine and repState.activeLine.id or repState.course.id
 					local card = Engine.Repertoire.recordResult(repertoireSRS, lineId, repState.cleanSolve)
 					vault.setSetting("repertoireSRS", repertoireSRS)
+					if (card.level or 0) >= 3 then
+						botPrefs.syncAchievements({ openingMastered = true }, notify)
+					end
 					playSound("gameover")
 					repState.feedback = string.format("Branch Complete! SRS Level %d (Streak %d).\nTry another opponent branch or click 'Spar Bot' to play out the middlegame!", card.level or 1, card.streak or 0)
 					syncBoard()
@@ -2873,29 +2942,29 @@ function M.mount(context)
 	local showHintArrow
 	do
 		local trainTopRow = Instance.new("Frame")
-		trainTopRow.Size = UDim2.new(1, 0, 0, 58)
+		trainTopRow.Size = UDim2.new(1, 0, 0, 82)
 		trainTopRow.BackgroundTransparency = 1
 		trainTopRow.Parent = trainPanel
 		local trainTopGrid = Instance.new("UIGridLayout")
-		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
-		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 24)
+		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
 		trainTopGrid.Parent = trainTopRow
 
 		trainStatsLabel = Instance.new("TextLabel")
 		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
-		trainStatsLabel.Position = UDim2.fromOffset(0, 62)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 86)
 		trainStatsLabel.BackgroundTransparency = 1
 		trainStatsLabel.Font = Enum.Font.GothamBold
 		trainStatsLabel.TextSize = 11
 		trainStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
 		trainStatsLabel.TextColor3 = Win.color3(currentTheme.accent)
-		trainStatsLabel.Text = "Rating 1200 · Streak 0 · Rush Best 0 · Coord Best 0"
+		trainStatsLabel.Text = "Rating 1200 · Daily 0 · Rush Best 0 · Coord Best 0"
 		trainStatsLabel.Parent = trainPanel
 		regAccent(trainStatsLabel)
 
 		trainScroll = Instance.new("ScrollingFrame")
-		trainScroll.Size = UDim2.new(1, 0, 1, -84)
-		trainScroll.Position = UDim2.fromOffset(0, 84)
+		trainScroll.Size = UDim2.new(1, 0, 1, -108)
+		trainScroll.Position = UDim2.fromOffset(0, 108)
 		trainScroll.BackgroundTransparency = 1
 		trainScroll.BorderSizePixel = 0
 		trainScroll.ScrollBarThickness = 5
@@ -2907,16 +2976,22 @@ function M.mount(context)
 		trainListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		trainListLayout.Parent = trainScroll
 
+		makeRoundButton(trainTopRow, "Daily Puzzle", UDim2.fromScale(1, 1), nil, function() app.startDailyPuzzle() end)
 		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
 		makeRoundButton(trainTopRow, "Puzzle Rush 3m", UDim2.fromScale(1, 1), nil, function() app.startPuzzleRush(180) end)
 		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
 			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
 		end)
 		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
+		makeRoundButton(trainTopRow, "Threat Scan", UDim2.fromScale(1, 1), nil, function() app.toggleThreatScanner() end)
 	end
 
 	refreshTrainUI = function()
-		trainStatsLabel.Text = string.format("Puzzle %d (Streak %d) · Rush Best %d · Coord Best %d", puzzleRating, puzzleStreak, puzzleRushBest, coordBest)
+		local unl, totA = Engine.Profile.unlockedCount(botPrefs.profile)
+		trainStatsLabel.Text = string.format(
+			"Puzzle %d · Daily %d · Rush %d · Coord %d · Badges %d/%d",
+			puzzleRating, botPrefs.profile.dailyStreak or 0, puzzleRushBest, coordBest, unl, totA
+		)
 		for i = 1, #trainRows do trainRows[i]:Destroy() end
 		trainRows = {}
 		local orderIdx = 0
@@ -2975,13 +3050,13 @@ function M.mount(context)
 		end)
 
 		local revThemeRow = Instance.new("Frame")
-		revThemeRow.Size = UDim2.new(1, 0, 0, 22)
+		revThemeRow.Size = UDim2.new(1, 0, 0, 48)
 		revThemeRow.Position = UDim2.fromOffset(0, 92)
 		revThemeRow.BackgroundTransparency = 1
 		revThemeRow.Parent = reviewPanel
 		local revThemeGrid = Instance.new("UIGridLayout")
-		revThemeGrid.CellSize = UDim2.new(0.24, 0, 1, 0)
-		revThemeGrid.CellPadding = UDim2.new(0.013, 0, 0, 0)
+		revThemeGrid.CellSize = UDim2.new(0.32, 0, 0, 22)
+		revThemeGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
 		revThemeGrid.Parent = revThemeRow
 		for _, th in ipairs(Mods.listThemes()) do
 			local shortName = th.name:match("^%S+") or th.id
@@ -2993,8 +3068,8 @@ function M.mount(context)
 		end
 
 		local revInfoBox = Instance.new("ScrollingFrame")
-		revInfoBox.Size = UDim2.new(1, 0, 1, -120)
-		revInfoBox.Position = UDim2.fromOffset(0, 118)
+		revInfoBox.Size = UDim2.new(1, 0, 1, -146)
+		revInfoBox.Position = UDim2.fromOffset(0, 144)
 		revInfoBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		revInfoBox.BorderSizePixel = 0
 		revInfoBox.ScrollBarThickness = 4
@@ -3030,6 +3105,13 @@ function M.mount(context)
 			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
 		end
 		local parts = {}
+		local pRank = Engine.Profile.getTitle(botPrefs.profile.elo)
+		local unlA, totA = Engine.Profile.unlockedCount(botPrefs.profile)
+		parts[#parts + 1] = string.format(
+			"PLAYER PROFILE: [%s] %s · %d Elo (Peak %d) · %dW-%dL-%dD · Badges %d/%d",
+			pRank.code, pRank.name, botPrefs.profile.elo, botPrefs.profile.peakElo or botPrefs.profile.elo,
+			botPrefs.profile.wins or 0, botPrefs.profile.losses or 0, botPrefs.profile.draws or 0, unlA, totA
+		)
 		if analysisMode and analysisLineText ~= "" then
 			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
 		elseif reviewData then
@@ -3039,7 +3121,27 @@ function M.mount(context)
 				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
 			)
 		else
-			parts[#parts + 1] = "Tip: Toggle 'Live Multi-PV' to see the top 3 engine candidate moves, or play/import a game and press 'Analyze Game'."
+			parts[#parts + 1] = "Tip: Toggle 'Live Multi-PV' to see top engine lines, or press 'Analyze Game'."
+		end
+		if not isRelayFairPlayLocked() then
+			local threats = Engine.Explorer.findThreats(pos)
+			if #threats > 0 then
+				local tList = {}
+				for i = 1, math.min(4, #threats) do
+					tList[#tList + 1] = string.format("%s@%s (%s)", threats[i].pieceName, threats[i].squareName, threats[i].label)
+				end
+				parts[#parts + 1] = "THREAT SCAN: " .. table.concat(tList, " · ")
+			end
+			if #historyMoves <= 20 then
+				local bookList = Engine.Explorer.explore(pos, 5)
+				if #bookList > 0 then
+					local eList = {}
+					for i = 1, #bookList do
+						eList[#eList + 1] = string.format("%s [%s] %s", bookList[i].san, bookList[i].tag, bookList[i].name)
+					end
+					parts[#parts + 1] = "OPENING EXPLORER:\n" .. table.concat(eList, "\n")
+				end
+			end
 		end
 		local savedGames = vault.listGames()
 		if #savedGames > 0 then
@@ -3383,6 +3485,11 @@ function M.mount(context)
 						lessonState.completed = true
 						learnProgress[st.id] = true
 						vault.setSetting("learnProgress", learnProgress)
+						do
+							local doneCnt = 0
+							for _ in pairs(learnProgress) do doneCnt = doneCnt + 1 end
+							botPrefs.syncAchievements({ lessonsDone = doneCnt }, notify)
+						end
 						lessonState.feedback = "STAGE MASTERED! " .. (step.explain or "")
 						notify("Mastered " .. st.title .. "! Click Next ->")
 					else
@@ -3455,6 +3562,11 @@ function M.mount(context)
 					lessonState.completed = true
 					learnProgress[st.id] = true
 					vault.setSetting("learnProgress", learnProgress)
+					do
+						local doneCnt = 0
+						for _ in pairs(learnProgress) do doneCnt = doneCnt + 1 end
+						botPrefs.syncAchievements({ lessonsDone = doneCnt }, notify)
+					end
 					lessonState.feedback = "STAGE MASTERED! " .. (step.explain or "")
 					notify("Mastered " .. st.title .. "! Click Next ->")
 				else
@@ -3595,6 +3707,8 @@ function M.mount(context)
 							puzzleRushBest = rushState.score
 							vault.setSetting("puzzleRushBest", puzzleRushBest)
 						end
+						botPrefs.profile.puzzlesSolved = (botPrefs.profile.puzzlesSolved or 0) + 1
+						botPrefs.syncAchievements({ rushScore = rushState.score, puzzleRating = puzzleRating }, notify)
 						rushState.index = rushState.index + 1
 						local nextP = Engine.Puzzles.get(rushState.index)
 						if nextP and loadSinglePuzzleInternal(nextP) then
@@ -3609,10 +3723,22 @@ function M.mount(context)
 						else
 							puzzleRating = puzzleRating + 5
 						end
+						botPrefs.profile.puzzlesSolved = (botPrefs.profile.puzzlesSolved or 0) + 1
+						local dailyBadge = false
+						if puzzleState.isDaily then
+							local pUp, firstToday = Engine.Profile.markDailySolved(botPrefs.profile, botPrefs.dailyKey)
+							botPrefs.profile = pUp
+							dailyBadge = firstToday
+						end
+						botPrefs.syncAchievements({ puzzleRating = puzzleRating, dailySolved = (puzzleState.isDaily == true) }, notify)
 						vault.setSetting("puzzleRating", puzzleRating)
 						vault.setSetting("puzzleStreak", puzzleStreak)
 						syncBoard()
-						notify(string.format("Puzzle Solved! Rating %d | Streak %d (N for next)", puzzleRating, puzzleStreak))
+						if dailyBadge then
+							notify(string.format("Daily Puzzle Solved! Streak: %d | Rating %d", botPrefs.profile.dailyStreak or 1, puzzleRating))
+						else
+							notify(string.format("Puzzle Solved! Rating %d | Streak %d (N for next)", puzzleRating, puzzleStreak))
+						end
 					end
 				else
 					local replyUCI = p.line[puzzleState.step]
@@ -3785,6 +3911,7 @@ function M.mount(context)
 		botPrefs.lastBotLine = ""
 		botPrefs.lastOpeningName = nil
 		botPrefs.gameRecorded = false
+		botPrefs.variant = Engine.Variants.createState("standard")
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
@@ -3987,6 +4114,18 @@ function M.mount(context)
 			syncBoard()
 			local wc, bc = rev.white.counts, rev.black.counts
 			local function tot(k) return (wc[k] or 0) + (bc[k] or 0) end
+			do
+				local pInfo = (humanSide == Engine.WHITE) and rev.white or rev.black
+				local pRes = select(3, isGameEnded())
+				local wonGame = (pRes == "1-0" and humanSide == Engine.WHITE) or (pRes == "0-1" and humanSide == Engine.BLACK)
+				botPrefs.syncAchievements({
+					brilliant = ((pInfo.counts.brilliant or 0) > 0),
+					accuracy = pInfo.accuracy,
+					blunders = pInfo.counts.blunder or 0,
+					won = wonGame,
+					plyCount = #historyMoves,
+				}, notify)
+			end
 			notify(string.format(
 				"Analyze Game: W %.1f%% | B %.1f%% (!!:%d !:%d ?:%d ??:%d)",
 				rev.white.accuracy, rev.black.accuracy,
@@ -4621,6 +4760,104 @@ function M.mount(context)
 		return true
 	end
 
+	function app.getProfile()
+		local unl, tot = Engine.Profile.unlockedCount(botPrefs.profile)
+		return {
+			profile = botPrefs.profile,
+			title = Engine.Profile.getTitle(botPrefs.profile.elo),
+			dailyPuzzle = botPrefs.dailyPuzzle,
+			dailyKey = botPrefs.dailyKey,
+			unlockedCount = unl,
+			totalAchievements = tot,
+		}
+	end
+
+	function app.startDailyPuzzle()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Daily Puzzle disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		local dp, dKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
+		botPrefs.dailyPuzzle = dp
+		botPrefs.dailyKey = dKey
+		if not dp then return false end
+		clearTrainingModes()
+		if not loadSinglePuzzleInternal(dp) then return false end
+		puzzleState.isDaily = true
+		notify(string.format("Daily Puzzle (%s): %s (%d)", dKey, dp.title, dp.rating))
+		return true
+	end
+
+	function app.getVariants()
+		return Engine.Variants.list()
+	end
+
+	function app.startVariant(variantId, seed)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Variants disabled during an active 2P Relay game")
+			return false
+		end
+		app.dismissWelcome(false)
+		local st = Engine.Variants.createState(variantId, seed)
+		local parsed, ferr = Engine.fromFEN(st.fen)
+		if not parsed then
+			notify("Variant FEN error: " .. tostring(ferr))
+			return false
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+		botPrefs.variant = st
+		botPrefs.gameRecorded = false
+		pos = parsed
+		startFEN = st.fen
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+		analysisLineText = ""
+		whiteClock, blackClock = tcObj.base, tcObj.base
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		syncBoard()
+		startClockLoop()
+		notify("Variant: " .. st.name .. (st.seed and (" #" .. tostring(st.seed)) or ""))
+		if not analysisMode and not twoPlayerMode and pos.side ~= humanSide then
+			triggerBotMove()
+		end
+		return true, st
+	end
+
+	function app.toggleThreatScanner(flag)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Threat Scanner disabled during live 2P Relay")
+			return false
+		end
+		botPrefs.threatsOn = (flag ~= nil) and (flag == true) or (not botPrefs.threatsOn)
+		syncBoard()
+		local th = Engine.Explorer.findThreats(pos)
+		if botPrefs.threatsOn then
+			local hang = 0
+			for i = 1, #th do if th[i].hanging then hang = hang + 1 end end
+			notify(string.format("Threat Scan ON: %d hanging, %d attacked piece(s)", hang, #th))
+		else
+			notify("Threat Scan OFF")
+		end
+		return botPrefs.threatsOn, th
+	end
+
+	function app.exploreOpenings(limit)
+		if isRelayFairPlayLocked() then
+			return {}, "fair-play-lock"
+		end
+		return Engine.Explorer.explore(pos, limit or 8)
+	end
+
 	function app.getState()
 		return {
 			activeTab = activeTab,
@@ -4633,6 +4870,10 @@ function M.mount(context)
 			fullscreen = win.isFullscreen and win.isFullscreen() or false,
 			vsCoach = botPrefs.vsCoach == true,
 			storageBackend = vault.backend,
+			profile = botPrefs.profile,
+			title = Engine.Profile.getTitle(botPrefs.profile.elo),
+			variant = botPrefs.variant,
+			threatsOn = botPrefs.threatsOn == true,
 			bot = {
 				id = botPrefs.bot.id,
 				name = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]),
@@ -4951,6 +5192,57 @@ function M.mount(context)
 		local locked = isRelayFairPlayLocked()
 		local lockTag = locked and " [LOCKED in Live Relay]" or ""
 		local cmds = {
+			{ category = "Profile", label = string.format("Player Profile: [%s] %d Elo · %d/%d Achievements...", Engine.Profile.getTitle(botPrefs.profile.elo).code, botPrefs.profile.elo, select(1, Engine.Profile.unlockedCount(botPrefs.profile)), #Engine.Profile.ACHIEVEMENTS), keywords = "profile elo rank title badges achievements daily streak", placeholder = "Inspect achievements & profile stats...", submenu = function()
+				local pr = app.getProfile()
+				local sub = {
+					{ category = pr.title.code, label = string.format("%s · %d Elo (Peak %d) · %dW-%dL-%dD · Daily Streak %d", pr.title.name, pr.profile.elo, pr.profile.peakElo or pr.profile.elo, pr.profile.wins or 0, pr.profile.losses or 0, pr.profile.draws or 0, pr.profile.dailyStreak or 0), run = function() notify(string.format("[%s] %d Elo", pr.title.code, pr.profile.elo)) end },
+				}
+				for _, ach in ipairs(Engine.Profile.ACHIEVEMENTS) do
+					local got = pr.profile.achievements[ach.id] ~= nil
+					sub[#sub + 1] = {
+						category = got and "UNLOCKED" or "LOCKED",
+						label = (got and "[DONE] " or "[ ] ") .. ach.name .. " — " .. ach.desc,
+						run = function() notify((got and "Unlocked: " or "Locked: ") .. ach.name) end,
+					}
+				end
+				return sub
+			end },
+			{ category = "Variants", label = "Chess Variants & Odds (Chess960, KOTH, Three-Check, Handicap)..." .. lockTag, keywords = "variant chess960 fischer random king of the hill koth three check odds handicap", placeholder = "Pick a variant or handicap...", submenu = function()
+				local sub = {
+					{ category = "960", label = "Chess960 (Random Seed 0-959)", keywords = "chess960 fischer random", run = function() app.startVariant("chess960") end },
+				}
+				for _, v in ipairs(Engine.Variants.list()) do
+					if v.id ~= "chess960" then
+						sub[#sub + 1] = {
+							category = "Variant",
+							label = v.name .. " — " .. v.desc,
+							keywords = v.id .. " " .. v.name,
+							run = function() app.startVariant(v.id) end,
+						}
+					end
+				end
+				return sub
+			end },
+			{ category = "Tactics", label = (botPrefs.threatsOn and "Disable Hanging-Piece Threat Scanner" or "Enable Hanging-Piece Threat Scanner") .. lockTag, keywords = "threat scanner hanging piece blunder guard", run = function() app.toggleThreatScanner() end },
+			{ category = "Openings", label = "Opening Explorer: Top Continuations Here..." .. lockTag, keywords = "opening explorer book moves lines theory gambit", placeholder = "Inspect or play a continuation...", submenu = function()
+				local rows = app.exploreOpenings(10)
+				if #rows == 0 then
+					return { { category = "Explorer", label = "(Outside book lines in this position)", run = function() notify("No book moves here") end } }
+				end
+				local sub = {}
+				for _, r in ipairs(rows) do
+					sub[#sub + 1] = {
+						category = r.tag,
+						label = string.format("%s — %s %s (Click to play)", r.san, r.eco, r.name),
+						keywords = r.san .. " " .. r.uci .. " " .. r.name .. " " .. r.tag,
+						run = function()
+							local m = Engine.matchUCI(pos, r.uci)
+							if m then onUserMove(m) end
+						end,
+					}
+				end
+				return sub
+			end },
 			{ category = "Learn", label = "Show Welcome & Learn Chess Guide", keywords = "welcome onboarding tutorial guide learn chess help", run = app.showWelcome },
 			{ category = "Learn", label = "Learn Chess: Browse 16 Interactive Stages..." .. lockTag, keywords = "learn chess course rook pawn castling en passant checkmate stalemate", placeholder = "Choose a Learn Chess stage...", submenu = buildLessonSubmenu },
 			{ category = "Openings", label = "Opening Blueprints & Concept Drills (SRS)..." .. lockTag, keywords = "opening blueprint plan srs spaced repetition italian london alien najdorf caro kann", placeholder = "Pick an opening repertoire course...", submenu = buildCourseSubmenu },
@@ -4996,6 +5288,7 @@ function M.mount(context)
 			{ category = "Analysis", label = "Review: Jump to Next Key Move (!! / ! / ? / ??)", keywords = "next blunder mistake brilliant great jump review", run = function() app.stepError(1) end },
 			{ category = "Analysis", label = "Review: Jump to Previous Key Move (!! / ! / ? / ??)", keywords = "prev previous blunder mistake brilliant great jump review", run = function() app.stepError(-1) end },
 			{ category = "Analysis", label = "Learn From Your Mistakes (Drill Blunders & Mistakes)" .. lockTag, keywords = "learn mistakes drill blunder fix trainer review", run = app.startMistakeDrills },
+			{ category = "Puzzles", label = string.format("Today's Daily Puzzle (%s) — Streak %d%s", botPrefs.dailyKey or "", botPrefs.profile.dailyStreak or 0, lockTag), keywords = "daily puzzle streak challenge", run = app.startDailyPuzzle },
 			{ category = "Puzzles", label = "Next Tactical Puzzle (Matched / Sequential)" .. lockTag, keywords = "puzzle tactics mate fork checkmate trainer", run = app.nextPuzzle },
 			{ category = "Puzzles", label = string.format("Start Puzzle Rush 3:00 (Best %d)%s", puzzleRushBest, lockTag), keywords = "puzzle rush sprint timed 3 strikes", run = function() app.startPuzzleRush(180) end },
 			{ category = "Puzzles", label = "Browse Curated Tactical Puzzles (" .. tostring(Engine.Puzzles.count()) .. " Verified)..." .. lockTag, keywords = "puzzle list theme mate fork pin skewer smothered", placeholder = "Search puzzle by theme, title, or rating...", submenu = buildPuzzleSubmenu },
