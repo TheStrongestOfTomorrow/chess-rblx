@@ -765,6 +765,132 @@ local COURSES = {
 			},
 		},
 	},
+
+	-- =========================================================================
+	-- 11. CATALAN OPENING (White)
+	-- =========================================================================
+	{
+		id = "catalan",
+		eco = "E00-E09",
+		name = "Catalan Opening (Fianchetto Squeeze)",
+		side = B.WHITE,
+		tag = "Grandmaster · Positional Squeeze",
+		summary = "Combine 1. d4 2. c4 with a radiant g2 Bishop pressuring Black's entire queenside along the long diagonal.",
+		blueprint = {
+			pawnStructure = "Push d4 + c4 + g3; play e4 when Black surrenders the center, or target c7/b7 with Ne5 + Bg2.",
+			kingSafety = "Castle early (O-O) behind your safe fianchettoed g2 Bishop.",
+			bestPiece = "Your g2 'Catalan Dragon' Bishop — it controls b7/a8 and often outlasts every opponent minor piece!",
+			middlegamePlan = "If Black takes ...dxc4, win it back harmoniously with Qa4+ / Qxc4 or Ne5. If Closed, expand with e4 or b3-Bb2.",
+			watchOut = "In Open Catalan (...dxc4), don't panic to grab c4 immediately — finish development first!",
+			tabiya = "d2d4 g8f6 c2c4 e7e6 g2g3",
+			cueArrows = { "g2b7", "d1a4", "e2e4", "g1f3" },
+			cueSquares = { "g2", "d4", "c4" },
+		},
+		lines = {
+			{
+				id = "catalan_open",
+				name = "Open Catalan (4...dxc4)",
+				moves = {
+					{ uci = "d2d4", cue = "Claim the center with your Queen's pawn.", plan = "1. d4 seizes d4 and e5.", hint = "Push the d-pawn two squares." },
+					{ uci = "g8f6", plan = "Black develops and stops 2. e4." },
+					{ uci = "c2c4", cue = "Expand on the queenside and challenge d5.", plan = "2. c4 grabs space.", hint = "Push c2-c4." },
+					{ uci = "e7e6", plan = "Black prepares ...d5 and ...Be7." },
+					{ uci = "g2g3", cue = "Prepare to fianchetto your light-squared Bishop onto the unstoppable a8-h1 diagonal!", plan = "3. g3 launches the Catalan.", hint = "Push g2-g3." },
+					{ uci = "d7d5", plan = "Black fights for d5." },
+					{ uci = "f1g2", cue = "Place your Bishop on g2 aiming directly down toward c6 and b7.", plan = "4. Bg2 pins down Black's queenside development.", hint = "Fianchetto your Bishop to g2." },
+					{ uci = "d5c4", plan = "BRANCH! Black plays Open Catalan (4...dxc4) grabbing the pawn." },
+					{ uci = "g1f3", cue = "Stay calm! Develop Nf3 first to prepare castling — Black cannot hold c4 for long.", plan = "5. Nf3 prevents ...Nc6/e5 tricks and gets ready to castle.", hint = "Develop your kingside Knight." },
+					{ uci = "f8e7", plan = "Black develops." },
+					{ uci = "e1g1", cue = "Tuck your King safely away before reclaiming c4 with Qc2 or Na3.", plan = "6. O-O reaches the elite Grandmaster Open Catalan setup.", hint = "Castle kingside." },
+				},
+			},
+			{
+				id = "catalan_closed",
+				name = "Closed Catalan (4...Be7)",
+				moves = {
+					{ uci = "d2d4", cue = "Open with d4.", plan = "1. d4.", hint = "Push d4." },
+					{ uci = "g8f6", plan = "Black plays Nf6." },
+					{ uci = "c2c4", cue = "Expand with c4.", plan = "2. c4.", hint = "Push c4." },
+					{ uci = "e7e6", plan = "Black holds solidly." },
+					{ uci = "g2g3", cue = "Launch the Catalan fianchetto.", plan = "3. g3.", hint = "Push g3." },
+					{ uci = "d7d5", plan = "Black stakes out d5." },
+					{ uci = "f1g2", cue = "Place the Dragon Bishop on g2.", plan = "4. Bg2.", hint = "Bishop to g2." },
+					{ uci = "f8e7", plan = "BRANCH! Black keeps the center tense with 4...Be7 (Closed Catalan)." },
+					{ uci = "g1f3", cue = "Develop smoothly toward O-O while eyeing e5.", plan = "5. Nf3 keeps full central flexibility.", hint = "Develop Knight to f3." },
+					{ uci = "e8g8", plan = "Black castles." },
+					{ uci = "e1g1", cue = "Castle kingside to complete the Catalan fortress — next aim for Qc2, Nbd2, and b3!", plan = "6. O-O secures your King with lasting long-term pressure.", hint = "Castle kingside." },
+				},
+			},
+		},
+	},
+
+	-- =========================================================================
+	-- 12. SICILIAN SVESHNIKOV (Black)
+	-- =========================================================================
+	{
+		id = "sveshnikov",
+		eco = "B33",
+		name = "Sicilian Sveshnikov (Dynamic Counterattack)",
+		side = B.BLACK,
+		tag = "Sharp · Dynamic Counterplay",
+		summary = "Shock White with 5...e5!, accepting a backward d6 pawn in exchange for rapid piece play, the Bishop pair, and ...f5!",
+		blueprint = {
+			pawnStructure = "Play ...e5 to kick White's d4 Knight off the center, accept the d5 hole temporarily, and break with ...f5!",
+			kingSafety = "Castle kingside (O-O) after 6...d6 and 7...Be7, or challenge f3 directly with ...Bxf3.",
+			bestPiece = "Your dark-squared Bishop on g5/f8 and your ...f5 pawn break tearing open the kingside!",
+			middlegamePlan = "After 6. Ndb5 d6 7. Bg5 a6 8. Na3 b5 9. Nd5 Be7 10. Bxf6 Bxf6 11. c3 Bg5, fight for d5 and prepare ...f5!",
+			watchOut = "Never let White cement a permanent Knight on d5 unchallenged — trade it or drive it away with ...Nxd5 / ...Be6 / ...Bg5!",
+			tabiya = "e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5",
+			cueArrows = { "e7e5", "a7a6", "b7b5", "f7f5" },
+			cueSquares = { "e5", "d4", "f5" },
+		},
+		lines = {
+			{
+				id = "sveshnikov_main",
+				name = "9. Nd5 Be7 Mainline",
+				moves = {
+					{ uci = "e2e4", plan = "White opens with e4." },
+					{ uci = "c7c5", cue = "Challenge d4 asymmetrically with the Sicilian!", plan = "1...c5 fights for d4.", hint = "Push c7-c5." },
+					{ uci = "g1f3", plan = "White develops." },
+					{ uci = "b8c6", cue = "Control d4 and prepare 5...e5!", plan = "2...Nc6 fights for central dark squares.", hint = "Knight to c6." },
+					{ uci = "d2d4", plan = "White opens the center." },
+					{ uci = "c5d4", cue = "Trade the wing c-pawn for White's central d-pawn.", plan = "3...cxd4 nets a half-open c-file.", hint = "Capture on d4." },
+					{ uci = "f3d4", plan = "White recaptures." },
+					{ uci = "g8f6", cue = "Attack e4 with tempo to force White's Knight to c3!", plan = "4...Nf6 attacks e4.", hint = "Develop Knight to f6." },
+					{ uci = "b1c3", plan = "White defends e4." },
+					{ uci = "e7e5", cue = "The signature Sveshnikov shock! Kick White's d4 Knight immediately!", plan = "5...e5! gains space and forces 6. Ndb5 into the sideline.", hint = "Strike the Knight with e7-e5!" },
+					{ uci = "d4b5", plan = "White jumps toward d6." },
+					{ uci = "d7d6", cue = "Stop Nd6+ cold and open your c8 Bishop!", plan = "6...d6 blocks d6 and frees Bc8.", hint = "Defend c5/d6 with d7-d6." },
+					{ uci = "c1g5", plan = "White pins f6 to seize d5." },
+					{ uci = "a7a6", cue = "Kick the annoying b5 Knight back to the rim!", plan = "7...a6 drives White's Knight to a3.", hint = "Kick the Knight with a7-a6." },
+					{ uci = "b5a3", plan = "White's Knight retreats to a3." },
+					{ uci = "b7b5", cue = "Seize huge queenside space and lock the a3 Knight out of c4!", plan = "8...b5 dominates the queenside and threatens ...b4.", hint = "Expand with b7-b5!" },
+				},
+			},
+			{
+				id = "sveshnikov_bxf6",
+				name = "9. Bxf6 g6 Sharp Line",
+				moves = {
+					{ uci = "e2e4", plan = "White plays 1. e4." },
+					{ uci = "c7c5", cue = "Sicilian counterattack.", plan = "1...c5.", hint = "Push c5." },
+					{ uci = "g1f3", plan = "2. Nf3." },
+					{ uci = "b8c6", cue = "Develop Nc6.", plan = "2...Nc6.", hint = "Knight to c6." },
+					{ uci = "d2d4", plan = "3. d4." },
+					{ uci = "c5d4", cue = "Trade on d4.", plan = "3...cxd4.", hint = "Capture d4." },
+					{ uci = "f3d4", plan = "White retakes." },
+					{ uci = "g8f6", cue = "Hit e4 immediately.", plan = "4...Nf6.", hint = "Knight to f6." },
+					{ uci = "b1c3", plan = "White defends e4." },
+					{ uci = "e7e5", cue = "Strike with the Sveshnikov ...e5!", plan = "5...e5!", hint = "Push e7-e5." },
+					{ uci = "d4b5", plan = "White hits d6." },
+					{ uci = "d7d6", cue = "Shut down d6.", plan = "6...d6.", hint = "Push d7-d6." },
+					{ uci = "c1g5", plan = "White pins f6." },
+					{ uci = "a7a6", cue = "Chase the Knight back to a3.", plan = "7...a6.", hint = "Push a7-a6." },
+					{ uci = "g5f6", plan = "BRANCH! White tries 8. Bxf6 first before retreating Na3." },
+					{ uci = "g7f6", cue = "Recapture with the g-pawn — prepare ...f5 and claim the Bishop pair!", plan = "8...gxf6! fights for the open g-file and dynamic ...f5 counterplay!", hint = "Capture on f6 with your g-pawn." },
+				},
+			},
+		},
+	},
 }
 
 -- Build a merged multi-branch move tree for an entire opening course.

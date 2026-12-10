@@ -7,6 +7,7 @@ local Mv = require("src.core.moves")
 local FEN = require("src.core.fen")
 local Book = require("src.core.book")
 local Openings = require("src.core.openings")
+local EV = require("src.core.evaluate")
 
 local M = {}
 
@@ -111,6 +112,49 @@ function M.findThreats(pos, targetSide)
 		return a.value > b.value
 	end)
 	return threats
+end
+
+-- Computes WDL win probabilities & positional factor breakdown for any board.
+function M.positionalReport(pos)
+	if not pos then return nil end
+	local wMat, bMat = 0, 0
+	local centerSq = { [27] = true, [28] = true, [35] = true, [36] = true }
+	local wCenter, bCenter = 0, 0
+	for sq = 0, 63 do
+		local p = pos.board[sq]
+		if p ~= 0 then
+			local pt = math.abs(p)
+			local val = PIECE_VALUES[pt] or 0
+			if p > 0 then
+				wMat = wMat + val
+				if centerSq[sq] then wCenter = wCenter + 1 end
+			else
+				bMat = bMat + val
+				if centerSq[sq] then bCenter = bCenter + 1 end
+			end
+		end
+	end
+	local legalCnt = #Mv.legal(pos)
+	local rawEval = EV.evaluate(pos)
+	local whiteCp = (pos.side == B.WHITE) and rawEval or -rawEval
+	local winProb = 100.0 / (1.0 + math.exp(-0.00368208 * math.max(-2000, math.min(2000, whiteCp))))
+	local drawProb = math.max(5, math.floor(38 * math.exp(-math.abs(whiteCp) / 380) + 0.5))
+	local winWhite = math.max(1, math.min(99 - drawProb, math.floor(winProb * (100 - drawProb) / 100 + 0.5)))
+	local winBlack = math.max(0, 100 - drawProb - winWhite)
+	local threatsSide = M.findThreats(pos, pos.side)
+	local hangingCnt = 0
+	for i = 1, #threatsSide do
+		if threatsSide[i].hanging then hangingCnt = hangingCnt + 1 end
+	end
+	return {
+		whiteCp = whiteCp,
+		materialDiff = wMat - bMat,
+		centerDiff = wCenter - bCenter,
+		legalMoves = legalCnt,
+		hangingCount = hangingCnt,
+		threats = threatsSide,
+		wdl = { white = winWhite, draw = drawProb, black = winBlack },
+	}
 end
 
 return M

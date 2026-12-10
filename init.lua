@@ -201,6 +201,8 @@ local function boot(explicitOpts)
 	sdk.Profile = Engine.Profile
 	sdk.Variants = Engine.Variants
 	sdk.Explorer = Engine.Explorer
+	sdk.Studies = Engine.Studies
+	sdk.Gauntlet = Engine.Gauntlet
 	sdk.ListOpenings = Engine.listOpenings
 
 	function sdk.GetProfile()
@@ -404,6 +406,66 @@ local function boot(explicitOpts)
 	function sdk.ToggleBlindfold(flag)
 		if app then return app.toggleBlindfold(flag) end
 		return false
+	end
+
+	function sdk.EnterBoardEditor(fromCurrent)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.enterBoardEditor(fromCurrent) end
+		return false, "no-ui"
+	end
+
+	function sdk.ExitBoardEditor(applyToGame)
+		if app then return app.exitBoardEditor(applyToGame) end
+		return false, "no-ui"
+	end
+
+	function sdk.EditorPlacePiece(sqOrName, pieceCode)
+		if app then return app.editorPlacePiece(sqOrName, pieceCode) end
+		return false
+	end
+
+	function sdk.StartStudy(idOrIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startStudy(idOrIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.StepStudy(delta)
+		if app then return app.stepStudy(delta) end
+		return false
+	end
+
+	function sdk.SaveStudyChapter(title)
+		if app then return app.saveStudyChapter(title) end
+		return nil
+	end
+
+	function sdk.StartGauntletMatch(stageIdx)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.startGauntletMatch(stageIdx) end
+		return false, "no-ui"
+	end
+
+	function sdk.GetGauntletStatus()
+		if app then return app.getGauntletStatus() end
+		local st = Engine.Gauntlet.normalize(vault.getSetting("gauntletProgress", nil))
+		return Engine.Gauntlet.summary(st), st
+	end
+
+	function sdk.ToggleBlunderGuard(flag)
+		if sdk.IsRelayLocked() then return false end
+		if app then return app.toggleBlunderGuard(flag) end
+		local cur = vault.getSetting("blunderGuard", false) == true
+		local nxt = (flag ~= nil) and (flag == true) or (not cur)
+		vault.setSetting("blunderGuard", nxt)
+		return nxt
+	end
+
+	function sdk.GetPositionalReport(fenOrPos)
+		if sdk.IsRelayLocked() then return nil, "fair-play-lock" end
+		if app and not fenOrPos then return app.getPositionalReport() end
+		local p = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
+		return Engine.Explorer.positionalReport(p)
 	end
 
 	function sdk.ToggleFullscreen(flag)

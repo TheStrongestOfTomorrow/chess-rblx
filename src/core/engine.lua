@@ -18,6 +18,8 @@ local Coaches = require("src.core.coaches")
 local Profile = require("src.core.profile")
 local Variants = require("src.core.variants")
 local Explorer = require("src.core.explorer")
+local Studies = require("src.core.studies")
+local Gauntlet = require("src.core.gauntlet")
 
 local M = {}
 
@@ -76,6 +78,8 @@ M.Coaches = Coaches
 M.Profile = Profile
 M.Variants = Variants
 M.Explorer = Explorer
+M.Studies = Studies
+M.Gauntlet = Gauntlet
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
