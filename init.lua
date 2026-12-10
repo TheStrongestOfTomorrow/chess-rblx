@@ -468,6 +468,29 @@ local function boot(explicitOpts)
 		return Engine.Explorer.positionalReport(p)
 	end
 
+	function sdk.PickAdaptivePuzzle(themeFilter)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.pickAdaptivePuzzle(themeFilter) end
+		return false, "no-ui"
+	end
+
+	function sdk.GetThemeStats()
+		if app then return app.getThemeStats() end
+		return Engine.Trainer.summarizeThemeStats(vault.getSetting("puzzleThemeStats", {}))
+	end
+
+	function sdk.EndgameCoach(fenOrPos)
+		if sdk.IsRelayLocked() then return nil, "fair-play-lock" end
+		if app and not fenOrPos then return app.endgameCoach() end
+		local p = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
+		return Engine.Trainer.endgameCoachAdvice(Engine, p, nil)
+	end
+
+	function sdk.ExportAnnotatedPGN(moves, startFEN, reviewData, result)
+		if app and not moves then return app.exportAnnotatedPGN() end
+		return Engine.Trainer.exportAnnotatedPGN(Engine, moves or {}, startFEN, reviewData, result or "*")
+	end
+
 	function sdk.ToggleFullscreen(flag)
 		if app and app.toggleFullscreen then return app.toggleFullscreen(flag) end
 		return false

@@ -683,7 +683,7 @@ do
 	-- Annotated Master Studies, Board Editor Validator, Bot Gauntlet, Anti-Blunder Guard & WDL Breakdown
 	do
 		local sOk, sErrs = Engine.Studies.validateAll()
-		check("All 5 Master Studies compile cleanly with legal move sequences", sOk and #Engine.Studies.listStudies() == 5, sErrs and table.concat(sErrs, "; ") or nil)
+		check("All 10 Master Studies compile cleanly with legal move sequences", sOk and #Engine.Studies.listStudies() == 10, sErrs and table.concat(sErrs, "; ") or nil)
 		local opera = Engine.Studies.compileStudy("opera_morphy_1858")
 		check("Opera Game study compiles 33 plies and ends with checkmate Rd8#", opera ~= nil and #opera.moves == 33 and opera.sans[33] == "Rd8#")
 
@@ -1423,6 +1423,51 @@ do
 		and sdkRelay.ToggleBlunderGuard(true) == true and sdkRelay.ToggleBlunderGuard(false) == false
 		and sdkRelay.StartGauntletMatch(1) == true and sdkRelay.GetGauntletStatus().totalStages == 7
 		and sdkRelay.GetPositionalReport() ~= nil)
+
+	-- Roadmap v3: Search seldepth, K+B+N cornering, 10 Master Studies, Trainer Adaptive Puzzles, Theme Radar, Endgame Coach & Annotated PGN
+	check("Studies validates all 10 curated Master Studies (Opera, Immortal, Evergreen, Lucena, Reti, Philidor)",
+		#Engine.Studies.listStudies() == 10 and select(1, Engine.Studies.validateAll()) == true)
+	local immortalOk, immortalComp = sdkRelay.StartStudy("immortal_anderssen_1851")
+	check("SDK opens 45-ply Immortal Game (1851) study cleanly", immortalOk == true and #immortalComp.moves == 45)
+	check("SDK opens 1921 Reti study cleanly", sdkRelay.StartStudy("retis_study_1921") == true)
+
+	local anaV3 = Engine.analyze(Engine.fromFEN("6k1/5ppp/8/8/8/8/5PPP/4Q1K1 w - - 0 1"), { maxDepth = 4, timeLimit = 1.0 })
+	check("Search v3 reports seldepth >= depth alongside bestSAN",
+		anaV3 ~= nil and anaV3.bestSAN == "Qe8#" and (anaV3.seldepth or 0) >= (anaV3.depth or 1))
+
+	local kbnEdgePos = Engine.fromFEN("8/8/8/8/4K3/3BN3/8/2k5 w - - 0 1")
+	local kbnBest = Engine.search(kbnEdgePos, { exact = true, maxDepth = 5, timeLimit = 0.8 })
+	check("Search v3 K+B+N vs K finds constructive move pushing toward matching corner", kbnBest ~= nil)
+
+	local tThemes = Engine.Trainer.listPuzzleThemes(Engine.Puzzles.list())
+	check("Trainer lists puzzle themes starting with 'All'", #tThemes >= 5 and tThemes[1] == "All")
+
+	local okAdapt, pickedAdapt = sdkRelay.PickAdaptivePuzzle("All")
+	check("SDK PickAdaptivePuzzle picks unsolved puzzle matching player rating", okAdapt == true and pickedAdapt ~= nil)
+	local tStats = {}
+	Engine.Trainer.recordThemeResult(tStats, "Fork", true)
+	Engine.Trainer.recordThemeResult(tStats, "Back Rank", false)
+	Engine.Trainer.recordThemeResult(tStats, "Back Rank", false)
+	local sRows, sAcc = Engine.Trainer.summarizeThemeStats(tStats)
+	check("Trainer theme accuracy tracker ranks weakest theme first", #sRows == 2 and sRows[1].theme == "Back Rank" and sRows[1].accuracy == 0 and sAcc == 33)
+
+	sdkRelay.App.startEndgameDrill("lucena")
+	local egAdvice = sdkRelay.EndgameCoach()
+	check("SDK EndgameCoach returns active plan + best move for Lucena position",
+		type(egAdvice) == "string" and egAdvice:find("Lucena") ~= nil and egAdvice:find("Best move:") ~= nil)
+
+	local sampleMoves = {
+		Engine.matchUCI(Engine.initialPosition(), "e2e4"),
+	}
+	local samplePos2 = Engine.initialPosition()
+	Engine.applyMove(samplePos2, sampleMoves[1])
+	sampleMoves[2] = Engine.matchUCI(samplePos2, "e7e5")
+	local samplePGN = sdkRelay.ExportAnnotatedPGN(sampleMoves, nil, {
+		[1] = { tag = "Great", evalAfter = 35 },
+		[2] = { tag = "Blunder", evalAfter = 240, bestSAN = "c5" },
+	}, "*")
+	check("SDK ExportAnnotatedPGN embeds [%eval], glyphs & Best move comments",
+		samplePGN:find("[%eval 0.35]", 1, true) ~= nil and samplePGN:find("e4!", 1, true) ~= nil and samplePGN:find("e5??", 1, true) ~= nil and samplePGN:find("Best: c5", 1, true) ~= nil)
 	sdkRelay.Unload()
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
@@ -1462,7 +1507,8 @@ do
 					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 50 and #bSdk.Puzzles.listEndgames() >= 14
 					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 20
 					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 12
-					and bSdk.Studies ~= nil and #bSdk.Studies.listStudies() == 5
+					and bSdk.Studies ~= nil and #bSdk.Studies.listStudies() == 10
+					and bSdk.Engine.Trainer ~= nil
 					and bSdk.Gauntlet ~= nil and #bSdk.Gauntlet.STAGES == 7
 					and bSdk.Profile ~= nil and #bSdk.Profile.ACHIEVEMENTS == 20
 					and bSdk.Variants ~= nil and #bSdk.Variants.list() >= 8

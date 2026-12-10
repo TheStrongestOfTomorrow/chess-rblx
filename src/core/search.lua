@@ -45,6 +45,60 @@ local function hasNonPawnMaterial(board, side)
 	return false
 end
 
+-- Endgame cornering mop-up applied inside search leaves so static EV.evaluate
+-- stays 1:1 exact with extractFeatures() while basic mates (KQ/KR/KBN vs K) finish fast.
+local function leafEval(pos, weights)
+	local score = EV.evaluate(pos, weights)
+	local b = pos.board
+	local wNonPawn, bNonPawn = 0, 0
+	local wB, wN, wBSq = 0, 0, 0
+	local bB, bN, bBSq = 0, 0, 0
+	local wKSq, bKSq = -1, -1
+	for s = 0, 63 do
+		local p = b[s]
+		if p ~= 0 then
+			local pt = B.typeOf(p)
+			if pt == B.P_KING then
+				if p > 0 then wKSq = s else bKSq = s end
+			elseif pt ~= B.P_PAWN then
+				local val = (pt == B.P_QUEEN and 900) or (pt == B.P_ROOK and 500) or 320
+				if p > 0 then
+					wNonPawn = wNonPawn + val
+					if pt == B.P_BISHOP then wB = wB + 1; wBSq = s
+					elseif pt == B.P_KNIGHT then wN = wN + 1 end
+				else
+					bNonPawn = bNonPawn + val
+					if pt == B.P_BISHOP then bB = bB + 1; bBSq = s
+					elseif pt == B.P_KNIGHT then bN = bN + 1 end
+				end
+			end
+		end
+	end
+	if wKSq ~= -1 and bKSq ~= -1 then
+		local wf, wr = wKSq % 8, (wKSq - (wKSq % 8)) / 8
+		local bf, br = bKSq % 8, (bKSq - (bKSq % 8)) / 8
+		local kingDist = math.abs(wf - bf) + math.abs(wr - br)
+		if bNonPawn == 0 and wNonPawn >= 450 and wNonPawn <= 1100 and score >= 300 then
+			local bEdge = math.max(math.abs(bf - 3.5), math.abs(br - 3.5))
+			score = score + math.floor(bEdge * 18) + (14 - kingDist) * 10
+			if wB == 1 and wN == 1 and wNonPawn <= 700 then
+				local isLight = (((wBSq % 8) + ((wBSq - (wBSq % 8)) / 8)) % 2) == 1
+				local dCorner = isLight and math.min(bf + (7 - br), (7 - bf) + br) or math.min(bf + br, (7 - bf) + (7 - br))
+				score = score + (7 - dCorner) * 28
+			end
+		elseif wNonPawn == 0 and bNonPawn >= 450 and bNonPawn <= 1100 and score <= -300 then
+			local wEdge = math.max(math.abs(wf - 3.5), math.abs(wr - 3.5))
+			score = score - math.floor(wEdge * 18) - (14 - kingDist) * 10
+			if bB == 1 and bN == 1 and bNonPawn <= 700 then
+				local isLight = (((bBSq % 8) + ((bBSq - (bBSq % 8)) / 8)) % 2) == 1
+				local dCorner = isLight and math.min(wf + (7 - wr), (7 - wf) + wr) or math.min(wf + wr, (7 - wf) + (7 - wr))
+				score = score - (7 - dCorner) * 28
+			end
+		end
+	end
+	return (pos.side == 1) and score or -score
+end
+
 local function smallestAttacker(board, used, sq, side, VALUES)
 	local f, r = sq % 8, (sq - (sq % 8)) / 8
 	local pfwd = (side == 1) and 1 or -1
@@ -314,8 +368,10 @@ local function search(pos, opts)
 		killers = {},
 		history = {},
 		counters = {},
+		evalStack = {},
 		pathIds = {},
 		nodes = 0,
+		seldepth = 0,
 		hasRootBest = false,
 		timeUp = false,
 		start = now0,
@@ -358,11 +414,24 @@ local function search(pos, opts)
 	local function quiesce(alpha, beta, ply)
 		maybeYield()
 		if ctx.timeUp then return alpha end
+		if ply > ctx.seldepth then ctx.seldepth = ply end
+
+		local key = pos.key
+		local idx = Zob.index(key, ctx.mask)
+		local qEntry = ctx.tt[idx]
+		if qEntry and Zob.equal(qEntry.key, key) and qEntry.depth >= 0 then
+			local qVal = scoreFromTT(qEntry.value, ply)
+			if qEntry.flag == 0 then return qVal end
+			if qEntry.flag == 1 and qVal > alpha then alpha = qVal end
+			if qEntry.flag == 2 and qVal < beta then beta = qVal end
+			if alpha >= beta then return qVal end
+		end
+
 		local myKing = B.findKing(pos.board, pos.side)
 		local inCheck = B.isSquareAttacked(pos.board, myKing, -pos.side)
 		local stand = nil
 		if not inCheck then
-			stand = (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights)
+			stand = leafEval(pos, weights)
 			if stand >= beta then return beta end
 			if stand > alpha then alpha = stand end
 		end
@@ -380,23 +449,25 @@ local function search(pos, opts)
 		for i = 1, nMoves do
 			local m = pickNextMove(moves, i)
 			if not inCheck then
-				-- Prune clearly losing captures in quiescence (unless promotion).
 				if m.promo == 0 and m._see ~= nil and m._see < 0 then
-					-- Since moves are sorted by SEE/score, break or continue past bad captures.
+					-- Skip losing captures in quiescence unless promotion.
 				else
 					local gain = (m.cap ~= 0 and (VALUES[B.typeOf(m.cap)] or 0) or 0)
 						+ (m.promo ~= 0 and (VALUES[B.typeOf(m.promo)] or 0) or 0)
-					-- Delta pruning
 					if stand + gain + 200 >= alpha then
 						local prev = B.applyMove(pos, m)
-						local moverSide = -pos.side
 						local ksq = (B.typeOf(m.piece) == B.P_KING) and m.to or myKing
 						if not B.isSquareAttacked(pos.board, ksq, pos.side) then
 							legalSeen = legalSeen + 1
 							local sc = -quiesce(-beta, -alpha, ply + 1)
 							B.unmake(pos, m, prev)
 							if ctx.timeUp then return alpha end
-							if sc >= beta then return beta end
+							if sc >= beta then
+								if not qEntry or qEntry.depth <= 0 then
+									ctx.tt[idx] = { key = { lo = key.lo, hi = key.hi }, depth = 0, flag = 1, value = scoreToTT(beta, ply), move = m }
+								end
+								return beta
+							end
 							if sc > alpha then alpha = sc end
 						else
 							B.unmake(pos, m, prev)
@@ -411,7 +482,12 @@ local function search(pos, opts)
 					local sc = -quiesce(-beta, -alpha, ply + 1)
 					B.unmake(pos, m, prev)
 					if ctx.timeUp then return alpha end
-					if sc >= beta then return beta end
+					if sc >= beta then
+						if not qEntry or qEntry.depth <= 0 then
+							ctx.tt[idx] = { key = { lo = key.lo, hi = key.hi }, depth = 0, flag = 1, value = scoreToTT(beta, ply), move = m }
+						end
+						return beta
+					end
 					if sc > alpha then alpha = sc end
 				else
 					B.unmake(pos, m, prev)
@@ -427,6 +503,7 @@ local function search(pos, opts)
 	local function negamax(depth, alpha, beta, ply, allowNull, prevMoveKey)
 		maybeYield()
 		if ctx.timeUp then return alpha end
+		if ply > ctx.seldepth then ctx.seldepth = ply end
 		if pos.halfmove >= 100 then return 0 end
 
 		local key = pos.key
@@ -456,15 +533,27 @@ local function search(pos, opts)
 
 		local myKing = B.findKing(pos.board, pos.side)
 		local inCheck = B.isSquareAttacked(pos.board, myKing, -pos.side)
+
+		-- Internal Iterative Reduction (IIR): shave 1 ply at deeper nodes when no TT move guides ordering
+		if depth >= 5 and not ttMove and not inCheck then
+			depth = depth - 1
+		end
+
 		local ext = (inCheck and ply < maxDepth + 6) and 1 or 0
 		local isPV = (beta - alpha) > 1
 		local staticEval = nil
+		if not inCheck then
+			staticEval = leafEval(pos, weights)
+		end
+		ctx.evalStack[ply] = staticEval
+		local prevEval = (ply >= 2) and ctx.evalStack[ply - 2] or nil
+		local improving = (not inCheck) and (prevEval == nil or staticEval > prevEval)
 
 		-- Static evaluation pruning (Reverse Futility + Razoring) on shallow non-PV quiet nodes
 		if depth <= 2 and not isPV and not inCheck and alpha > -MATE + 500 and beta < MATE - 500 then
-			staticEval = (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights)
-			if staticEval - 145 * depth >= beta and hasNonPawnMaterial(pos.board, pos.side) then
-				return staticEval - 145 * depth
+			local margin = improving and (145 * depth) or (125 * depth)
+			if staticEval - margin >= beta and hasNonPawnMaterial(pos.board, pos.side) then
+				return staticEval - margin
 			end
 			if depth == 1 and staticEval + 220 <= alpha then
 				return quiesce(alpha, beta, ply)
@@ -513,11 +602,20 @@ local function search(pos, opts)
 				local givesCheck = nil
 				local pruned = false
 
+				-- 7th-rank passed-pawn push extension
+				local pushExt = 0
+				if B.typeOf(m.piece) == B.P_PAWN and ply < maxDepth + 6 then
+					local toRank = (m.to - (m.to % 8)) / 8
+					if (m.piece > 0 and toRank == 6) or (m.piece < 0 and toRank == 1) then
+						pushExt = 1
+					end
+				end
+
 				-- Depth <= 2 quiet futility & late move count pruning (skip checking/tactical/first moves)
 				if depth <= 2 and not isPV and not inCheck and legalSeen > 1
-					and m.cap == 0 and m.promo == 0 and best > -MATE + 500 then
-					local lmpLimit = 5 + depth * 5
-					local futile = staticEval and (staticEval + 165 * depth <= alpha)
+					and m.cap == 0 and m.promo == 0 and pushExt == 0 and best > -MATE + 500 then
+					local lmpLimit = improving and (6 + depth * 5) or (4 + depth * 4)
+					local futile = staticEval and (staticEval + (improving and 180 or 145) * depth <= alpha)
 					if futile or legalSeen > lmpLimit then
 						givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
 						if not givesCheck then
@@ -529,25 +627,31 @@ local function search(pos, opts)
 				if pruned then
 					B.unmake(pos, m, prev)
 				else
+					local childDepth = nextDepth + pushExt
 					if legalSeen == 1 then
-						sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
+						sc = -negamax(childDepth, -beta, -alpha, ply + 1, true, curKey)
 					else
 						local didReduced = false
-						if enableLMR and legalSeen > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 then
+						if enableLMR and legalSeen > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 and pushExt == 0 then
 							if givesCheck == nil then
 								givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
 							end
 							if not givesCheck then
 								local red = (depth >= 6 and legalSeen >= 8) and 2 or 1
-								sc = -negamax(math.max(0, nextDepth - red), -alpha - 1, -alpha, ply + 1, true, curKey)
+								if not improving then red = red + 1 end
+								local hp = ctx.history[m.piece]
+								local hVal = hp and hp[m.to] or 0
+								if hVal >= 6000 then red = math.max(1, red - 1) end
+								red = math.min(math.max(0, childDepth - 1), math.max(1, red))
+								sc = -negamax(math.max(0, childDepth - red), -alpha - 1, -alpha, ply + 1, true, curKey)
 								didReduced = true
 							end
 						end
 						if not didReduced then
-							sc = -negamax(nextDepth, -alpha - 1, -alpha, ply + 1, true, curKey)
+							sc = -negamax(childDepth, -alpha - 1, -alpha, ply + 1, true, curKey)
 						end
 						if sc > alpha and sc < beta and not ctx.timeUp then
-							sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
+							sc = -negamax(childDepth, -beta, -alpha, ply + 1, true, curKey)
 						end
 					end
 
@@ -740,7 +844,7 @@ local function search(pos, opts)
 	end
 
 	local pv = extractPV(pos, ctx.tt, ctx.mask, bestMove, 8)
-	return bestMove, bestScore, ctx.nodes, depthReached, pv, bestCands
+	return bestMove, bestScore, ctx.nodes, depthReached, pv, bestCands, math.max(depthReached, ctx.seldepth or 0)
 end
 
 local M = {}

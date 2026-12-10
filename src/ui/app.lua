@@ -174,10 +174,17 @@ function M.mount(context)
 		activeStudy = nil,
 		editor = nil,
 		pendingBlunder = nil,
+		themeStats = vault.getSetting("puzzleThemeStats", {}),
+		solvedPuzzles = vault.getSetting("solvedPuzzles", {}),
+		puzzleTheme = "All",
+		lastSeldepth = 0,
+		lastCoachAdvice = "",
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
 	if type(botPrefs.studyChapters) ~= "table" then botPrefs.studyChapters = {} end
+	if type(botPrefs.themeStats) ~= "table" then botPrefs.themeStats = {} end
+	if type(botPrefs.solvedPuzzles) ~= "table" then botPrefs.solvedPuzzles = {} end
 	do
 		botPrefs.dailyPuzzle, botPrefs.dailyKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
 		botPrefs.syncAchievements = function(ctx, notifyFn)
@@ -1544,6 +1551,7 @@ function M.mount(context)
 			})
 			if not app.alive or not analysisMode or myAna ~= analysisToken or isRelayFairPlayLocked() then return end
 			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
+			botPrefs.lastSeldepth = res.seldepth or res.depth or 0
 			if res.lines and #res.lines > 1 then
 				local parts = {}
 				for i = 1, math.min(3, #res.lines) do
@@ -1551,12 +1559,13 @@ function M.mount(context)
 					local scStr = (math.abs(ln.whiteScore) >= 900000)
 						and ((ln.whiteScore > 0 and "+M" or "-M") .. tostring(math.ceil(math.max(1, 1000000 - math.abs(ln.whiteScore)) / 2)))
 						or string.format("%+.2f", ln.whiteScore / 100)
-					parts[#parts + 1] = string.format("#%d %s (%s)", i, ln.san, scStr)
+					local lineDetail = (i == 1 and res.pvSAN and #res.pvSAN > 1) and (ln.san .. " " .. table.concat({ res.pvSAN[2], res.pvSAN[3] }, " "):gsub("%s+$", "")) or ln.san
+					parts[#parts + 1] = string.format("#%d %s (%s)", i, lineDetail, scStr)
 				end
 				analysisLineText = table.concat(parts, " | ")
 			elseif res.pvSAN and #res.pvSAN > 0 then
 				local pvList = {}
-				for i = 1, math.min(4, #res.pvSAN) do
+				for i = 1, math.min(5, #res.pvSAN) do
 					pvList[i] = res.pvSAN[i]
 				end
 				analysisLineText = table.concat(pvList, " ")
@@ -1571,7 +1580,7 @@ function M.mount(context)
 			updateSidebar(snap)
 			if refreshReviewTabUI then refreshReviewTabUI() end
 			if res.bestSAN then
-				notify(string.format("Best: %s · %s", res.bestSAN, analysisLineText))
+				notify(string.format("d%d/%d Best %s · %s", res.depth or 0, botPrefs.lastSeldepth or 0, res.bestSAN, analysisLineText))
 			end
 		end)
 	end
@@ -2984,7 +2993,7 @@ function M.mount(context)
 	local showHintArrow
 	do
 		local trainTopRow = Instance.new("Frame")
-		trainTopRow.Size = UDim2.new(1, 0, 0, 88)
+		trainTopRow.Size = UDim2.new(1, 0, 0, 108)
 		trainTopRow.BackgroundTransparency = 1
 		trainTopRow.Parent = trainPanel
 		local trainTopGrid = Instance.new("UIGridLayout")
@@ -2994,7 +3003,7 @@ function M.mount(context)
 
 		trainStatsLabel = Instance.new("TextLabel")
 		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
-		trainStatsLabel.Position = UDim2.fromOffset(0, 90)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 110)
 		trainStatsLabel.BackgroundTransparency = 1
 		trainStatsLabel.Font = Enum.Font.GothamBold
 		trainStatsLabel.TextSize = 11
@@ -3005,8 +3014,8 @@ function M.mount(context)
 		regAccent(trainStatsLabel)
 
 		trainScroll = Instance.new("ScrollingFrame")
-		trainScroll.Size = UDim2.new(1, 0, 1, -112)
-		trainScroll.Position = UDim2.fromOffset(0, 112)
+		trainScroll.Size = UDim2.new(1, 0, 1, -132)
+		trainScroll.Position = UDim2.fromOffset(0, 132)
 		trainScroll.BackgroundTransparency = 1
 		trainScroll.BorderSizePixel = 0
 		trainScroll.ScrollBarThickness = 5
@@ -3018,23 +3027,26 @@ function M.mount(context)
 		trainListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		trainListLayout.Parent = trainScroll
 
+		makeRoundButton(trainTopRow, "Adaptive Puzzle", UDim2.fromScale(1, 1), nil, function() app.pickAdaptivePuzzle() end)
 		makeRoundButton(trainTopRow, "Daily Puzzle", UDim2.fromScale(1, 1), nil, function() app.startDailyPuzzle() end)
-		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
 		makeRoundButton(trainTopRow, "Puzzle Rush 3m", UDim2.fromScale(1, 1), nil, function() app.startPuzzleRush(180) end)
 		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
 			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
 		end)
 		makeRoundButton(trainTopRow, "Gauntlet Ladder", UDim2.fromScale(1, 1), nil, function() app.startGauntletMatch() end)
 		makeRoundButton(trainTopRow, "Master Studies", UDim2.fromScale(1, 1), nil, function() app.startStudy(1) end)
+		makeRoundButton(trainTopRow, "Endgame Coach", UDim2.fromScale(1, 1), nil, function() app.endgameCoach() end)
+		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
 		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
 		makeRoundButton(trainTopRow, "Threat Scan", UDim2.fromScale(1, 1), nil, function() app.toggleThreatScanner() end)
 	end
 
 	refreshTrainUI = function()
 		local unl, totA = Engine.Profile.unlockedCount(botPrefs.profile)
+		local _, overallAcc = Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
 		trainStatsLabel.Text = string.format(
-			"Puzzle %d · Daily %d · Rush %d · Coord %d · Badges %d/%d",
-			puzzleRating, botPrefs.profile.dailyStreak or 0, puzzleRushBest, coordBest, unl, totA
+			"Puzzle %d (Acc %d%%) · Daily %d · Rush %d · Badges %d/%d",
+			puzzleRating, overallAcc, botPrefs.profile.dailyStreak or 0, puzzleRushBest, unl, totA
 		)
 		for i = 1, #trainRows do trainRows[i]:Destroy() end
 		trainRows = {}
@@ -3068,12 +3080,12 @@ function M.mount(context)
 	local revThemeBtns = {}
 	do
 		local revBtnGrid = Instance.new("Frame")
-		revBtnGrid.Size = UDim2.new(1, 0, 0, 88)
+		revBtnGrid.Size = UDim2.new(1, 0, 0, 114)
 		revBtnGrid.BackgroundTransparency = 1
 		revBtnGrid.Parent = reviewPanel
 		local revGrid = Instance.new("UIGridLayout")
-		revGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
-		revGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		revGrid.CellSize = UDim2.new(0.49, 0, 0, 24)
+		revGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
 		revGrid.Parent = revBtnGrid
 
 		revLiveBtn = makeRoundButton(revBtnGrid, "Live Multi-PV: OFF", UDim2.fromScale(1, 1), nil, function() app.toggleAnalysis() end)
@@ -3081,10 +3093,16 @@ function M.mount(context)
 		makeRoundButton(revBtnGrid, "<- Prev Key Move", UDim2.fromScale(1, 1), nil, function() app.stepError(-1) end)
 		makeRoundButton(revBtnGrid, "Next Key Move ->", UDim2.fromScale(1, 1), nil, function() app.stepError(1) end)
 		makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
+		makeRoundButton(revBtnGrid, "Annotated PGN", UDim2.fromScale(1, 1), nil, function()
+			local apgn = app.exportAnnotatedPGN()
+			notify("Exported Annotated PGN (" .. tostring(#apgn) .. " chars)")
+			if refreshReviewTabUI then refreshReviewTabUI() end
+		end)
+		makeRoundButton(revBtnGrid, "Blunder Guard", UDim2.fromScale(1, 1), nil, function() app.toggleBlunderGuard() end)
 		makeRoundButton(revBtnGrid, "Save Game to Vault", UDim2.fromScale(1, 1), nil, function()
 			local _, res = Engine.gameStatus(pos, repCounts)
 			local ok = vault.recordGame({
-				pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
+				pgn = app.exportAnnotatedPGN(),
 				result = res or "*",
 				preset = currentPreset,
 				fen = Engine.toFEN(pos),
@@ -3095,25 +3113,25 @@ function M.mount(context)
 
 		local revThemeRow = Instance.new("Frame")
 		revThemeRow.Size = UDim2.new(1, 0, 0, 48)
-		revThemeRow.Position = UDim2.fromOffset(0, 92)
+		revThemeRow.Position = UDim2.fromOffset(0, 118)
 		revThemeRow.BackgroundTransparency = 1
 		revThemeRow.Parent = reviewPanel
 		local revThemeGrid = Instance.new("UIGridLayout")
-		revThemeGrid.CellSize = UDim2.new(0.32, 0, 0, 22)
-		revThemeGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
+		revThemeGrid.CellSize = UDim2.new(0.19, 0, 0, 21)
+		revThemeGrid.CellPadding = UDim2.new(0.01, 0, 0, 4)
 		revThemeGrid.Parent = revThemeRow
 		for _, th in ipairs(Mods.listThemes()) do
 			local shortName = th.name:match("^%S+") or th.id
 			local b, st = makeRoundButton(revThemeRow, shortName, UDim2.fromScale(1, 1), nil, function()
 				app.setTheme(th.id)
 			end)
-			b.TextSize = 10
+			b.TextSize = 9
 			revThemeBtns[th.id] = { btn = b, stroke = st }
 		end
 
 		local revInfoBox = Instance.new("ScrollingFrame")
-		revInfoBox.Size = UDim2.new(1, 0, 1, -146)
-		revInfoBox.Position = UDim2.fromOffset(0, 144)
+		revInfoBox.Size = UDim2.new(1, 0, 1, -172)
+		revInfoBox.Position = UDim2.fromOffset(0, 170)
 		revInfoBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		revInfoBox.BorderSizePixel = 0
 		revInfoBox.ScrollBarThickness = 4
@@ -3176,7 +3194,7 @@ function M.mount(context)
 			parts[#parts + 1] = string.format("STUDY [%d/%d]: %s — %s", stPly, #comp.moves, comp.title, noteStr)
 		end
 		if analysisMode and analysisLineText ~= "" then
-			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
+			parts[#parts + 1] = string.format("MULTI-PV TOP LINES (d%d/%d):\n%s", lastTelemetry.depth or 0, botPrefs.lastSeldepth or 0, analysisLineText)
 		elseif reviewData then
 			parts[#parts + 1] = string.format(
 				"GAME REVIEW SUMMARY:\nWhite: %.1f%% acc | ACPL %.1f | Est. Elo %d\nBlack: %.1f%% acc | ACPL %.1f | Est. Elo %d\nClick any bar in EvalGraph above to jump to that move!",
@@ -3184,7 +3202,20 @@ function M.mount(context)
 				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
 			)
 		else
-			parts[#parts + 1] = "Tip: Toggle 'Multi-PV', run 'Analyze Game', or open Ctrl+K for Studies & Board Editor."
+			parts[#parts + 1] = "Tip: Toggle 'Multi-PV', run 'Analyze Game', or open Ctrl+K for 10 Master Studies & Board Editor."
+		end
+		if botPrefs.lastCoachAdvice and botPrefs.lastCoachAdvice ~= "" then
+			parts[#parts + 1] = "COACH ADVICE: " .. botPrefs.lastCoachAdvice
+		end
+		do
+			local tRows, tAcc = Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
+			if #tRows > 0 then
+				local topT = {}
+				for i = 1, math.min(4, #tRows) do
+					topT[#topT + 1] = string.format("%s %d%% (%d/%d)", tRows[i].theme, tRows[i].accuracy, tRows[i].solved, tRows[i].attempts)
+				end
+				parts[#parts + 1] = string.format("TACTICAL RADAR (%d%% overall · weakest first): %s", tAcc, table.concat(topT, " · "))
+			end
 		end
 		if not isRelayFairPlayLocked() then
 			local repPos = Engine.Explorer.positionalReport(pos)
@@ -3795,6 +3826,10 @@ function M.mount(context)
 							puzzleRating = puzzleRating + 5
 						end
 						botPrefs.profile.puzzlesSolved = (botPrefs.profile.puzzlesSolved or 0) + 1
+						botPrefs.solvedPuzzles[p.id] = true
+						Engine.Trainer.recordThemeResult(botPrefs.themeStats, p.theme, puzzleState.mistakes == 0)
+						vault.setSetting("solvedPuzzles", botPrefs.solvedPuzzles)
+						vault.setSetting("puzzleThemeStats", botPrefs.themeStats)
 						local dailyBadge = false
 						if puzzleState.isDaily then
 							local pUp, firstToday = Engine.Profile.markDailySolved(botPrefs.profile, botPrefs.dailyKey)
@@ -3855,6 +3890,8 @@ function M.mount(context)
 						puzzleState.penalized = true
 						puzzleRating = math.max(400, puzzleRating - 10)
 						puzzleStreak = 0
+						Engine.Trainer.recordThemeResult(botPrefs.themeStats, p.theme, false)
+						vault.setSetting("puzzleThemeStats", botPrefs.themeStats)
 						vault.setSetting("puzzleRating", puzzleRating)
 						vault.setSetting("puzzleStreak", puzzleStreak)
 					end
@@ -4649,6 +4686,59 @@ function M.mount(context)
 		puzzleCursor = (puzzleCursor % Engine.Puzzles.count()) + 1
 		vault.setSetting("puzzleCursor", puzzleCursor)
 		return app.startPuzzle(puzzleCursor)
+	end
+
+	function app.pickAdaptivePuzzle(themeFilter)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Adaptive Puzzle disabled during live 2P Relay")
+			return false
+		end
+		if themeFilter ~= nil then
+			botPrefs.puzzleTheme = tostring(themeFilter)
+		end
+		local picked = Engine.Trainer.pickAdaptivePuzzle(Engine.Puzzles.list(), puzzleRating, botPrefs.solvedPuzzles, botPrefs.puzzleTheme)
+		if not picked then return false end
+		local ok = app.startPuzzle(picked.id)
+		if ok then
+			notify(string.format("Adaptive (%d): %s [%s · %d]", puzzleRating, picked.title, picked.theme, picked.rating))
+		end
+		return ok, picked
+	end
+
+	function app.getThemeStats()
+		return Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
+	end
+
+	function app.endgameCoach()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Endgame Coach disabled during live 2P Relay")
+			return ""
+		end
+		local advice = Engine.Trainer.endgameCoachAdvice(Engine, pos, endgameDrill and endgameDrill.item or nil)
+		botPrefs.lastCoachAdvice = advice
+		notify(advice)
+		if refreshReviewTabUI then refreshReviewTabUI() end
+		return advice
+	end
+
+	function app.exportAnnotatedPGN()
+		local _, res = Engine.gameStatus(pos, repCounts)
+		local rMoves = reviewData and reviewData.moves or nil
+		local mapped = {}
+		if rMoves then
+			for i = 1, #rMoves do
+				local m = rMoves[i]
+				mapped[i] = {
+					tag = m.label,
+					evalAfter = m.afterWhiteScore,
+					bestSAN = m.bestSAN,
+				}
+			end
+		end
+		return Engine.Trainer.exportAnnotatedPGN(Engine, historyMoves, startFEN, mapped, res or "*", {
+			White = (humanSide == Engine.WHITE) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name),
+			Black = (humanSide == Engine.BLACK) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name),
+		})
 	end
 
 	function app.startPuzzleRush(durationSec)
@@ -5539,10 +5629,28 @@ function M.mount(context)
 				end
 				return sub
 			end },
+			{ category = "Trainer", label = "Adaptive Puzzle Picker (Matches Your Rating & Themes)..." .. lockTag, keywords = "adaptive puzzle rating theme fork pin mate sacrifice", submenu = function()
+				local sub = {}
+				for _, th in ipairs(Engine.Trainer.listPuzzleThemes(Engine.Puzzles.list())) do
+					sub[#sub + 1] = {
+						category = "Theme",
+						label = (th == "All") and string.format("Adaptive All Themes (Target %d)", puzzleRating) or ("Theme: " .. th),
+						keywords = "adaptive puzzle " .. th,
+						run = function() app.pickAdaptivePuzzle(th) end,
+					}
+				end
+				return sub
+			end },
+			{ category = "Trainer", label = "Endgame Coach Plan & Opposition Guide" .. lockTag, keywords = "endgame coach advice plan opposition king lucena", run = function() app.endgameCoach() end },
+			{ category = "Export", label = "Export Annotated PGN ([%eval] + Glyphs)" .. lockTag, keywords = "export pgn eval annotated glyphs review", run = function()
+				local apgn = app.exportAnnotatedPGN()
+				notify("Exported Annotated PGN (" .. tostring(#apgn) .. " chars)")
+				if refreshReviewTabUI then refreshReviewTabUI() end
+			end },
 			{ category = "Tactics", label = (botPrefs.threatsOn and "Disable Hanging-Piece Threat Scanner" or "Enable Hanging-Piece Threat Scanner") .. lockTag, keywords = "threat scanner hanging piece blunder guard", run = function() app.toggleThreatScanner() end },
 			{ category = "Safety", label = (botPrefs.blunderGuard and "Disable Anti-Blunder Guard (250cp Warning)" or "Enable Anti-Blunder Guard (250cp Warning)") .. lockTag, keywords = "blunder guard confirmation warning protect safety", run = function() app.toggleBlunderGuard() end },
 			{ category = "Gauntlet", label = string.format("Bot Ladder Gauntlet: Start Next Stage (%s)%s", Engine.Gauntlet.currentStage(botPrefs.gauntlet).name, lockTag), keywords = "gauntlet ladder campaign boss pip milo sora vex atlas aegis rex", run = function() app.startGauntletMatch() end },
-			{ category = "Studies", label = "Master Studies: Browse 5 Immortal Games & Saved Chapters..." .. lockTag, keywords = "study notebook chapter opera morphy immortal fischer fried liver legal", placeholder = "Open an annotated study or saved chapter...", submenu = function()
+			{ category = "Studies", label = "Master Studies: Browse 10 Immortal Games & Saved Chapters..." .. lockTag, keywords = "study notebook chapter opera morphy immortal evergreen fischer fried liver legal lucena reti smothered", placeholder = "Open an annotated study or saved chapter...", submenu = function()
 				local sub = {}
 				for _, ms in ipairs(Engine.Studies.listStudies()) do
 					sub[#sub + 1] = {
