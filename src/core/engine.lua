@@ -20,6 +20,7 @@ local Variants = require("src.core.variants")
 local Explorer = require("src.core.explorer")
 local Studies = require("src.core.studies")
 local Gauntlet = require("src.core.gauntlet")
+local Trainer = require("src.core.trainer")
 
 local M = {}
 
@@ -80,6 +81,7 @@ M.Variants = Variants
 M.Explorer = Explorer
 M.Studies = Studies
 M.Gauntlet = Gauntlet
+M.Trainer = Trainer
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -218,7 +220,7 @@ end
 function M.analyze(pos, opts)
 	opts = opts or {}
 	local reqMultiPv = math.max(1, opts.multiPV or opts.multiPv or 1)
-	local best, score, nodes, depth, pv, cands = M.search(pos, {
+	local best, score, nodes, depth, pv, cands, seldepth = M.search(pos, {
 		timeLimit = opts.timeLimit or 1.2,
 		maxDepth = opts.maxDepth or 6,
 		maxNodes = opts.maxNodes,
@@ -272,6 +274,7 @@ function M.analyze(pos, opts)
 		whiteScore = whiteScore,
 		nodes = nodes or 0,
 		depth = depth or 0,
+		seldepth = seldepth or depth or 0,
 		pv = pv or {},
 		pvSAN = pvSan,
 		lines = lines,

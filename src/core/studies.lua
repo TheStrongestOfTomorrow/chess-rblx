@@ -12,7 +12,7 @@ local PIECE_TO_CHAR = {
 	[-1] = "p", [-2] = "n", [-3] = "b", [-4] = "r", [-5] = "q", [-6] = "k",
 }
 
--- 5 Famous Annotated Master Studies (100% legal UCI sequences + ply commentary).
+-- 10 Famous Annotated Master Studies (100% legal UCI sequences + ply commentary).
 M.MASTER_STUDIES = {
 	{
 		id = "opera_morphy_1858",
@@ -26,6 +26,32 @@ M.MASTER_STUDIES = {
 			[23] = "12. O-O-O brings the final Rook straight onto the open d-file with tempo.",
 			[31] = "16. Qb8+!! deflects Black's last defender on d7.",
 			[33] = "17. Rd8# — The iconic Opera Mate!",
+		},
+	},
+	{
+		id = "immortal_anderssen_1851",
+		title = "The Immortal Game (Anderssen vs Kieseritzky, 1851)",
+		subtitle = "Sacrificing BOTH Rooks and Queen for a sparkling minor-piece mate",
+		uciLine = "e2e4 e7e5 f2f4 e5f4 f1c4 d8h4 e1f1 b7b5 c4b5 g8f6 g1f3 h4h6 d2d3 f6h5 f3h4 h6g5 h4f5 c7c6 g2g4 h5f6 h1g1 c6b5 h2h4 g5g6 h4h5 g6g5 d1f3 f6g8 c1f4 g5f6 b1c3 f8c5 c3d5 f6b2 f4d6 c5g1 e4e5 b2a1 f1e2 b8a6 f5g7 e8d8 f3f6 g8f6 d6e7",
+		notes = {
+			[3] = "King's Gambit Accepted — Anderssen launches a romantic attacking struggle.",
+			[35] = "18. Bd6! ignores the hanging Rooks to tighten the mating net around Black's King.",
+			[39] = "20. Ke2!! steps out of trouble while both Rooks fall.",
+			[43] = "22. Qf6+!! sacrifices the Queen to deflect the Knight off e7.",
+			[45] = "23. Be7# — Pure checkmate with just three minor pieces left!",
+		},
+	},
+	{
+		id = "evergreen_anderssen_1852",
+		title = "The Evergreen Game (Anderssen vs Dufresne, 1852)",
+		subtitle = "Quiet move 19. Rad1!! followed by a devastating double-pin mate",
+		uciLine = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3 b4a5 d2d4 e5d4 e1g1 d4d3 d1b3 d8f6 e4e5 f6g6 f1e1 g8e7 c1a3 b7b5 b3b5 a8b8 b5a4 a5b6 b1d2 c8b7 d2e4 g6f5 c4d3 f5h5 e4f6 g7f6 e5f6 h8g8 a1d1 h5f3 e1e7 c6e7 a4d7 e8d7 d3f5 d7e8 f5d7 e8f8 a3e7",
+		notes = {
+			[7] = "Evans Gambit accepted — rapid open lines for White's Bishops.",
+			[37] = "19. Rad1!! calmly prepares Qxd7+! leaving the f3 Knight immune due to pin tactics.",
+			[41] = "21. Qxd7+!! King decoy pulling Black into a double discovered check.",
+			[43] = "22. Bf5+! Double check! Only 22...Ke8 avoids immediate mate.",
+			[47] = "24. Bxe7# — The Evergreen finish!",
 		},
 	},
 	{
@@ -66,13 +92,51 @@ M.MASTER_STUDIES = {
 	},
 	{
 		id = "fischer_byrne_1956",
-		title = "Game of the Century Opening (Byrne vs Fischer, 1956)",
+		title = "Game of the Century (Byrne vs Fischer, 1956)",
 		subtitle = "13-year-old Bobby Fischer's Grunfeld counterattack & Queen sacrifice",
 		uciLine = "g1f3 g8f6 c2c4 g7g6 b1c3 f8g7 d2d4 e8g8 c1f4 d7d5 d1b3 d5c4 b3c4 c7c6 e2e4 b8d7 a1d1 d7b6 c4c5 c8g4 f4g5 b6a4 c5a3 a4c3 b2c3 f6e4",
 		notes = {
 			[10] = "5...d5 strikes straight into White's center before White castles.",
 			[22] = "11...Na4!! launches a stunning queenside & tactical counterattack.",
 			[26] = "13...Nxe4! opens the e-file directly against White's uncastled King.",
+		},
+	},
+	{
+		id = "lucena_bridge_masterclass",
+		title = "Lucena Position: Building the Bridge",
+		subtitle = "The must-know Rook endgame technique to shelter your King and promote",
+		startFEN = "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+		uciLine = "c1d1 d8e7 d1d4 a2a1 b8c7 a1c1 c7b6 c1b1 b6c6 b1c1 c6b5 c1b1 d4b4",
+		notes = {
+			[1] = "1. Rd1+ drives Black's King one file away from the pawn.",
+			[3] = "2. Rd4!! cuts off the King and rises to the 4th rank ready to build the bridge.",
+			[5] = "3. Kc7 steps out; Black must start vertical checks from behind.",
+			[13] = "7. Rb4! The bridge blocks the final check — White promotes next move!",
+		},
+	},
+	{
+		id = "retis_study_1921",
+		title = "Reti's Paradoxical King Chase (1921)",
+		subtitle = "One diagonal step chases TWO distant goals at once!",
+		startFEN = "7K/8/k1P5/7p/8/8/8/8 w - - 0 1",
+		uciLine = "h8g7 h5h4 g7f6 a6b6 f6e5 h4h3 e5d6 h3h2 c6c7 b6b7 d6d7",
+		notes = {
+			[1] = "White looks hopelessly behind the h-pawn — yet 1. Kg7!! approaches BOTH the h-pawn and c6.",
+			[3] = "2. Kf6!! threatens Ke6-d7 while entering the square of Black's h-pawn.",
+			[7] = "4. Kd6! White catches the h-pawn OR supports c7 at the exact same moment.",
+			[11] = "6. Kd7! Both pawns promote — miraculous draw!",
+		},
+	},
+	{
+		id = "smothered_queen_immortal",
+		title = "Philidor's Legacy (Smothered Mate)",
+		subtitle = "The classic Knight-and-Queen double checkmate motif",
+		startFEN = "5rk1/5Npp/8/8/8/1Q6/8/6K1 w - - 0 1",
+		uciLine = "f7h6 g8h8 b3g8 f8g8 h6f7",
+		notes = {
+			[1] = "1. Nh6+!! Double check! Black's King must move to h8 (1...Kf8 2. Qf7#).",
+			[3] = "2. Qg8+!! Sacrifices the Queen to force Black's Rook to block the escape square.",
+			[5] = "3. Nf7# — Pure Smothered Checkmate!",
 		},
 	},
 }

@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-d26e7c0086f9
+-- Build: 1.0.0-cc0214e8edad
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 32 modules, 737417 bytes of source.
+-- 33 modules, 757677 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    8435 bytes  0d615288185d0e00
@@ -14,7 +14,7 @@
 --   src.core.bots                  8963 bytes  4f16084012a44600
 --   src.core.coach_lines          67444 bytes  0847d60067691c00
 --   src.core.coaches               9909 bytes  0a9a8d78ddda9540
---   src.core.engine               22550 bytes  882e70bf3a0e1800
+--   src.core.engine               22661 bytes  20b758206cfa0800
 --   src.core.evaluate             18176 bytes  ad9652081651d800
 --   src.core.explorer              4669 bytes  a90aad37f6b09a00
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
@@ -25,19 +25,20 @@
 --   src.core.profile               7294 bytes  1e91fd1873692c00
 --   src.core.puzzles              14540 bytes  2bf97907657d3a00
 --   src.core.repertoire           67537 bytes  712111c0f3c8e800
---   src.core.search               21022 bytes  1db4699038458800
---   src.core.studies               9123 bytes  384f18f886871400
+--   src.core.search               25098 bytes  31b590f81bf63100
+--   src.core.studies              12554 bytes  3d5535002c9b7000
+--   src.core.trainer               7351 bytes  7eede3b888e0ac00
 --   src.core.variants              5296 bytes  39a7e0d70ee6e080
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 11497 bytes  9cedf388689b7000
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   236365 bytes  1cc51a6028627400
+--   src.ui.app                   241656 bytes  c6077a5048e8b000
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  37641 bytes  ce2c0418e5c4ec00
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-d26e7c0086f9"
+local __CHESS_BUILD = "1.0.0-cc0214e8edad"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -3780,6 +3781,7 @@ local Variants = require("src.core.variants")
 local Explorer = require("src.core.explorer")
 local Studies = require("src.core.studies")
 local Gauntlet = require("src.core.gauntlet")
+local Trainer = require("src.core.trainer")
 
 local M = {}
 
@@ -3840,6 +3842,7 @@ M.Variants = Variants
 M.Explorer = Explorer
 M.Studies = Studies
 M.Gauntlet = Gauntlet
+M.Trainer = Trainer
 M.see = SR.seeCapture
 M.moveKey = SR.moveKey
 
@@ -3978,7 +3981,7 @@ end
 function M.analyze(pos, opts)
 	opts = opts or {}
 	local reqMultiPv = math.max(1, opts.multiPV or opts.multiPv or 1)
-	local best, score, nodes, depth, pv, cands = M.search(pos, {
+	local best, score, nodes, depth, pv, cands, seldepth = M.search(pos, {
 		timeLimit = opts.timeLimit or 1.2,
 		maxDepth = opts.maxDepth or 6,
 		maxNodes = opts.maxNodes,
@@ -4032,6 +4035,7 @@ function M.analyze(pos, opts)
 		whiteScore = whiteScore,
 		nodes = nodes or 0,
 		depth = depth or 0,
+		seldepth = seldepth or depth or 0,
 		pv = pv or {},
 		pvSAN = pvSan,
 		lines = lines,
@@ -9088,6 +9092,60 @@ local function hasNonPawnMaterial(board, side)
 	return false
 end
 
+-- Endgame cornering mop-up applied inside search leaves so static EV.evaluate
+-- stays 1:1 exact with extractFeatures() while basic mates (KQ/KR/KBN vs K) finish fast.
+local function leafEval(pos, weights)
+	local score = EV.evaluate(pos, weights)
+	local b = pos.board
+	local wNonPawn, bNonPawn = 0, 0
+	local wB, wN, wBSq = 0, 0, 0
+	local bB, bN, bBSq = 0, 0, 0
+	local wKSq, bKSq = -1, -1
+	for s = 0, 63 do
+		local p = b[s]
+		if p ~= 0 then
+			local pt = B.typeOf(p)
+			if pt == B.P_KING then
+				if p > 0 then wKSq = s else bKSq = s end
+			elseif pt ~= B.P_PAWN then
+				local val = (pt == B.P_QUEEN and 900) or (pt == B.P_ROOK and 500) or 320
+				if p > 0 then
+					wNonPawn = wNonPawn + val
+					if pt == B.P_BISHOP then wB = wB + 1; wBSq = s
+					elseif pt == B.P_KNIGHT then wN = wN + 1 end
+				else
+					bNonPawn = bNonPawn + val
+					if pt == B.P_BISHOP then bB = bB + 1; bBSq = s
+					elseif pt == B.P_KNIGHT then bN = bN + 1 end
+				end
+			end
+		end
+	end
+	if wKSq ~= -1 and bKSq ~= -1 then
+		local wf, wr = wKSq % 8, (wKSq - (wKSq % 8)) / 8
+		local bf, br = bKSq % 8, (bKSq - (bKSq % 8)) / 8
+		local kingDist = math.abs(wf - bf) + math.abs(wr - br)
+		if bNonPawn == 0 and wNonPawn >= 450 and wNonPawn <= 1100 and score >= 300 then
+			local bEdge = math.max(math.abs(bf - 3.5), math.abs(br - 3.5))
+			score = score + math.floor(bEdge * 18) + (14 - kingDist) * 10
+			if wB == 1 and wN == 1 and wNonPawn <= 700 then
+				local isLight = (((wBSq % 8) + ((wBSq - (wBSq % 8)) / 8)) % 2) == 1
+				local dCorner = isLight and math.min(bf + (7 - br), (7 - bf) + br) or math.min(bf + br, (7 - bf) + (7 - br))
+				score = score + (7 - dCorner) * 28
+			end
+		elseif wNonPawn == 0 and bNonPawn >= 450 and bNonPawn <= 1100 and score <= -300 then
+			local wEdge = math.max(math.abs(wf - 3.5), math.abs(wr - 3.5))
+			score = score - math.floor(wEdge * 18) - (14 - kingDist) * 10
+			if bB == 1 and bN == 1 and bNonPawn <= 700 then
+				local isLight = (((bBSq % 8) + ((bBSq - (bBSq % 8)) / 8)) % 2) == 1
+				local dCorner = isLight and math.min(wf + (7 - wr), (7 - wf) + wr) or math.min(wf + wr, (7 - wf) + (7 - wr))
+				score = score - (7 - dCorner) * 28
+			end
+		end
+	end
+	return (pos.side == 1) and score or -score
+end
+
 local function smallestAttacker(board, used, sq, side, VALUES)
 	local f, r = sq % 8, (sq - (sq % 8)) / 8
 	local pfwd = (side == 1) and 1 or -1
@@ -9357,8 +9415,10 @@ local function search(pos, opts)
 		killers = {},
 		history = {},
 		counters = {},
+		evalStack = {},
 		pathIds = {},
 		nodes = 0,
+		seldepth = 0,
 		hasRootBest = false,
 		timeUp = false,
 		start = now0,
@@ -9401,11 +9461,24 @@ local function search(pos, opts)
 	local function quiesce(alpha, beta, ply)
 		maybeYield()
 		if ctx.timeUp then return alpha end
+		if ply > ctx.seldepth then ctx.seldepth = ply end
+
+		local key = pos.key
+		local idx = Zob.index(key, ctx.mask)
+		local qEntry = ctx.tt[idx]
+		if qEntry and Zob.equal(qEntry.key, key) and qEntry.depth >= 0 then
+			local qVal = scoreFromTT(qEntry.value, ply)
+			if qEntry.flag == 0 then return qVal end
+			if qEntry.flag == 1 and qVal > alpha then alpha = qVal end
+			if qEntry.flag == 2 and qVal < beta then beta = qVal end
+			if alpha >= beta then return qVal end
+		end
+
 		local myKing = B.findKing(pos.board, pos.side)
 		local inCheck = B.isSquareAttacked(pos.board, myKing, -pos.side)
 		local stand = nil
 		if not inCheck then
-			stand = (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights)
+			stand = leafEval(pos, weights)
 			if stand >= beta then return beta end
 			if stand > alpha then alpha = stand end
 		end
@@ -9423,23 +9496,25 @@ local function search(pos, opts)
 		for i = 1, nMoves do
 			local m = pickNextMove(moves, i)
 			if not inCheck then
-				-- Prune clearly losing captures in quiescence (unless promotion).
 				if m.promo == 0 and m._see ~= nil and m._see < 0 then
-					-- Since moves are sorted by SEE/score, break or continue past bad captures.
+					-- Skip losing captures in quiescence unless promotion.
 				else
 					local gain = (m.cap ~= 0 and (VALUES[B.typeOf(m.cap)] or 0) or 0)
 						+ (m.promo ~= 0 and (VALUES[B.typeOf(m.promo)] or 0) or 0)
-					-- Delta pruning
 					if stand + gain + 200 >= alpha then
 						local prev = B.applyMove(pos, m)
-						local moverSide = -pos.side
 						local ksq = (B.typeOf(m.piece) == B.P_KING) and m.to or myKing
 						if not B.isSquareAttacked(pos.board, ksq, pos.side) then
 							legalSeen = legalSeen + 1
 							local sc = -quiesce(-beta, -alpha, ply + 1)
 							B.unmake(pos, m, prev)
 							if ctx.timeUp then return alpha end
-							if sc >= beta then return beta end
+							if sc >= beta then
+								if not qEntry or qEntry.depth <= 0 then
+									ctx.tt[idx] = { key = { lo = key.lo, hi = key.hi }, depth = 0, flag = 1, value = scoreToTT(beta, ply), move = m }
+								end
+								return beta
+							end
 							if sc > alpha then alpha = sc end
 						else
 							B.unmake(pos, m, prev)
@@ -9454,7 +9529,12 @@ local function search(pos, opts)
 					local sc = -quiesce(-beta, -alpha, ply + 1)
 					B.unmake(pos, m, prev)
 					if ctx.timeUp then return alpha end
-					if sc >= beta then return beta end
+					if sc >= beta then
+						if not qEntry or qEntry.depth <= 0 then
+							ctx.tt[idx] = { key = { lo = key.lo, hi = key.hi }, depth = 0, flag = 1, value = scoreToTT(beta, ply), move = m }
+						end
+						return beta
+					end
 					if sc > alpha then alpha = sc end
 				else
 					B.unmake(pos, m, prev)
@@ -9470,6 +9550,7 @@ local function search(pos, opts)
 	local function negamax(depth, alpha, beta, ply, allowNull, prevMoveKey)
 		maybeYield()
 		if ctx.timeUp then return alpha end
+		if ply > ctx.seldepth then ctx.seldepth = ply end
 		if pos.halfmove >= 100 then return 0 end
 
 		local key = pos.key
@@ -9499,15 +9580,27 @@ local function search(pos, opts)
 
 		local myKing = B.findKing(pos.board, pos.side)
 		local inCheck = B.isSquareAttacked(pos.board, myKing, -pos.side)
+
+		-- Internal Iterative Reduction (IIR): shave 1 ply at deeper nodes when no TT move guides ordering
+		if depth >= 5 and not ttMove and not inCheck then
+			depth = depth - 1
+		end
+
 		local ext = (inCheck and ply < maxDepth + 6) and 1 or 0
 		local isPV = (beta - alpha) > 1
 		local staticEval = nil
+		if not inCheck then
+			staticEval = leafEval(pos, weights)
+		end
+		ctx.evalStack[ply] = staticEval
+		local prevEval = (ply >= 2) and ctx.evalStack[ply - 2] or nil
+		local improving = (not inCheck) and (prevEval == nil or staticEval > prevEval)
 
 		-- Static evaluation pruning (Reverse Futility + Razoring) on shallow non-PV quiet nodes
 		if depth <= 2 and not isPV and not inCheck and alpha > -MATE + 500 and beta < MATE - 500 then
-			staticEval = (pos.side == 1) and EV.evaluate(pos, weights) or -EV.evaluate(pos, weights)
-			if staticEval - 145 * depth >= beta and hasNonPawnMaterial(pos.board, pos.side) then
-				return staticEval - 145 * depth
+			local margin = improving and (145 * depth) or (125 * depth)
+			if staticEval - margin >= beta and hasNonPawnMaterial(pos.board, pos.side) then
+				return staticEval - margin
 			end
 			if depth == 1 and staticEval + 220 <= alpha then
 				return quiesce(alpha, beta, ply)
@@ -9556,11 +9649,20 @@ local function search(pos, opts)
 				local givesCheck = nil
 				local pruned = false
 
+				-- 7th-rank passed-pawn push extension
+				local pushExt = 0
+				if B.typeOf(m.piece) == B.P_PAWN and ply < maxDepth + 6 then
+					local toRank = (m.to - (m.to % 8)) / 8
+					if (m.piece > 0 and toRank == 6) or (m.piece < 0 and toRank == 1) then
+						pushExt = 1
+					end
+				end
+
 				-- Depth <= 2 quiet futility & late move count pruning (skip checking/tactical/first moves)
 				if depth <= 2 and not isPV and not inCheck and legalSeen > 1
-					and m.cap == 0 and m.promo == 0 and best > -MATE + 500 then
-					local lmpLimit = 5 + depth * 5
-					local futile = staticEval and (staticEval + 165 * depth <= alpha)
+					and m.cap == 0 and m.promo == 0 and pushExt == 0 and best > -MATE + 500 then
+					local lmpLimit = improving and (6 + depth * 5) or (4 + depth * 4)
+					local futile = staticEval and (staticEval + (improving and 180 or 145) * depth <= alpha)
 					if futile or legalSeen > lmpLimit then
 						givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
 						if not givesCheck then
@@ -9572,25 +9674,31 @@ local function search(pos, opts)
 				if pruned then
 					B.unmake(pos, m, prev)
 				else
+					local childDepth = nextDepth + pushExt
 					if legalSeen == 1 then
-						sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
+						sc = -negamax(childDepth, -beta, -alpha, ply + 1, true, curKey)
 					else
 						local didReduced = false
-						if enableLMR and legalSeen > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 then
+						if enableLMR and legalSeen > 3 and depth >= 3 and not inCheck and m.cap == 0 and m.promo == 0 and pushExt == 0 then
 							if givesCheck == nil then
 								givesCheck = B.isSquareAttacked(pos.board, B.findKing(pos.board, pos.side), -pos.side)
 							end
 							if not givesCheck then
 								local red = (depth >= 6 and legalSeen >= 8) and 2 or 1
-								sc = -negamax(math.max(0, nextDepth - red), -alpha - 1, -alpha, ply + 1, true, curKey)
+								if not improving then red = red + 1 end
+								local hp = ctx.history[m.piece]
+								local hVal = hp and hp[m.to] or 0
+								if hVal >= 6000 then red = math.max(1, red - 1) end
+								red = math.min(math.max(0, childDepth - 1), math.max(1, red))
+								sc = -negamax(math.max(0, childDepth - red), -alpha - 1, -alpha, ply + 1, true, curKey)
 								didReduced = true
 							end
 						end
 						if not didReduced then
-							sc = -negamax(nextDepth, -alpha - 1, -alpha, ply + 1, true, curKey)
+							sc = -negamax(childDepth, -alpha - 1, -alpha, ply + 1, true, curKey)
 						end
 						if sc > alpha and sc < beta and not ctx.timeUp then
-							sc = -negamax(nextDepth, -beta, -alpha, ply + 1, true, curKey)
+							sc = -negamax(childDepth, -beta, -alpha, ply + 1, true, curKey)
 						end
 					end
 
@@ -9783,7 +9891,7 @@ local function search(pos, opts)
 	end
 
 	local pv = extractPV(pos, ctx.tt, ctx.mask, bestMove, 8)
-	return bestMove, bestScore, ctx.nodes, depthReached, pv, bestCands
+	return bestMove, bestScore, ctx.nodes, depthReached, pv, bestCands, math.max(depthReached, ctx.seldepth or 0)
 end
 
 local M = {}
@@ -9814,7 +9922,7 @@ local PIECE_TO_CHAR = {
 	[-1] = "p", [-2] = "n", [-3] = "b", [-4] = "r", [-5] = "q", [-6] = "k",
 }
 
--- 5 Famous Annotated Master Studies (100% legal UCI sequences + ply commentary).
+-- 10 Famous Annotated Master Studies (100% legal UCI sequences + ply commentary).
 M.MASTER_STUDIES = {
 	{
 		id = "opera_morphy_1858",
@@ -9828,6 +9936,32 @@ M.MASTER_STUDIES = {
 			[23] = "12. O-O-O brings the final Rook straight onto the open d-file with tempo.",
 			[31] = "16. Qb8+!! deflects Black's last defender on d7.",
 			[33] = "17. Rd8# — The iconic Opera Mate!",
+		},
+	},
+	{
+		id = "immortal_anderssen_1851",
+		title = "The Immortal Game (Anderssen vs Kieseritzky, 1851)",
+		subtitle = "Sacrificing BOTH Rooks and Queen for a sparkling minor-piece mate",
+		uciLine = "e2e4 e7e5 f2f4 e5f4 f1c4 d8h4 e1f1 b7b5 c4b5 g8f6 g1f3 h4h6 d2d3 f6h5 f3h4 h6g5 h4f5 c7c6 g2g4 h5f6 h1g1 c6b5 h2h4 g5g6 h4h5 g6g5 d1f3 f6g8 c1f4 g5f6 b1c3 f8c5 c3d5 f6b2 f4d6 c5g1 e4e5 b2a1 f1e2 b8a6 f5g7 e8d8 f3f6 g8f6 d6e7",
+		notes = {
+			[3] = "King's Gambit Accepted — Anderssen launches a romantic attacking struggle.",
+			[35] = "18. Bd6! ignores the hanging Rooks to tighten the mating net around Black's King.",
+			[39] = "20. Ke2!! steps out of trouble while both Rooks fall.",
+			[43] = "22. Qf6+!! sacrifices the Queen to deflect the Knight off e7.",
+			[45] = "23. Be7# — Pure checkmate with just three minor pieces left!",
+		},
+	},
+	{
+		id = "evergreen_anderssen_1852",
+		title = "The Evergreen Game (Anderssen vs Dufresne, 1852)",
+		subtitle = "Quiet move 19. Rad1!! followed by a devastating double-pin mate",
+		uciLine = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4 c5b4 c2c3 b4a5 d2d4 e5d4 e1g1 d4d3 d1b3 d8f6 e4e5 f6g6 f1e1 g8e7 c1a3 b7b5 b3b5 a8b8 b5a4 a5b6 b1d2 c8b7 d2e4 g6f5 c4d3 f5h5 e4f6 g7f6 e5f6 h8g8 a1d1 h5f3 e1e7 c6e7 a4d7 e8d7 d3f5 d7e8 f5d7 e8f8 a3e7",
+		notes = {
+			[7] = "Evans Gambit accepted — rapid open lines for White's Bishops.",
+			[37] = "19. Rad1!! calmly prepares Qxd7+! leaving the f3 Knight immune due to pin tactics.",
+			[41] = "21. Qxd7+!! King decoy pulling Black into a double discovered check.",
+			[43] = "22. Bf5+! Double check! Only 22...Ke8 avoids immediate mate.",
+			[47] = "24. Bxe7# — The Evergreen finish!",
 		},
 	},
 	{
@@ -9868,13 +10002,51 @@ M.MASTER_STUDIES = {
 	},
 	{
 		id = "fischer_byrne_1956",
-		title = "Game of the Century Opening (Byrne vs Fischer, 1956)",
+		title = "Game of the Century (Byrne vs Fischer, 1956)",
 		subtitle = "13-year-old Bobby Fischer's Grunfeld counterattack & Queen sacrifice",
 		uciLine = "g1f3 g8f6 c2c4 g7g6 b1c3 f8g7 d2d4 e8g8 c1f4 d7d5 d1b3 d5c4 b3c4 c7c6 e2e4 b8d7 a1d1 d7b6 c4c5 c8g4 f4g5 b6a4 c5a3 a4c3 b2c3 f6e4",
 		notes = {
 			[10] = "5...d5 strikes straight into White's center before White castles.",
 			[22] = "11...Na4!! launches a stunning queenside & tactical counterattack.",
 			[26] = "13...Nxe4! opens the e-file directly against White's uncastled King.",
+		},
+	},
+	{
+		id = "lucena_bridge_masterclass",
+		title = "Lucena Position: Building the Bridge",
+		subtitle = "The must-know Rook endgame technique to shelter your King and promote",
+		startFEN = "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+		uciLine = "c1d1 d8e7 d1d4 a2a1 b8c7 a1c1 c7b6 c1b1 b6c6 b1c1 c6b5 c1b1 d4b4",
+		notes = {
+			[1] = "1. Rd1+ drives Black's King one file away from the pawn.",
+			[3] = "2. Rd4!! cuts off the King and rises to the 4th rank ready to build the bridge.",
+			[5] = "3. Kc7 steps out; Black must start vertical checks from behind.",
+			[13] = "7. Rb4! The bridge blocks the final check — White promotes next move!",
+		},
+	},
+	{
+		id = "retis_study_1921",
+		title = "Reti's Paradoxical King Chase (1921)",
+		subtitle = "One diagonal step chases TWO distant goals at once!",
+		startFEN = "7K/8/k1P5/7p/8/8/8/8 w - - 0 1",
+		uciLine = "h8g7 h5h4 g7f6 a6b6 f6e5 h4h3 e5d6 h3h2 c6c7 b6b7 d6d7",
+		notes = {
+			[1] = "White looks hopelessly behind the h-pawn — yet 1. Kg7!! approaches BOTH the h-pawn and c6.",
+			[3] = "2. Kf6!! threatens Ke6-d7 while entering the square of Black's h-pawn.",
+			[7] = "4. Kd6! White catches the h-pawn OR supports c7 at the exact same moment.",
+			[11] = "6. Kd7! Both pawns promote — miraculous draw!",
+		},
+	},
+	{
+		id = "smothered_queen_immortal",
+		title = "Philidor's Legacy (Smothered Mate)",
+		subtitle = "The classic Knight-and-Queen double checkmate motif",
+		startFEN = "5rk1/5Npp/8/8/8/1Q6/8/6K1 w - - 0 1",
+		uciLine = "f7h6 g8h8 b3g8 f8g8 h6f7",
+		notes = {
+			[1] = "1. Nh6+!! Double check! Black's King must move to h8 (1...Kf8 2. Qf7#).",
+			[3] = "2. Qg8+!! Sacrifices the Queen to force Black's Rook to block the escape square.",
+			[5] = "3. Nf7# — Pure Smothered Checkmate!",
 		},
 	},
 }
@@ -10051,6 +10223,215 @@ function M.editorToFEN(st)
 
 	local sideChar = (st.side == B.BLACK) and "b" or "w"
 	return string.format("%s %s %s - 0 1", table.concat(rows, "/"), sideChar, cStr)
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.trainer
+-- ==========================================================================
+__CHESS_MODULES["src.core.trainer"] = function(require)
+--!optimize 2
+-- src/core/trainer.lua
+-- Adaptive Puzzle Picker, Tactical Theme Analytics, Endgame Coach Advisor,
+-- and Annotated PGN Exporter ([%eval], move quality glyphs, best-move comments).
+local B = require("src.core.board")
+local FEN = require("src.core.fen")
+
+local M = {}
+
+local function normTheme(t)
+	t = tostring(t or "tactic"):lower():gsub("%s+", " ")
+	if t == "" then return "tactic" end
+	return t
+end
+
+-- Adaptive Puzzle Picker: selects the unsolved puzzle closest to targetRating
+-- (optionally filtered by tactical theme) with mild random jitter among close fits.
+function M.pickAdaptivePuzzle(puzzles, targetRating, solvedMap, themeFilter)
+	if type(puzzles) ~= "table" or #puzzles == 0 then return nil, 1 end
+	local r = tonumber(targetRating) or 1200
+	local solved = (type(solvedMap) == "table") and solvedMap or {}
+	local tf = (themeFilter and themeFilter ~= "" and themeFilter ~= "All") and normTheme(themeFilter) or nil
+
+	local bestIdx, bestScore = 1, 1e12
+	for i = 1, #puzzles do
+		local p = puzzles[i]
+		local matchesTheme = (not tf) or normTheme(p.theme):find(tf, 1, true) ~= nil
+		if matchesTheme then
+			local pr = tonumber(p.rating) or 1200
+			local diff = math.abs(pr - r)
+			local isSolved = (solved[p.id] == true or solved[i] == true)
+			local penalty = isSolved and 8000 or 0
+			local score = penalty + diff + ((i * 17) % 13)
+			if score < bestScore then
+				bestScore = score
+				bestIdx = i
+			end
+		end
+	end
+	return puzzles[bestIdx], bestIdx
+end
+
+-- List unique tactical themes sorted alphabetically (prepended by "All")
+function M.listPuzzleThemes(puzzles)
+	local seen, list = {}, { "All" }
+	if type(puzzles) ~= "table" then return list end
+	for i = 1, #puzzles do
+		local th = tostring(puzzles[i].theme or "Tactics")
+		if th ~= "" and not seen[th] then
+			seen[th] = true
+			list[#list + 1] = th
+		end
+	end
+	table.sort(list, function(a, b)
+		if a == "All" then return true end
+		if b == "All" then return false end
+		return a < b
+	end)
+	return list
+end
+
+-- Record per-theme puzzle outcome { attempts, solved }
+function M.recordThemeResult(themeStats, theme, wasSolved)
+	local stats = (type(themeStats) == "table") and themeStats or {}
+	local key = tostring(theme or "Tactics")
+	local entry = stats[key]
+	if type(entry) ~= "table" then
+		entry = { attempts = 0, solved = 0 }
+		stats[key] = entry
+	end
+	entry.attempts = (tonumber(entry.attempts) or 0) + 1
+	if wasSolved then
+		entry.solved = (tonumber(entry.solved) or 0) + 1
+	end
+	return stats
+end
+
+-- Summarize per-theme tactical mastery sorted weakest-first so learners spot leaks fast
+function M.summarizeThemeStats(themeStats)
+	local rows = {}
+	if type(themeStats) ~= "table" then return rows end
+	local totalAtt, totalSol = 0, 0
+	for k, v in pairs(themeStats) do
+		if type(v) == "table" and (tonumber(v.attempts) or 0) > 0 then
+			local att = tonumber(v.attempts) or 0
+			local sol = tonumber(v.solved) or 0
+			totalAtt = totalAtt + att
+			totalSol = totalSol + sol
+			rows[#rows + 1] = {
+				theme = k,
+				attempts = att,
+				solved = sol,
+				accuracy = math.floor((sol / att) * 100 + 0.5),
+			}
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.accuracy ~= b.accuracy then return a.accuracy < b.accuracy end
+		return a.attempts > b.attempts
+	end)
+	return rows, totalAtt > 0 and math.floor((totalSol / totalAtt) * 100 + 0.5) or 0
+end
+
+local function fmtScore(score, side)
+	local ws = (side == B.WHITE) and (score or 0) or -(score or 0)
+	if math.abs(ws) >= 900000 then
+		local plies = math.max(1, 1000000 - math.abs(ws))
+		return string.format("%sM%d", (ws >= 0) and "+" or "-", math.ceil(plies / 2))
+	end
+	return string.format("%+.2f", ws / 100)
+end
+
+-- Endgame Coach Advisor: explains winning plan, key squares, and engine best move
+function M.endgameCoachAdvice(Engine, pos, eg)
+	if not Engine or not pos then return "Evaluate piece activity, King opposition, and passed pawns." end
+	local ana = Engine.analyze(pos, { depth = 4, timeLimit = 0.35 })
+	local bestSAN = (ana and ana.pvSAN and ana.pvSAN[1]) or "?"
+	local score = ana and ana.score or 0
+	local title = (eg and eg.title) or "Endgame Position"
+	local goal = (eg and eg.goal) or "Convert advantage cleanly"
+
+	local wKSq = B.findKing(pos.board, B.WHITE)
+	local bKSq = B.findKing(pos.board, B.BLACK)
+	local kingNote = ""
+	if wKSq ~= -1 and bKSq ~= -1 then
+		local wf, wr = wKSq % 8, (wKSq - (wKSq % 8)) / 8
+		local bf, br = bKSq % 8, (bKSq - (bKSq % 8)) / 8
+		local d = math.abs(wf - bf) + math.abs(wr - br)
+		if d == 2 and (wf == bf or wr == br) then
+			kingNote = " Kings stand in direct opposition!"
+		elseif d > 4 then
+			kingNote = " Activate your King toward the center/pawn!"
+		else
+			kingNote = " Keep your King aggressive and shoulder out the enemy King."
+		end
+	end
+
+	local evalStr = fmtScore(score, pos.side)
+	return string.format("[%s] Plan: %s%s Best move: %s (%s)", title, goal, kingNote, bestSAN, evalStr)
+end
+
+-- Annotated PGN Exporter: appends Engine [%eval] tags, !?/?? glyphs & best-move notes
+function M.exportAnnotatedPGN(Engine, moves, startFEN, reviewData, result, headers)
+	local basePos = startFEN and B.fromFEN(startFEN) or B.initialPosition()
+	local pos = B.clone(basePos)
+	local out = {}
+	local hdr = (type(headers) == "table") and headers or {}
+	out[#out + 1] = string.format('[Event "%s"]', tostring(hdr.Event or "Chess RBLX Annotated Game"))
+	out[#out + 1] = string.format('[Site "%s"]', tostring(hdr.Site or "Chess RBLX Studio"))
+	out[#out + 1] = string.format('[White "%s"]', tostring(hdr.White or "White"))
+	out[#out + 1] = string.format('[Black "%s"]', tostring(hdr.Black or "Black"))
+	out[#out + 1] = string.format('[Result "%s"]', tostring(result or "*"))
+	if startFEN and startFEN ~= "" then
+		out[#out + 1] = string.format('[FEN "%s"]', tostring(startFEN))
+		out[#out + 1] = '[SetUp "1"]'
+	end
+	out[#out + 1] = ""
+
+	local rev = (type(reviewData) == "table") and reviewData or {}
+	local tokens = {}
+	for i = 1, #(moves or {}) do
+		local m = moves[i]
+		local san = FEN.toSAN(pos, m)
+		if pos.side == B.WHITE then
+			tokens[#tokens + 1] = tostring(pos.fullmove) .. "."
+		elseif i == 1 then
+			tokens[#tokens + 1] = tostring(pos.fullmove) .. "..."
+		end
+		local r = rev[i]
+		local glyph = ""
+		local commentParts = {}
+		if r then
+			if r.tag == "Brilliant" then glyph = "!!"
+			elseif r.tag == "Great" then glyph = "!"
+			elseif r.tag == "Inaccuracy" then glyph = "?!"
+			elseif r.tag == "Mistake" then glyph = "?"
+			elseif r.tag == "Blunder" then glyph = "??"
+			end
+			if r.evalAfter ~= nil then
+				if math.abs(r.evalAfter) >= 28000 then
+					local matePlies = math.max(1, 30000 - math.abs(r.evalAfter))
+					local mNum = math.ceil(matePlies / 2)
+					commentParts[#commentParts + 1] = string.format("[%%eval #%s%d]", (r.evalAfter >= 0) and "" or "-", mNum)
+				else
+					commentParts[#commentParts + 1] = string.format("[%%eval %.2f]", r.evalAfter / 100)
+				end
+			end
+			if (r.tag == "Mistake" or r.tag == "Blunder") and r.bestSAN and r.bestSAN ~= "" and r.bestSAN ~= san then
+				commentParts[#commentParts + 1] = "Best: " .. r.bestSAN
+			end
+		end
+		tokens[#tokens + 1] = san .. glyph
+		if #commentParts > 0 then
+			tokens[#tokens + 1] = "{ " .. table.concat(commentParts, " ") .. " }"
+		end
+		B.applyMove(pos, m)
+	end
+	tokens[#tokens + 1] = tostring(result or "*")
+	out[#out + 1] = table.concat(tokens, " ")
+	return table.concat(out, "\n")
 end
 
 return M
@@ -11611,10 +11992,17 @@ function M.mount(context)
 		activeStudy = nil,
 		editor = nil,
 		pendingBlunder = nil,
+		themeStats = vault.getSetting("puzzleThemeStats", {}),
+		solvedPuzzles = vault.getSetting("solvedPuzzles", {}),
+		puzzleTheme = "All",
+		lastSeldepth = 0,
+		lastCoachAdvice = "",
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
 	if type(botPrefs.studyChapters) ~= "table" then botPrefs.studyChapters = {} end
+	if type(botPrefs.themeStats) ~= "table" then botPrefs.themeStats = {} end
+	if type(botPrefs.solvedPuzzles) ~= "table" then botPrefs.solvedPuzzles = {} end
 	do
 		botPrefs.dailyPuzzle, botPrefs.dailyKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
 		botPrefs.syncAchievements = function(ctx, notifyFn)
@@ -12981,6 +13369,7 @@ function M.mount(context)
 			})
 			if not app.alive or not analysisMode or myAna ~= analysisToken or isRelayFairPlayLocked() then return end
 			lastTelemetry = { score = res.score or 0, depth = res.depth or 0, nodes = res.nodes or 0 }
+			botPrefs.lastSeldepth = res.seldepth or res.depth or 0
 			if res.lines and #res.lines > 1 then
 				local parts = {}
 				for i = 1, math.min(3, #res.lines) do
@@ -12988,12 +13377,13 @@ function M.mount(context)
 					local scStr = (math.abs(ln.whiteScore) >= 900000)
 						and ((ln.whiteScore > 0 and "+M" or "-M") .. tostring(math.ceil(math.max(1, 1000000 - math.abs(ln.whiteScore)) / 2)))
 						or string.format("%+.2f", ln.whiteScore / 100)
-					parts[#parts + 1] = string.format("#%d %s (%s)", i, ln.san, scStr)
+					local lineDetail = (i == 1 and res.pvSAN and #res.pvSAN > 1) and (ln.san .. " " .. table.concat({ res.pvSAN[2], res.pvSAN[3] }, " "):gsub("%s+$", "")) or ln.san
+					parts[#parts + 1] = string.format("#%d %s (%s)", i, lineDetail, scStr)
 				end
 				analysisLineText = table.concat(parts, " | ")
 			elseif res.pvSAN and #res.pvSAN > 0 then
 				local pvList = {}
-				for i = 1, math.min(4, #res.pvSAN) do
+				for i = 1, math.min(5, #res.pvSAN) do
 					pvList[i] = res.pvSAN[i]
 				end
 				analysisLineText = table.concat(pvList, " ")
@@ -13008,7 +13398,7 @@ function M.mount(context)
 			updateSidebar(snap)
 			if refreshReviewTabUI then refreshReviewTabUI() end
 			if res.bestSAN then
-				notify(string.format("Best: %s · %s", res.bestSAN, analysisLineText))
+				notify(string.format("d%d/%d Best %s · %s", res.depth or 0, botPrefs.lastSeldepth or 0, res.bestSAN, analysisLineText))
 			end
 		end)
 	end
@@ -14421,7 +14811,7 @@ function M.mount(context)
 	local showHintArrow
 	do
 		local trainTopRow = Instance.new("Frame")
-		trainTopRow.Size = UDim2.new(1, 0, 0, 88)
+		trainTopRow.Size = UDim2.new(1, 0, 0, 108)
 		trainTopRow.BackgroundTransparency = 1
 		trainTopRow.Parent = trainPanel
 		local trainTopGrid = Instance.new("UIGridLayout")
@@ -14431,7 +14821,7 @@ function M.mount(context)
 
 		trainStatsLabel = Instance.new("TextLabel")
 		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
-		trainStatsLabel.Position = UDim2.fromOffset(0, 90)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 110)
 		trainStatsLabel.BackgroundTransparency = 1
 		trainStatsLabel.Font = Enum.Font.GothamBold
 		trainStatsLabel.TextSize = 11
@@ -14442,8 +14832,8 @@ function M.mount(context)
 		regAccent(trainStatsLabel)
 
 		trainScroll = Instance.new("ScrollingFrame")
-		trainScroll.Size = UDim2.new(1, 0, 1, -112)
-		trainScroll.Position = UDim2.fromOffset(0, 112)
+		trainScroll.Size = UDim2.new(1, 0, 1, -132)
+		trainScroll.Position = UDim2.fromOffset(0, 132)
 		trainScroll.BackgroundTransparency = 1
 		trainScroll.BorderSizePixel = 0
 		trainScroll.ScrollBarThickness = 5
@@ -14455,23 +14845,26 @@ function M.mount(context)
 		trainListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		trainListLayout.Parent = trainScroll
 
+		makeRoundButton(trainTopRow, "Adaptive Puzzle", UDim2.fromScale(1, 1), nil, function() app.pickAdaptivePuzzle() end)
 		makeRoundButton(trainTopRow, "Daily Puzzle", UDim2.fromScale(1, 1), nil, function() app.startDailyPuzzle() end)
-		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
 		makeRoundButton(trainTopRow, "Puzzle Rush 3m", UDim2.fromScale(1, 1), nil, function() app.startPuzzleRush(180) end)
 		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
 			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
 		end)
 		makeRoundButton(trainTopRow, "Gauntlet Ladder", UDim2.fromScale(1, 1), nil, function() app.startGauntletMatch() end)
 		makeRoundButton(trainTopRow, "Master Studies", UDim2.fromScale(1, 1), nil, function() app.startStudy(1) end)
+		makeRoundButton(trainTopRow, "Endgame Coach", UDim2.fromScale(1, 1), nil, function() app.endgameCoach() end)
+		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
 		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
 		makeRoundButton(trainTopRow, "Threat Scan", UDim2.fromScale(1, 1), nil, function() app.toggleThreatScanner() end)
 	end
 
 	refreshTrainUI = function()
 		local unl, totA = Engine.Profile.unlockedCount(botPrefs.profile)
+		local _, overallAcc = Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
 		trainStatsLabel.Text = string.format(
-			"Puzzle %d · Daily %d · Rush %d · Coord %d · Badges %d/%d",
-			puzzleRating, botPrefs.profile.dailyStreak or 0, puzzleRushBest, coordBest, unl, totA
+			"Puzzle %d (Acc %d%%) · Daily %d · Rush %d · Badges %d/%d",
+			puzzleRating, overallAcc, botPrefs.profile.dailyStreak or 0, puzzleRushBest, unl, totA
 		)
 		for i = 1, #trainRows do trainRows[i]:Destroy() end
 		trainRows = {}
@@ -14505,12 +14898,12 @@ function M.mount(context)
 	local revThemeBtns = {}
 	do
 		local revBtnGrid = Instance.new("Frame")
-		revBtnGrid.Size = UDim2.new(1, 0, 0, 88)
+		revBtnGrid.Size = UDim2.new(1, 0, 0, 114)
 		revBtnGrid.BackgroundTransparency = 1
 		revBtnGrid.Parent = reviewPanel
 		local revGrid = Instance.new("UIGridLayout")
-		revGrid.CellSize = UDim2.new(0.49, 0, 0, 26)
-		revGrid.CellPadding = UDim2.new(0.02, 0, 0, 5)
+		revGrid.CellSize = UDim2.new(0.49, 0, 0, 24)
+		revGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
 		revGrid.Parent = revBtnGrid
 
 		revLiveBtn = makeRoundButton(revBtnGrid, "Live Multi-PV: OFF", UDim2.fromScale(1, 1), nil, function() app.toggleAnalysis() end)
@@ -14518,10 +14911,16 @@ function M.mount(context)
 		makeRoundButton(revBtnGrid, "<- Prev Key Move", UDim2.fromScale(1, 1), nil, function() app.stepError(-1) end)
 		makeRoundButton(revBtnGrid, "Next Key Move ->", UDim2.fromScale(1, 1), nil, function() app.stepError(1) end)
 		makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
+		makeRoundButton(revBtnGrid, "Annotated PGN", UDim2.fromScale(1, 1), nil, function()
+			local apgn = app.exportAnnotatedPGN()
+			notify("Exported Annotated PGN (" .. tostring(#apgn) .. " chars)")
+			if refreshReviewTabUI then refreshReviewTabUI() end
+		end)
+		makeRoundButton(revBtnGrid, "Blunder Guard", UDim2.fromScale(1, 1), nil, function() app.toggleBlunderGuard() end)
 		makeRoundButton(revBtnGrid, "Save Game to Vault", UDim2.fromScale(1, 1), nil, function()
 			local _, res = Engine.gameStatus(pos, repCounts)
 			local ok = vault.recordGame({
-				pgn = Engine.exportPGN({ moves = historyMoves, startFEN = startFEN, result = res or "*" }),
+				pgn = app.exportAnnotatedPGN(),
 				result = res or "*",
 				preset = currentPreset,
 				fen = Engine.toFEN(pos),
@@ -14532,25 +14931,25 @@ function M.mount(context)
 
 		local revThemeRow = Instance.new("Frame")
 		revThemeRow.Size = UDim2.new(1, 0, 0, 48)
-		revThemeRow.Position = UDim2.fromOffset(0, 92)
+		revThemeRow.Position = UDim2.fromOffset(0, 118)
 		revThemeRow.BackgroundTransparency = 1
 		revThemeRow.Parent = reviewPanel
 		local revThemeGrid = Instance.new("UIGridLayout")
-		revThemeGrid.CellSize = UDim2.new(0.32, 0, 0, 22)
-		revThemeGrid.CellPadding = UDim2.new(0.02, 0, 0, 4)
+		revThemeGrid.CellSize = UDim2.new(0.19, 0, 0, 21)
+		revThemeGrid.CellPadding = UDim2.new(0.01, 0, 0, 4)
 		revThemeGrid.Parent = revThemeRow
 		for _, th in ipairs(Mods.listThemes()) do
 			local shortName = th.name:match("^%S+") or th.id
 			local b, st = makeRoundButton(revThemeRow, shortName, UDim2.fromScale(1, 1), nil, function()
 				app.setTheme(th.id)
 			end)
-			b.TextSize = 10
+			b.TextSize = 9
 			revThemeBtns[th.id] = { btn = b, stroke = st }
 		end
 
 		local revInfoBox = Instance.new("ScrollingFrame")
-		revInfoBox.Size = UDim2.new(1, 0, 1, -146)
-		revInfoBox.Position = UDim2.fromOffset(0, 144)
+		revInfoBox.Size = UDim2.new(1, 0, 1, -172)
+		revInfoBox.Position = UDim2.fromOffset(0, 170)
 		revInfoBox.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
 		revInfoBox.BorderSizePixel = 0
 		revInfoBox.ScrollBarThickness = 4
@@ -14613,7 +15012,7 @@ function M.mount(context)
 			parts[#parts + 1] = string.format("STUDY [%d/%d]: %s — %s", stPly, #comp.moves, comp.title, noteStr)
 		end
 		if analysisMode and analysisLineText ~= "" then
-			parts[#parts + 1] = "MULTI-PV TOP LINES:\n" .. analysisLineText
+			parts[#parts + 1] = string.format("MULTI-PV TOP LINES (d%d/%d):\n%s", lastTelemetry.depth or 0, botPrefs.lastSeldepth or 0, analysisLineText)
 		elseif reviewData then
 			parts[#parts + 1] = string.format(
 				"GAME REVIEW SUMMARY:\nWhite: %.1f%% acc | ACPL %.1f | Est. Elo %d\nBlack: %.1f%% acc | ACPL %.1f | Est. Elo %d\nClick any bar in EvalGraph above to jump to that move!",
@@ -14621,7 +15020,20 @@ function M.mount(context)
 				reviewData.black.accuracy, reviewData.black.acpl or 0, reviewData.black.perfElo
 			)
 		else
-			parts[#parts + 1] = "Tip: Toggle 'Multi-PV', run 'Analyze Game', or open Ctrl+K for Studies & Board Editor."
+			parts[#parts + 1] = "Tip: Toggle 'Multi-PV', run 'Analyze Game', or open Ctrl+K for 10 Master Studies & Board Editor."
+		end
+		if botPrefs.lastCoachAdvice and botPrefs.lastCoachAdvice ~= "" then
+			parts[#parts + 1] = "COACH ADVICE: " .. botPrefs.lastCoachAdvice
+		end
+		do
+			local tRows, tAcc = Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
+			if #tRows > 0 then
+				local topT = {}
+				for i = 1, math.min(4, #tRows) do
+					topT[#topT + 1] = string.format("%s %d%% (%d/%d)", tRows[i].theme, tRows[i].accuracy, tRows[i].solved, tRows[i].attempts)
+				end
+				parts[#parts + 1] = string.format("TACTICAL RADAR (%d%% overall · weakest first): %s", tAcc, table.concat(topT, " · "))
+			end
 		end
 		if not isRelayFairPlayLocked() then
 			local repPos = Engine.Explorer.positionalReport(pos)
@@ -15232,6 +15644,10 @@ function M.mount(context)
 							puzzleRating = puzzleRating + 5
 						end
 						botPrefs.profile.puzzlesSolved = (botPrefs.profile.puzzlesSolved or 0) + 1
+						botPrefs.solvedPuzzles[p.id] = true
+						Engine.Trainer.recordThemeResult(botPrefs.themeStats, p.theme, puzzleState.mistakes == 0)
+						vault.setSetting("solvedPuzzles", botPrefs.solvedPuzzles)
+						vault.setSetting("puzzleThemeStats", botPrefs.themeStats)
 						local dailyBadge = false
 						if puzzleState.isDaily then
 							local pUp, firstToday = Engine.Profile.markDailySolved(botPrefs.profile, botPrefs.dailyKey)
@@ -15292,6 +15708,8 @@ function M.mount(context)
 						puzzleState.penalized = true
 						puzzleRating = math.max(400, puzzleRating - 10)
 						puzzleStreak = 0
+						Engine.Trainer.recordThemeResult(botPrefs.themeStats, p.theme, false)
+						vault.setSetting("puzzleThemeStats", botPrefs.themeStats)
 						vault.setSetting("puzzleRating", puzzleRating)
 						vault.setSetting("puzzleStreak", puzzleStreak)
 					end
@@ -16086,6 +16504,59 @@ function M.mount(context)
 		puzzleCursor = (puzzleCursor % Engine.Puzzles.count()) + 1
 		vault.setSetting("puzzleCursor", puzzleCursor)
 		return app.startPuzzle(puzzleCursor)
+	end
+
+	function app.pickAdaptivePuzzle(themeFilter)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Adaptive Puzzle disabled during live 2P Relay")
+			return false
+		end
+		if themeFilter ~= nil then
+			botPrefs.puzzleTheme = tostring(themeFilter)
+		end
+		local picked = Engine.Trainer.pickAdaptivePuzzle(Engine.Puzzles.list(), puzzleRating, botPrefs.solvedPuzzles, botPrefs.puzzleTheme)
+		if not picked then return false end
+		local ok = app.startPuzzle(picked.id)
+		if ok then
+			notify(string.format("Adaptive (%d): %s [%s · %d]", puzzleRating, picked.title, picked.theme, picked.rating))
+		end
+		return ok, picked
+	end
+
+	function app.getThemeStats()
+		return Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
+	end
+
+	function app.endgameCoach()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Endgame Coach disabled during live 2P Relay")
+			return ""
+		end
+		local advice = Engine.Trainer.endgameCoachAdvice(Engine, pos, endgameDrill and endgameDrill.item or nil)
+		botPrefs.lastCoachAdvice = advice
+		notify(advice)
+		if refreshReviewTabUI then refreshReviewTabUI() end
+		return advice
+	end
+
+	function app.exportAnnotatedPGN()
+		local _, res = Engine.gameStatus(pos, repCounts)
+		local rMoves = reviewData and reviewData.moves or nil
+		local mapped = {}
+		if rMoves then
+			for i = 1, #rMoves do
+				local m = rMoves[i]
+				mapped[i] = {
+					tag = m.label,
+					evalAfter = m.afterWhiteScore,
+					bestSAN = m.bestSAN,
+				}
+			end
+		end
+		return Engine.Trainer.exportAnnotatedPGN(Engine, historyMoves, startFEN, mapped, res or "*", {
+			White = (humanSide == Engine.WHITE) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name),
+			Black = (humanSide == Engine.BLACK) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name),
+		})
 	end
 
 	function app.startPuzzleRush(durationSec)
@@ -16976,10 +17447,28 @@ function M.mount(context)
 				end
 				return sub
 			end },
+			{ category = "Trainer", label = "Adaptive Puzzle Picker (Matches Your Rating & Themes)..." .. lockTag, keywords = "adaptive puzzle rating theme fork pin mate sacrifice", submenu = function()
+				local sub = {}
+				for _, th in ipairs(Engine.Trainer.listPuzzleThemes(Engine.Puzzles.list())) do
+					sub[#sub + 1] = {
+						category = "Theme",
+						label = (th == "All") and string.format("Adaptive All Themes (Target %d)", puzzleRating) or ("Theme: " .. th),
+						keywords = "adaptive puzzle " .. th,
+						run = function() app.pickAdaptivePuzzle(th) end,
+					}
+				end
+				return sub
+			end },
+			{ category = "Trainer", label = "Endgame Coach Plan & Opposition Guide" .. lockTag, keywords = "endgame coach advice plan opposition king lucena", run = function() app.endgameCoach() end },
+			{ category = "Export", label = "Export Annotated PGN ([%eval] + Glyphs)" .. lockTag, keywords = "export pgn eval annotated glyphs review", run = function()
+				local apgn = app.exportAnnotatedPGN()
+				notify("Exported Annotated PGN (" .. tostring(#apgn) .. " chars)")
+				if refreshReviewTabUI then refreshReviewTabUI() end
+			end },
 			{ category = "Tactics", label = (botPrefs.threatsOn and "Disable Hanging-Piece Threat Scanner" or "Enable Hanging-Piece Threat Scanner") .. lockTag, keywords = "threat scanner hanging piece blunder guard", run = function() app.toggleThreatScanner() end },
 			{ category = "Safety", label = (botPrefs.blunderGuard and "Disable Anti-Blunder Guard (250cp Warning)" or "Enable Anti-Blunder Guard (250cp Warning)") .. lockTag, keywords = "blunder guard confirmation warning protect safety", run = function() app.toggleBlunderGuard() end },
 			{ category = "Gauntlet", label = string.format("Bot Ladder Gauntlet: Start Next Stage (%s)%s", Engine.Gauntlet.currentStage(botPrefs.gauntlet).name, lockTag), keywords = "gauntlet ladder campaign boss pip milo sora vex atlas aegis rex", run = function() app.startGauntletMatch() end },
-			{ category = "Studies", label = "Master Studies: Browse 5 Immortal Games & Saved Chapters..." .. lockTag, keywords = "study notebook chapter opera morphy immortal fischer fried liver legal", placeholder = "Open an annotated study or saved chapter...", submenu = function()
+			{ category = "Studies", label = "Master Studies: Browse 10 Immortal Games & Saved Chapters..." .. lockTag, keywords = "study notebook chapter opera morphy immortal evergreen fischer fried liver legal lucena reti smothered", placeholder = "Open an annotated study or saved chapter...", submenu = function()
 				local sub = {}
 				for _, ms in ipairs(Engine.Studies.listStudies()) do
 					sub[#sub + 1] = {
@@ -20145,6 +20634,29 @@ local function boot(explicitOpts)
 		if app and not fenOrPos then return app.getPositionalReport() end
 		local p = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
 		return Engine.Explorer.positionalReport(p)
+	end
+
+	function sdk.PickAdaptivePuzzle(themeFilter)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app then return app.pickAdaptivePuzzle(themeFilter) end
+		return false, "no-ui"
+	end
+
+	function sdk.GetThemeStats()
+		if app then return app.getThemeStats() end
+		return Engine.Trainer.summarizeThemeStats(vault.getSetting("puzzleThemeStats", {}))
+	end
+
+	function sdk.EndgameCoach(fenOrPos)
+		if sdk.IsRelayLocked() then return nil, "fair-play-lock" end
+		if app and not fenOrPos then return app.endgameCoach() end
+		local p = (type(fenOrPos) == "string") and assert(Engine.fromFEN(fenOrPos)) or (fenOrPos or Engine.initialPosition())
+		return Engine.Trainer.endgameCoachAdvice(Engine, p, nil)
+	end
+
+	function sdk.ExportAnnotatedPGN(moves, startFEN, reviewData, result)
+		if app and not moves then return app.exportAnnotatedPGN() end
+		return Engine.Trainer.exportAnnotatedPGN(Engine, moves or {}, startFEN, reviewData, result or "*")
 	end
 
 	function sdk.ToggleFullscreen(flag)

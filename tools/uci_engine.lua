@@ -138,7 +138,7 @@ local function handleGo(toks)
 		timeLimit = math.min(timeLimit, presetObj.time)
 	end
 	local t0 = os.clock()
-	local best, score, nodes, depthReached, pv = Engine.search(state.pos, {
+	local best, score, nodes, depthReached, pv, _, seldepth = Engine.search(state.pos, {
 		preset = state.preset,
 		weights = state.weights,
 		maxDepth = maxDepth,
@@ -171,8 +171,8 @@ local function handleGo(toks)
 		pvUci[1] = Engine.toUCI(best)
 	end
 
-	out(string.format("info depth %d score %s nodes %d time %d nps %d pv %s",
-		depthReached or 1, scoreStr, nodes or 0, math.floor(dt * 1000), nps, table.concat(pvUci, " ")))
+	out(string.format("info depth %d seldepth %d score %s nodes %d time %d nps %d pv %s",
+		depthReached or 1, seldepth or depthReached or 1, scoreStr, nodes or 0, math.floor(dt * 1000), nps, table.concat(pvUci, " ")))
 	out("bestmove " .. (best and Engine.toUCI(best) or "0000"))
 end
 

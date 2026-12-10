@@ -34,6 +34,7 @@ local REQUIRED_MODULES = {
 	"src.core.repertoire",
 	"src.core.search",
 	"src.core.studies",
+	"src.core.trainer",
 	"src.core.variants",
 	"src.core.zobrist",
 	"src.net.relay",
