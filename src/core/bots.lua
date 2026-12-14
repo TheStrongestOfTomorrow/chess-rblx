@@ -31,6 +31,19 @@ local BOTS = {
 		lines = LINE_BANK.pip,
 	},
 	{
+		id = "nova",
+		name = "Nova",
+		elo = 1050,
+		preset = "casual",
+		weights = "aggressive",
+		gambitBook = true,
+		badge = "N",
+		color = { 244, 114, 182 },
+		title = "Coffeehouse Romantic",
+		bio = "Cheerful cafe tactician who loves gambits, brave sacrifices, and lively game chatter!",
+		lines = LINE_BANK.nova,
+	},
+	{
 		id = "milo",
 		name = "Milo",
 		elo = 1200,
@@ -55,6 +68,19 @@ local BOTS = {
 		title = "Positional Strategist",
 		bio = "Calm tournament player who prizes bishop pairs, outposts, and clean pawn structure.",
 		lines = LINE_BANK.sora,
+	},
+	{
+		id = "kairo",
+		name = "Kairo",
+		elo = 1650,
+		preset = "intermediate",
+		weights = "positional",
+		gambitBook = false,
+		badge = "K",
+		color = { 45, 212, 191 },
+		title = "Zen Strategist",
+		bio = "Philosophical master of calm prophylaxis, outposts, and serene dry humor.",
+		lines = LINE_BANK.kairo,
 	},
 	{
 		id = "vex",
@@ -224,6 +250,11 @@ function M.react(botOrId, event, ctx)
 		return pickPool(bot, "wildcard", vars, seed), "wildcard"
 	end
 
+	if event == "endgame_reached" or event == "variant_start" or event == "comeback" or event == "joke" then
+		local bName = (event == "joke") and "chat_joke" or event
+		return pickPool(bot, bName, vars, seed), bName
+	end
+
 	if event == "gameover" then
 		local bucket = "draw"
 		if ctx.botWon == true then bucket = "win"
@@ -235,7 +266,9 @@ function M.react(botOrId, event, ctx)
 		local qid = tostring(ctx.quickId or ""):lower()
 		local low = tostring(ctx.text or ""):lower()
 		local bucket = "chat_custom"
-		if qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
+		if qid == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			bucket = "chat_joke"
+		elseif qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
 			bucket = "chat_glhf"
 		elseif qid == "nice" or low:find("nice", 1, true) or low:find("great", 1, true) or low:find("good move", 1, true) then
 			bucket = "chat_nice"

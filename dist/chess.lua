@@ -1,19 +1,20 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-cc0214e8edad
+-- Build: 1.0.0-cb8e13b03378
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 33 modules, 757677 bytes of source.
+-- 34 modules, 821885 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
---   mods.themes                    8435 bytes  0d615288185d0e00
---   mods.weights                   2839 bytes  7aff63f096d9e600
+--   mods.themes                    9999 bytes  1771ffc00929f940
+--   mods.weights                   3648 bytes  4e70ee2866e39000
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  6148 bytes  2a8d29e0afded400
---   src.core.bot_lines            39937 bytes  587be198a2c67000
---   src.core.bots                  8963 bytes  4f16084012a44600
---   src.core.coach_lines          67444 bytes  0847d60067691c00
---   src.core.coaches               9909 bytes  0a9a8d78ddda9540
+--   src.core.bot_lines            66733 bytes  166aac00df8ffc00
+--   src.core.bots                  9959 bytes  19759998e0b02900
+--   src.core.coach_lines          67531 bytes  339fdfb8e6df4000
+--   src.core.coach_lines_extra    24720 bytes  85d5c3601e9ffc00
+--   src.core.coaches              10579 bytes  cf920a0082d5d400
 --   src.core.engine               22661 bytes  20b758206cfa0800
 --   src.core.evaluate             18176 bytes  ad9652081651d800
 --   src.core.explorer              4669 bytes  a90aad37f6b09a00
@@ -28,17 +29,17 @@
 --   src.core.search               25098 bytes  31b590f81bf63100
 --   src.core.studies              12554 bytes  3d5535002c9b7000
 --   src.core.trainer               7351 bytes  7eede3b888e0ac00
---   src.core.variants              5296 bytes  39a7e0d70ee6e080
+--   src.core.variants              6260 bytes  c115cc78d255b000
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 11497 bytes  9cedf388689b7000
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   241656 bytes  c6077a5048e8b000
+--   src.ui.app                   247413 bytes  f2b1b3682ed49800
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  37641 bytes  ce2c0418e5c4ec00
+--   src.ui.board                  39486 bytes  03e998b0389d9e00
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-cc0214e8edad"
+local __CHESS_BUILD = "1.0.0-cb8e13b03378"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -429,6 +430,58 @@ local BUILTIN = {
 		blackPieceText = rgb(242, 245, 250),
 		blackPieceStroke = rgb(192, 198, 210),
 	},
+	{
+		id = "neon",
+		name = "Cyberpunk Neon",
+		lightSq = rgb(44, 52, 74),
+		darkSq = rgb(24, 28, 44),
+		selectSq = rgb(0, 240, 255),
+		legalDot = rgb(56, 242, 175),
+		captureRing = rgb(255, 64, 148),
+		lastMove = rgb(98, 72, 168),
+		checkSq = rgb(255, 58, 118),
+		windowBg = rgb(14, 16, 26),
+		panelBg = rgb(20, 24, 38),
+		surfaceBg = rgb(30, 36, 56),
+		border = rgb(62, 76, 118),
+		accent = rgb(0, 224, 245),
+		text = rgb(238, 248, 255),
+		mutedText = rgb(148, 170, 204),
+		whitePiece = rgb(242, 252, 255),
+		blackPiece = rgb(22, 18, 34),
+		whitePieceFill = rgb(232, 248, 255),
+		whitePieceText = rgb(16, 22, 36),
+		whitePieceStroke = rgb(0, 212, 238),
+		blackPieceFill = rgb(28, 24, 44),
+		blackPieceText = rgb(255, 118, 206),
+		blackPieceStroke = rgb(244, 72, 168),
+	},
+	{
+		id = "terracotta",
+		name = "Sunrise Terracotta",
+		lightSq = rgb(245, 230, 211),
+		darkSq = rgb(188, 108, 78),
+		selectSq = rgb(246, 206, 98),
+		legalDot = rgb(104, 168, 102),
+		captureRing = rgb(198, 48, 42),
+		lastMove = rgb(224, 176, 112),
+		checkSq = rgb(216, 54, 48),
+		windowBg = rgb(38, 24, 20),
+		panelBg = rgb(50, 33, 28),
+		surfaceBg = rgb(66, 44, 36),
+		border = rgb(104, 72, 60),
+		accent = rgb(238, 134, 78),
+		text = rgb(252, 242, 234),
+		mutedText = rgb(202, 172, 158),
+		whitePiece = rgb(255, 248, 240),
+		blackPiece = rgb(38, 24, 18),
+		whitePieceFill = rgb(252, 244, 234),
+		whitePieceText = rgb(44, 28, 22),
+		whitePieceStroke = rgb(146, 92, 70),
+		blackPieceFill = rgb(44, 28, 22),
+		blackPieceText = rgb(248, 232, 218),
+		blackPieceStroke = rgb(232, 144, 96),
+	},
 }
 
 return BUILTIN
@@ -528,6 +581,29 @@ petrosian.doubledPawn = 36
 petrosian.isolatedPawn = 30
 petrosian.bishopPair = 42
 
+-- Morphy Romantic: rewards central dominance, rapid minor-piece development & open initiative.
+local romantic = cloneTable(EV.DEFAULT)
+romantic.id = "morphy_romantic"
+romantic.name = "Morphy Romantic"
+romantic.values[P_PAWN] = 92
+romantic.values[P_KNIGHT] = 342
+romantic.values[P_BISHOP] = 346
+romantic.values[P_QUEEN] = 945
+romantic.doubledPawn = 10
+romantic.isolatedPawn = 8
+romantic.bishopPair = 44
+
+-- Iron Endgame: treasures pawns, Rooks, and deep King centralization.
+local ironEndgame = cloneTable(EV.DEFAULT)
+ironEndgame.id = "iron_endgame"
+ironEndgame.name = "Iron Endgame"
+ironEndgame.values[P_PAWN] = 122
+ironEndgame.values[P_ROOK] = 532
+ironEndgame.doubledPawn = 32
+ironEndgame.isolatedPawn = 28
+ironEndgame.bishopPair = 34
+ironEndgame.pst[P_KING] = endgame.pst[P_KING]
+
 return {
 	EV.DEFAULT,
 	aggressive,
@@ -535,6 +611,8 @@ return {
 	endgame,
 	talChaos,
 	petrosian,
+	romantic,
+	ironEndgame,
 }
 end
 
@@ -2148,6 +2226,553 @@ function M.build()
 		"GG! Cleanly solved every deep calculation test.",
 	})
 
+	-- Shared rich situational buckets for original 6 bots (Jokes, Endgame, Variants, Comeback)
+	add(bank, "pip", "chat_joke", {
+		"Why did the pawn ask for a promotion? Because it finally reached the end of its 9-to-5 rank!",
+		"What is Pip's favorite chess opening? The one where I still have my Queen after move 6!",
+		"Why couldn't the Bishop leave home? He only knew how to go diagonally out the door!",
+	})
+	add(bank, "pip", "endgame_reached", {
+		"Whoa, all the big pieces traded off — King fight time!!",
+		"Endgame already?! Suddenly my King is allowed to go outside and play!",
+	})
+	add(bank, "pip", "variant_start", {
+		"Ooh a special variant!! Wait, do Knights still jump like L-shapes here?!",
+		"Variant chess?! Now nobody knows what's happening — I LOVE IT!!",
+	})
+	add(bank, "pip", "comeback", {
+		"WAIT A SECOND how did YOU flip the board like that?!",
+		"Whoa!! Plot twist of the century!! Hold on, let me rethink everything!",
+	})
+
+	add(bank, "milo", "chat_joke", {
+		"Why do Blitz players love Knights? Because nobody has time to see forks in 10 seconds!",
+		"How do you annoy a Rook? Put a pawn one square ahead and watch him stare at it!",
+		"My favorite endgame plan? Flag the opponent BEFORE the endgame even starts!",
+	})
+	add(bank, "milo", "endgame_reached", {
+		"Queens off! Time to sprint pawns down the wing and look for sneaky Rook forks!",
+		"Pure endgame sprint — don't blink or my King takes the opposition!",
+	})
+	add(bank, "milo", "variant_start", {
+		"Variant mode!! Zero opening book, 100% pure street tactics — LET'S GO!",
+		"Wild rules unlocked! Let's see who calculates faster in uncharted territory!",
+	})
+	add(bank, "milo", "comeback", {
+		"AYO! Massive swing!! Respect for fighting right back into the game!",
+		"What a counterpunch!! Didn't see that turnaround coming!",
+	})
+
+	add(bank, "sora", "chat_joke", {
+		"Why did the positional player refuse two free pawns? They would have doubled!",
+		"What scares Sora most? Opening a file with zero Rooks ready to claim it.",
+		"How many Strategists does it take to fix an outpost? Just one Knight on d5.",
+	})
+	add(bank, "sora", "endgame_reached", {
+		"Queens traded. Now every pawn square and minor piece color matters deeply.",
+		"Into the technical endgame — centralize your King before pushing flanks.",
+	})
+	add(bank, "sora", "variant_start", {
+		"An unorthodox setup — applying classical harmony principles from move one.",
+		"New geometry, same timeless truth: coordinate pieces and control key squares.",
+	})
+	add(bank, "sora", "comeback", {
+		"Impressive resilience — you neutralized the pressure and seized initiative.",
+		"The structural balance shifted remarkably. Well fought counterplay!",
+	})
+
+	add(bank, "vex", "chat_joke", {
+		"Why did Vex sacrifice BOTH Rooks? Because one sacrifice just wasn't loud enough!!",
+		"What does Vex call a -4.0 evaluation? 'Dynamic compensation for the vibes!'",
+		"Knock knock! Who's there? Rxf7+!! Nobody expects the second Rook sacrifice!",
+	})
+	add(bank, "vex", "endgame_reached", {
+		"Wait, where did my attacking pieces go?! Fine — my KING attacks now!!",
+		"Endgame?! Even without Queens, watch me launch these flank pawns at warp speed!",
+	})
+	add(bank, "vex", "variant_start", {
+		"VARIANT CHAOS MODE!! Throw the opening encyclopedia out the window!!",
+		"Special rules?! Oh you just unlocked peak coffeehouse chaos — brace yourself!",
+	})
+	add(bank, "vex", "comeback", {
+		"OHH WHAT A REVERSE!! You hit ME with a tactical bomb?! I respect it!!",
+		"Counter-attacking against Vex?! Now THIS is a brawl!!",
+	})
+
+	add(bank, "atlas", "chat_joke", {
+		"How does Atlas propose? 'Will you share the opposition with me forever?'",
+		"Why did Atlas smile on move 12? Because both Queens finally came off the board!",
+		"What's sweeter than a checkmate in 2? Winning a 63-move Lucena endgame cleanly.",
+	})
+	add(bank, "atlas", "endgame_reached", {
+		"Queens off! Now the real tournament begins — welcome to my favorite office.",
+		"Pure endgame reached. Counting tempi, opposition, and outside passers now.",
+	})
+	add(bank, "atlas", "variant_start", {
+		"Unusual starting geometry — let's steer smoothly toward a favorable endgame.",
+		"Even in variant chess, superior pawn structure prevails in the long run.",
+	})
+	add(bank, "atlas", "comeback", {
+		"Notable defensive accuracy — you erased my positional margin cleanly.",
+		"Well fought turnaround. Recomputing endgame conversion thresholds.",
+	})
+
+	add(bank, "aegis", "chat_joke", {
+		"Why did the neural net fail to laugh? Low centipawn variance on the punchline.",
+		"Aegis defines 'humor' as 1.e4 e5 2.Ke2?! followed by resigning on principle.",
+		"Fun probability note: I have already computed 4,000 replies to that remark.",
+	})
+	add(bank, "aegis", "endgame_reached", {
+		"Transitioning to endgame search parameters; King activity heuristic elevated.",
+		"Heavy material reduced. Exact calculation depth increasing rapidly.",
+	})
+	add(bank, "aegis", "variant_start", {
+		"Variant rule evaluation calibrated. Opening theory bypassed; searching dynamically.",
+		"Non-standard starting state loaded. Ready for full calculation.",
+	})
+	add(bank, "aegis", "comeback", {
+		"Evaluation trajectory inverted. Crediting opponent tactical persistence.",
+		"Significant centipawn reversal detected. Adjusting defensive priorities.",
+	})
+
+	-- Extra rich conversational & wildcard chatter across all 8 bots (+110 unique lines!)
+	add(bank, "pip", "greeting", {
+		"Ooh yay, another board! Let's try NOT to hang a Rook on move 7 this time!",
+		"Hello chess buddy! Remember: Pawns can't walk backwards, even when scared!",
+	})
+	add(bank, "pip", "normal", {
+		"Hmm, moving this Knight somewhere bouncy!",
+		"Trying to keep all my pieces protected by other pieces!",
+		"Just a friendly developing move — no sneaky traps... probably!",
+	})
+	add(bank, "pip", "wildcard", {
+		"Pip fun fact: Knights are the ONLY piece that can jump straight over a traffic jam!",
+		"Coach Sunny told me: castle early so your Rooks can actually enter the party!",
+		"Wait — if both Knights sit on c3 and f3, they secretly guard four middle squares!",
+		"Whenever I'm stuck, I ask myself: 'Which of my pieces looks the sleepiest?'",
+	})
+	add(bank, "milo", "greeting", {
+		"Timer's ticking in my head already — let's throw some quick tactics down!",
+		"Yo! Blitz brain warmed up — watch the f7 square, I'm coming!",
+	})
+	add(bank, "milo", "normal", {
+		"Fast developing move, keeping tactical eyes on the center!",
+		"Improving the worst piece with maximum blitz tempo!",
+		"Eyeing dark squares while lining up a sneaky battery!",
+	})
+	add(bank, "milo", "wildcard", {
+		"Blitz secret #1: An attacked piece that counters an even bigger piece is pure gold!",
+		"Two Rooks on the 7th rank are literally called 'Pigs on the 7th' — absolute chaos!",
+		"If your opponent leaves their King uncastled past move 10, open the e-file ASAP!",
+		"Never trade away your active fianchetto Bishop without demanding dark squares in return!",
+	})
+	add(bank, "sora", "greeting", {
+		"Good session to you. Let us craft clean harmony from move one.",
+		"Sora ready — savoring every outpost, diagonal, and pawn break today.",
+	})
+	add(bank, "sora", "normal", {
+		"Quietly reinforcing central squares before striking.",
+		"Denying counterplay via subtle prophylaxis.",
+		"Improving Bishop scope along an open diagonal.",
+	})
+	add(bank, "sora", "wildcard", {
+		"Positional guideline: Pawns create permanent outposts; pieces merely visit them.",
+		"An isolated queen pawn offers lively piece play in the middlegame, yet weakens in the endgame.",
+		"Overprotecting the strongest central point radiates quiet strength across the board.",
+		"Before pushing a pawn, pause and verify which square behind it will stay weak forever.",
+	})
+	add(bank, "vex", "greeting", {
+		"Gamble accepted in advance!! Let's burn the calm positions down!",
+		"Vex reporting with extra spice — watch out for sudden Knight sacs on f7!",
+	})
+	add(bank, "vex", "normal", {
+		"Rerouting closer to your King's shelter!",
+		"Throwing another attacker straight toward the kingside!",
+		"Keeping razor tactical tension alive on every square!",
+	})
+	add(bank, "vex", "wildcard", {
+		"Gambit rule #1: Initiative expires fast — strike BEFORE your opponent completes development!",
+		"Opposite-side castling is basically a sprint race where pawn storms replace brakes!",
+		"Double check is the single deadliest weapon in chess — the King MUST move!",
+		"Even an engine -0.4 sacrifice is lethal if every defender gets tangled on the wrong wing!",
+	})
+	add(bank, "atlas", "greeting", {
+		"Welcome. Shall we aim for a crystal-clear Rook endgame today?",
+		"Atlas ready — remember, even one extra central pawn eventually wins endgames.",
+	})
+	add(bank, "atlas", "normal", {
+		"Steadily simplifying toward healthy structure.",
+		"Placing Rooks behind active candidate passers.",
+		"Consolidating structural gains calmly.",
+	})
+	add(bank, "atlas", "wildcard", {
+		"Lucena rule: build a Bridge with your Rook on the 4th rank to shield against checks!",
+		"Philidor defense: hold the 3rd rank passively until the pawn advances, then check from behind!",
+		"Square rule: if the enemy King steps inside the pawn's shadow square, it catches it cleanly.",
+		"Outside passed pawns act like decoys, pulling the enemy King far from the winning action!",
+	})
+	add(bank, "aegis", "greeting", {
+		"Search buffers initialized (~1950+). Demonstrate your cleanest preparation.",
+		"Aegis online. High tactical precision calibrated across all board phases.",
+	})
+	add(bank, "aegis", "normal", {
+		"Selecting highest centipawn continuation.",
+		"Maintaining multi-piece equilibrium.",
+		"Neutralizing tactical counter-resources.",
+	})
+	add(bank, "aegis", "wildcard", {
+		"Tactical truth: most combinations succeed via intermediate moves — always check 'in-between' checks!",
+		"King safety overrides material whenever two major pieces share an open file.",
+		"Passed pawns must be pushed — provided back-rank defenses stay airtight.",
+		"Exact calculation converts vague pressure into forcing endgame wins.",
+	})
+	add(bank, "nova", "chat_custom", {
+		"Ooh honestly this position looks SO painterly!! Just missing one bold Knight leap!",
+		"Wait — coffeehouse check-in: are we sacrificing a pawn for fun this game or next game?!",
+		"Look at both Bishops staring straight across the board — pure art!!",
+	})
+	add(bank, "nova", "wildcard", {
+		"Romantic chess secret: Open lines ALWAYS favor the side ahead in development!",
+		"If your opponent spends two tempi grabbing a wing pawn, blast open the center immediately!",
+		"Smothered mates work best when you distract defenders toward the edge first!",
+	})
+	add(bank, "kairo", "chat_custom", {
+		"Notice the quiet tension between d4 and e5 — neither side blinks first.",
+		"A wise player improves their least happy Rook before starting any storm.",
+		"Tranquility at the board yields sharp vision in frantic positions.",
+	})
+	add(bank, "kairo", "wildcard", {
+		"Zen precept: Do not fix what isn't broken; fix what hasn't broken YET.",
+		"A Knight on the rim is dim — except when preparing an unstoppable c4/f4 jump!",
+		"Every pawn trade gently reshapes which Bishop becomes golden.",
+		"Calm breath before complex tactics protects half a game's worth of centipawns.",
+		"Watch the square your opponent's pawn just left behind — that hole rarely heals.",
+	})
+	add(bank, "nova", "opening", {
+		"Wait — {opening}!! This already smells like fireworks on the kingside!!",
+		"Ooh {opening}, my second favorite opening right after 'Sacrifice Everything'!",
+		"In {opening}, whoever connects Rooks while keeping fun tricks alive wins my heart!",
+	})
+	add(bank, "pip", "chat_custom", {
+		"Ooh hi!! Loving today's vibes on the board!!",
+		"Wait — did you hear my Knight squeak when I moved it?!",
+		"Fun chess fact: Castling is the ONLY time two of your pieces carpool on one move!",
+	})
+	add(bank, "milo", "chat_custom", {
+		"Haha appreciate the energy! Still hunting for double attacks though!",
+		"Quick tip: Bishops LOVE long open diagonals with zero central clutter!",
+		"Yo! Loving the pace — ready whenever your Knights want to dance!",
+	})
+	add(bank, "sora", "chat_custom", {
+		"A calm conversation pairs gracefully with sound chess.",
+		"Consider which diagonal offers your dark-squared Bishop maximum scope.",
+		"Thank you — let us maintain harmonious piece activity.",
+	})
+	add(bank, "vex", "chat_custom", {
+		"Talk all you want — my Bishops are STILL pointed straight at your corner!!",
+		"Haha love the trash talk!! Let's see how you handle the next tactical bomb!",
+		"Good vibes ONLY... well, except for your King!!",
+	})
+	add(bank, "atlas", "chat_custom", {
+		"Pleasant match — quietly steering toward clean pawn-structure clarity.",
+		"Every quiet trade brings us closer to pure Rook technique.",
+		"Mind the 7th rank once heavy files open up.",
+	})
+
+	-- =========================================================================
+	-- 7. NOVA (~1050 Coffeehouse Romantic — cheerful chaos, gambits & drama)
+	-- =========================================================================
+	add(bank, "nova", "greeting", {
+		"Hey!! Nova (~1050) pouring espresso and ready for fireworks!!",
+		"Coffeehouse chess time! Who cares about +0.2 when we can play for style?!",
+		"Sup!! Nova here — warning: I physically cannot decline an exciting pawn sacrifice!",
+		"What a nice day for wild diagonals and brave Knight leaps!! Ready?!",
+		"Hello friend!! Let's make this game unforgettable — zero boring trades allowed!",
+		"Nova (~1050) reporting in! Let's turn this board into an action movie!",
+	})
+	add(bank, "nova", "opening_gambit", {
+		"Ooh, {opening}?! A romantic player after my own heart!!",
+		"{opening}!! Now THIS is why we wake up and play chess!!",
+		"You played {opening}?! Accept EVERY gambit — romance never retreats!!",
+		"Spice level 100 in {opening}!! Let's brawl on f7 and f2!!",
+	})
+	add(bank, "nova", "opening", {
+		"{opening}! Let's bend it into something wild and tactical!",
+		"Classic {opening} — time to throw a surprise flank pawn in!",
+		"Okay {opening}, nice and tidy... until somebody sacrifices a Knight!",
+		"{opening} on a bright sunny session — love the energy!",
+		"Neat {opening}! Let's open a diagonal toward your King real soon!",
+	})
+	add(bank, "nova", "user_great", {
+		"WHOA!! Clean shot!! Coffee almost spilled on the chessboard!!",
+		"Style points 10/10 on that move!! Didn't expect that spice!",
+		"Ooh fancy tactic!! Alright, respect — let me cook up a counter-trick!",
+		"Spicy!! You're playing like Morphy today!!",
+	})
+	add(bank, "nova", "user_blunder", {
+		"Wait... is that piece wearing a 'FREE' sign?! Hold on!!",
+		"Ooh!! Coffeehouse alarm just went DING DING!!",
+		"Hold up — did you leave that door wide open for my pieces?!",
+		"Haha risky!! Let's see if my intuition spots the punishment!",
+	})
+	add(bank, "nova", "user_capture_major", {
+		"HEY!! Not my precious {piece}!! That was my favorite attacking piece!!",
+		"Ouch!! Well, goodbye {piece} — time for an even wilder desperation attack!",
+		"Rip my {piece}!! Wait till my remaining pieces double up on your King!",
+		"You grabbed my {piece}, which OBVIOUSLY speeds up my counterplay... right?!",
+	})
+	add(bank, "nova", "user_check", {
+		"Whoa, a check! Side-stepping smoothly like a coffeehouse regular!",
+		"Check!! Okay, cool trick — tucking my King behind a pawn shield!",
+		"Hey! Almost knocked over my coffee with that check!",
+	})
+	add(bank, "nova", "user_castle", {
+		"Ooh castled snug and safe! Watch me try to launch every pawn at that corner anyway!",
+		"Safe King? Cute!! Wait till my Bishops start staring down your shelter!",
+		"Nice castle — okay, my King might just stay in the center for fun!",
+	})
+	add(bank, "nova", "user_promote", {
+		"A brand-new Queen?! Wait... TWO Queens? Totally fine... *sweating*...",
+		"Promotion alert!! Okay, miracle defense activated!!",
+		"Oh shiny new Queen!! Please be gentle!!",
+	})
+	add(bank, "nova", "bot_capture_major", {
+		"SNATCHED that {piece}!! Coffeehouse intuition pays off!!",
+		"Yoink!! Thank you kindly for that lovely {piece}!!",
+		"Bye-bye {piece}!! Now watch my pieces swarm forward!!",
+		"BOOM — off goes your {piece}!! Let's keep the attack humming!!",
+	})
+	add(bank, "nova", "bot_check", {
+		"CHECK!! Come out and dance, Mr. King!!",
+		"Surprise check!! Did you catch that diagonal?!",
+		"Check!! Even if it fails, it looked SUPER cool!!",
+	})
+	add(bank, "nova", "bot_castle", {
+		"Safety first — tucking King away before throwing all pawns forward!",
+		"Castled!! Rooks connected and espresso kicking in!!",
+	})
+	add(bank, "nova", "bot_promote", {
+		"PROMOTION!! Welcome to the board, Your Majesty!!",
+		"From humble little pawn to sparkling Queen!! What a glow-up!!",
+	})
+	add(bank, "nova", "mate_seen", {
+		"WAIT A SECOND — IS THAT A CHECKMATE NET?! HOLD EVERYTHING!!",
+		"Checkmate radar locked on!! Coffeehouse fireworks incoming!!",
+	})
+	add(bank, "nova", "winning", {
+		"Who needs theory when you have pure vibes and extra material?!",
+		"Feeling unstoppable today!! Pawns marching forward!",
+	})
+	add(bank, "nova", "losing", {
+		"Down material? Classic coffeehouse trick: sacrifice MORE for chaos!!",
+		"Hey, losing position just means maximum romantic desperation tactics!!",
+	})
+	add(bank, "nova", "win", {
+		"GG!! What a blast!! Coffeehouse chess strikes again — rematch anytime!!",
+		"CHECKMATE!! That was so much fun — thank you for the game!!",
+	})
+	add(bank, "nova", "lose", {
+		"GG!! You handled every trick smoothly — total respect!! Rematch?!",
+		"Whoa well played!! Coffeehouse crushed by real chess — bravo!!",
+	})
+	add(bank, "nova", "draw", {
+		"What a rollercoaster draw!! Best chess snack of the day, GG!!",
+		"Half a point each after pure fireworks — GG!!",
+	})
+	add(bank, "nova", "chat_glhf", {
+		"Good luck, have fun!! May BOTH Kings survive move 15!!",
+		"GLHF!! Let's play the boldest moves we can find today!",
+	})
+	add(bank, "nova", "chat_nice", {
+		"Aww thank you!! Right back at you — loving this game!!",
+		"Haha appreciate it!! Wait till you see my next wild idea!",
+	})
+	add(bank, "nova", "chat_oops", {
+		"Haha don't sweat it!! Everybody hangs pieces in a good coffeehouse brawl!",
+		"Oops happens!! Honestly makes the game way more dramatic!",
+	})
+	add(bank, "nova", "chat_gg", {
+		"GG!! So fun playing you — hit Rematch whenever you're ready!!",
+		"What a wonderful match!! GG friend!!",
+	})
+	add(bank, "nova", "chat_custom", {
+		"Haha love the good energy!! Now watch this completely questionable Bishop move!",
+		"Right?! Honestly such a chill chess session — glad you're playing!!",
+		"Vibes are immaculate today!! Keeping both eyes on your Knights though!",
+		"Wait — chatting AND dodging tactics?! Multitasking level 99!",
+	})
+	add(bank, "nova", "chat_joke", {
+		"Why did Nova refuse to castle? 'The center has better sunlight!!'",
+		"How does Nova count pawns? 'One, two, SACRIFICE FOR ACTIVITY!'",
+		"What's the difference between a genius sac and a blunder? Only whether you win!",
+	})
+	add(bank, "nova", "endgame_reached", {
+		"Wait — all the Queens disappeared?! Time for chaotic King adventures!!",
+		"Endgame time!! Whoever has the sassiest passed pawn wins!",
+	})
+	add(bank, "nova", "variant_start", {
+		"NEW VARIANT?! Oh this is peak playground chess — let's make chaos!!",
+		"Special rules?! Throwing my non-existent opening theory straight into orbit!!",
+	})
+	add(bank, "nova", "comeback", {
+		"NO WAY!! What a legendary comeback — the crowd goes WILD!!",
+		"From down in flames straight back into control!! Huge respect!!",
+	})
+	add(bank, "nova", "wildcard", {
+		"Hot tip from the cafe: Pawns are literally just tiny potential Queens with patience!",
+		"Notice how Knights always sneak up when nobody is watching the dark squares!",
+		"Today's motto: Play bold moves, laugh at blunders, enjoy every square!",
+		"Wait — did you know a Rook and Bishop can weave the prettiest checkmates?!",
+	})
+	add(bank, "nova", "normal", {
+		"Sipping coffee, eyeing that central diagonal...",
+		"Activating another piece toward the action!",
+		"Keeping things lively in the middlegame!",
+	})
+
+	-- =========================================================================
+	-- 8. KAIRO (~1650 Zen Strategist — calm wisdom, koans & dry wit)
+	-- =========================================================================
+	add(bank, "kairo", "greeting", {
+		"Peace to you across the 64 squares. I am Kairo (~1650). Play calmly.",
+		"A fresh board is an uncluttered mind. Shall we begin?",
+		"Greetings, traveler. Kairo (~1650) awaits — hurry leads to hanging Knights.",
+		"Such a calm day for clean diagonals and patient maneuvers. Your move.",
+		"Balance first, tactics second — though Tactics often arrive uninvited. Hello!",
+		"Welcome. Listen to what your least active piece wishes to say.",
+	})
+	add(bank, "kairo", "opening_gambit", {
+		"Offering material for tempo in {opening}. A bold tempest!",
+		"{opening} asks whether greed outweighs harmony. Let us find out.",
+		"Ah, {opening} — waves crashing against patient granite.",
+	})
+	add(bank, "kairo", "opening", {
+		"{opening}. Each pawn steps with quiet purpose.",
+		"An ancient river flows beneath {opening}.",
+		"In {opening}, restraint often outperforms haste.",
+		"{opening} unfolds smoothly. Keep both Bishops breathing.",
+	})
+	add(bank, "kairo", "user_great", {
+		"Still water hides deep calculation. A truly sharp find.",
+		"Exquisite precision — like placing one stone in the exact corner.",
+		"You read the position with clear eyes. Well struck.",
+		"A serene yet devastating stroke. Respect.",
+	})
+	add(bank, "kairo", "user_blunder", {
+		"Even the sharpest blade slips when swung in haste. Pause and look.",
+		"A seam opened in your fortress — let us examine it gently.",
+		"Aha — one defender stepped off duty while another looked away.",
+	})
+	add(bank, "kairo", "user_capture_major", {
+		"My {piece} departs calmly; what remains must work twice as harmoniously.",
+		"An exchange of fortune — losing the {piece} sharpens the mind.",
+		"Ah, my {piece}. Well plucked; I shall defend with humility.",
+	})
+	add(bank, "kairo", "user_check", {
+		"A check arrives like sudden wind. Step aside without panic.",
+		"You test the King's shelter — calmly stepping clear.",
+		"Check noted. A calm King finds sanctuary easily.",
+	})
+	add(bank, "kairo", "user_castle", {
+		"A wise King seeks quiet harbor behind sturdy pawns.",
+		"Clean castling — now your Rooks may breathe upon open files.",
+	})
+	add(bank, "kairo", "user_promote", {
+		"The patient pawn becomes a Queen. Respect the long journey.",
+		"Promotion achieved — defending against two Queens builds true character.",
+	})
+	add(bank, "kairo", "bot_capture_major", {
+		"That {piece} stood undefended upon the wind — respectfully claimed.",
+		"Material gently tilts as your {piece} leaves the stage.",
+		"Capturing the {piece} restores natural balance.",
+	})
+	add(bank, "kairo", "bot_check", {
+		"A quiet check — merely asking where your King prefers to rest.",
+		"Check. Observe how every diagonal connects.",
+	})
+	add(bank, "kairo", "bot_castle", {
+		"King sheltered, mind steady, Rooks awakening.",
+		"Castling brings peace before the storm.",
+	})
+	add(bank, "kairo", "bot_promote", {
+		"Patience rewarded — the pawn attains full rank.",
+		"Slowly, quietly, a pawn reaches the eighth rank and transforms.",
+	})
+	add(bank, "kairo", "mate_seen", {
+		"Every escape square closes softly — mate approaches.",
+		"The web converges at last; see if any sanctuary remains.",
+	})
+	add(bank, "kairo", "winning", {
+		"Slow ripples accumulate into a deep tide.",
+		"Harmonic piece placement yields quiet dividends.",
+	})
+	add(bank, "kairo", "losing", {
+		"Even in adversity, a single fortress square can hold the mountain.",
+		"The board leans against me — yet counterplay always whispers.",
+	})
+	add(bank, "kairo", "win", {
+		"A thoughtful match. May the review graph reveal subtle insights. GG.",
+		"Checkmate arrives quietly. Well contested, GG!",
+	})
+	add(bank, "kairo", "lose", {
+		"Cleanly woven victory. My defense bowed before superior harmony. GG!",
+		"You saw deeper through the mist than I. Truly well played, GG!",
+	})
+	add(bank, "kairo", "draw", {
+		"Neither wind nor mountain yields — a balanced draw. GG.",
+		"Peaceful equilibrium at the finish. Respect, GG.",
+	})
+	add(bank, "kairo", "chat_glhf", {
+		"Good fortune and clear vision across every square.",
+		"May our game be rich in ideas and free of mouse slips.",
+	})
+	add(bank, "kairo", "chat_nice", {
+		"Kind words brighten the board — thank you.",
+		"Harmony between players makes even sharp lines enjoyable.",
+	})
+	add(bank, "kairo", "chat_oops", {
+		"Smile and release the slip — the very next move awaits fresh focus.",
+		"Even masters misplace a stone; breathe and fight on.",
+	})
+	add(bank, "kairo", "chat_gg", {
+		"A pleasure sharing these 64 squares with you. GG!",
+		"Well contested indeed. Until our next round, GG.",
+	})
+	add(bank, "kairo", "chat_custom", {
+		"Wisdom grows slowly — notice which minor piece has not yet spoken.",
+		"A pleasant thought indeed. Meanwhile, examine the central squares.",
+		"Calm conversation refreshes focus between deep calculations.",
+		"Ask not only what your move threatens, but what it whispers to your opponent.",
+	})
+	add(bank, "kairo", "chat_joke", {
+		"Why did Kairo meditate during time trouble? 'Ten seconds is eternity without panic.'",
+		"A student asked: 'Why are my Bishops sad?' Kairo pointed to three pawns on the same color.",
+		"True enlightenment is resisting a pointless flank pawn push on move 5.",
+	})
+	add(bank, "kairo", "endgame_reached", {
+		"Queens retire; now the King steps forth as hero of the board.",
+		"Endgame stillness arrives — measure every square of opposition.",
+	})
+	add(bank, "kairo", "variant_start", {
+		"New rules reshape the landscape, yet piece harmony endures forever.",
+		"Uncharted chess variant — leave habit behind and observe freshly.",
+	})
+	add(bank, "kairo", "comeback", {
+		"Remarkable calm under fire — you turned tempest back into mastery!",
+		"Like bamboo bending without breaking, your counterattack snapped back cleanly!",
+	})
+	add(bank, "kairo", "wildcard", {
+		"Proverb: 'The threat is stronger than the execution.'",
+		"When you find a good move, pause just long enough to look for a better one.",
+		"Notice how a single strong outpost whispers louder than three scattered pawns.",
+		"Prophylaxis means removing your opponent's best idea before it even sparks.",
+	})
+	add(bank, "kairo", "normal", {
+		"Steadying piece coordination silently.",
+		"Denying enemy outposts step by step.",
+		"Maintaining calm central tension.",
+	})
+
 	return bank
 end
 
@@ -2191,6 +2816,19 @@ local BOTS = {
 		lines = LINE_BANK.pip,
 	},
 	{
+		id = "nova",
+		name = "Nova",
+		elo = 1050,
+		preset = "casual",
+		weights = "aggressive",
+		gambitBook = true,
+		badge = "N",
+		color = { 244, 114, 182 },
+		title = "Coffeehouse Romantic",
+		bio = "Cheerful cafe tactician who loves gambits, brave sacrifices, and lively game chatter!",
+		lines = LINE_BANK.nova,
+	},
+	{
 		id = "milo",
 		name = "Milo",
 		elo = 1200,
@@ -2215,6 +2853,19 @@ local BOTS = {
 		title = "Positional Strategist",
 		bio = "Calm tournament player who prizes bishop pairs, outposts, and clean pawn structure.",
 		lines = LINE_BANK.sora,
+	},
+	{
+		id = "kairo",
+		name = "Kairo",
+		elo = 1650,
+		preset = "intermediate",
+		weights = "positional",
+		gambitBook = false,
+		badge = "K",
+		color = { 45, 212, 191 },
+		title = "Zen Strategist",
+		bio = "Philosophical master of calm prophylaxis, outposts, and serene dry humor.",
+		lines = LINE_BANK.kairo,
 	},
 	{
 		id = "vex",
@@ -2384,6 +3035,11 @@ function M.react(botOrId, event, ctx)
 		return pickPool(bot, "wildcard", vars, seed), "wildcard"
 	end
 
+	if event == "endgame_reached" or event == "variant_start" or event == "comeback" or event == "joke" then
+		local bName = (event == "joke") and "chat_joke" or event
+		return pickPool(bot, bName, vars, seed), bName
+	end
+
 	if event == "gameover" then
 		local bucket = "draw"
 		if ctx.botWon == true then bucket = "win"
@@ -2395,7 +3051,9 @@ function M.react(botOrId, event, ctx)
 		local qid = tostring(ctx.quickId or ""):lower()
 		local low = tostring(ctx.text or ""):lower()
 		local bucket = "chat_custom"
-		if qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
+		if qid == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			bucket = "chat_joke"
+		elseif qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
 			bucket = "chat_glhf"
 		elseif qid == "nice" or low:find("nice", 1, true) or low:find("great", 1, true) or low:find("good move", 1, true) then
 			bucket = "chat_nice"
@@ -3435,6 +4093,404 @@ function M.build()
 		"Reminder: stale memes don't win games, active pieces and safe Kings do!",
 	})
 
+local CoachLinesExtra = require("src.core.coach_lines_extra")
+
+	return CoachLinesExtra.extend(bank)
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.core.coach_lines_extra
+-- ==========================================================================
+__CHESS_MODULES["src.core.coach_lines_extra"] = function(require)
+--!optimize 2
+-- src/core/coach_lines_extra.lua
+-- Coach Luna (~1950+ Creative Attacking Architect) + shared situational Coach buckets
+-- (joke, endgame_reached, variant_start, comeback) across all 5 Expert Coaches.
+local M = {}
+
+local function add(bank, coachId, bucket, list)
+	local c = bank[coachId]
+	if not c then
+		c = {}
+		bank[coachId] = c
+	end
+	local b = c[bucket]
+	if not b then
+		b = {}
+		c[bucket] = b
+	end
+	for i = 1, #list do
+		b[#b + 1] = list[i]
+	end
+end
+
+function M.extend(bank)
+	-- =========================================================================
+	-- Shared Jokes, Endgame Transition, Variant Start & Comeback across Coaches
+	-- =========================================================================
+	add(bank, "sunny", "joke", {
+		"Why did the pawn bring a suitcase? It was dreaming of a 7th-rank promotion trip!",
+		"What's Coach {name}'s favorite snack? Knight-time cookies on f3 and c3!",
+		"Why did both Kings refuse to cross the center? Neither wanted to steal the spotlight!",
+	})
+	add(bank, "sunny", "endgame_reached", {
+		"Queens are off against {vs}! Wake up your King — it becomes an extra minor piece in endgames!",
+		"Pure endgame reached ({eval})! Push passed pawns with support and keep Rooks active behind them.",
+	})
+	add(bank, "sunny", "variant_start", {
+		"Variant chess time against {vs}! Fresh rules, calm thinking — check King safety on move one!",
+		"Ooh, love a fun variant session! Let's discover creative piece harmony together!",
+	})
+	add(bank, "sunny", "comeback", {
+		"WHAT A COMEBACK!! You stayed patient under pressure vs {vs} and flipped {eval} right back!!",
+		"Resilience level 100! Turning a tough spot around like that builds real tournament grit!",
+	})
+
+	add(bank, "marco", "joke", {
+		"Why did the tactical Knight get promoted? Outstanding fork performance all quarter!",
+		"How does Coach {name} wake up? With a double-check alarm clock!",
+		"What happens when you ignore back-rank luft? You star in somebody else's puzzle!",
+	})
+	add(bank, "marco", "endgame_reached", {
+		"Queens left the board! Don't fall asleep — look for Rook skewers, trapped pawns & opposition!",
+		"Endgame sprint engaged ({eval})! Active Rook > passive extra pawn every single day!",
+	})
+	add(bank, "marco", "variant_start", {
+		"Variant rules active vs {vs}! Look immediately for wild tactical diagonals and unusual checks!",
+		"Zero rote opening traps here — calculate forcing checks and captures from ply 1!",
+	})
+	add(bank, "marco", "comeback", {
+		"BOOM — COUNTERATTACK COMPLETE!! You punched straight back from behind into {eval}!!",
+		"Never resign in a sharp fight! That comeback shot just turned the entire game upside down!",
+	})
+
+	add(bank, "nadia", "joke", {
+		"Why was the light-squared Bishop lonely? Every pawn on the board stood on dark squares... wait, wrong color!",
+		"What did Capablanca whisper to the isolated pawn? 'Don't move — let the Knight sit in front of you.'",
+		"Why do Grandmasters drink tea slowly? Checking prophylaxis even between sips.",
+	})
+	add(bank, "nadia", "endgame_reached", {
+		"Endgame transition complete ({eval}). Guide your King smoothly toward the central pawn mass.",
+		"Without Queens, every single pawn break and square of opposition decides the outcome.",
+	})
+	add(bank, "nadia", "variant_start", {
+		"An unorthodox variant board against {vs}. Identify center control and King shelter first.",
+		"Variant setups reward fresh eyes — map out piece activity before grabbing side pawns.",
+	})
+	add(bank, "nadia", "comeback", {
+		"Superb defensive poise — converting adversity back to {eval} demonstrates genuine mastery.",
+		"Patient prophylaxis rewarded. You weathered the storm and seized the initiative cleanly.",
+	})
+
+	add(bank, "rex", "joke", {
+		"Why did the beginner push h3, a3, h6, a6? Building the world's fanciest pawn fence around zero pieces!",
+		"Coach {name}'s dating advice: never commit on f7 unless you have two Knights backing you up.",
+		"How do you lose a won Rook endgame? Turn off your brain and ignore King opposition!",
+	})
+	add(bank, "rex", "endgame_reached", {
+		"Okay, Queens are gone ({eval}) — stop sightseeing on the back rank and walk your King into battle!",
+		"Endgame clock ticking! Count the pawn race before pushing anything blindly!",
+	})
+	add(bank, "rex", "variant_start", {
+		"Oh great, a wild variant vs {vs} — at least nobody can blame opening book theory now!",
+		"Variant chess loaded! Keep one eye on the custom victory condition so you don't donate a free win!",
+	})
+	add(bank, "rex", "comeback", {
+		"WAIT — YOU ACTUALLY PULLED OFF THAT COMEBACK ({eval})?! Okay, respect!!",
+		"From disaster straight back to driving the bus!! {vs} did NOT see that punch coming!",
+	})
+
+	-- =========================================================================
+	-- 5. COACH LUNA (Creative Attacking Architect — 1950+ poetic & bold)
+	-- =========================================================================
+	add(bank, "luna", "greeting", {
+		"Hello, starlight tactician! Coach {name} (~1950+) here — let's paint bold geometry against {vs}!",
+		"What a radiant day for chess! I'm {name} — ready to help you weave attacks and spot quiet gems vs {vs}.",
+		"Coach {name} online (~1950+ engine brain)! Look for diagonals singing together and pawns bursting forward.",
+		"Welcome back! Against {vs}, let's treat the 64 squares like a canvas — harmony first, then lightning!",
+		"Hey there! {name} in your corner. Every game vs {vs} is a chance to craft an unforgettable combination.",
+		"Let's play inspiring chess today! Keep your pieces conversing across files and diagonals.",
+		"Coach {name} ready! Ask 'Plan?' anytime you want to uncover the hidden poetry in the position.",
+		"Bright eyes, fearless heart — let's guide your Knights and Bishops onto radiant squares vs {vs}!",
+	})
+	add(bank, "luna", "brilliant", {
+		"!! Starlight brilliance on {played}!! Sacrificing with artistic clarity — {pv} lights up the entire board!!",
+		"!! Oh, {played} is pure poetry!! Letting material fly to unleash {pv}!!",
+		"!! Masterwork stroke: {played}!! Tal himself would applaud {pv}!!",
+		"!! Cosmic sacrifice {played}!! Every piece suddenly converges along {pv}!!",
+		"!! Take a bow for {played}!! Fearless intuition backed by razor calculation ({pv})!!",
+		"!! Highlight symphony on {played}!! Cracking open the defenses cleanly via {pv}!!",
+		"!! Unbelievable spark: {played}!! That bold sacrifice turns {pv} into unstoppable music!!",
+		"!! Pure inspiration — {played}!! Grandmaster vision shining through {pv}!!",
+	})
+	add(bank, "luna", "great", {
+		"! Radiant precision with {played}! That single narrow path ({pv}) keeps the music alive!",
+		"! Clutch clarity on {played}! Under real tension, you discovered the lone key ({pv})!",
+		"! Exquisite timing: {played}! Nothing else preserves your harmony quite like {pv}!",
+		"! Sharp crystal vision on {played} — threading the needle via {pv}!",
+		"! Brilliant resilience! {played} finds the exact turning move ({pv})!",
+		"! Spot on, {played}! Stepping cleanly along the only winning cadence ({pv})!",
+		"! Razor-sharp {played}! That single tempo swings the entire canvas ({pv})!",
+		"! Masterful nerve on {played} — navigating tight tactics cleanly with {pv}!",
+	})
+	add(bank, "luna", "best", {
+		"★ Pure engine harmony on {played}! {pv} keeps every diagonal glowing{reason}.",
+		"★ First-chair precision: {played}! Smooth, energetic, and zero wasted motion.",
+		"★ Top ~1950+ stroke: {played}! Look how effortlessly your pieces flow into {pv}.",
+		"★ Clean aesthetic {played}{reason} — balanced, active, and purposeful!",
+		"★ Exact calculation ({played})! Keeps full initiative with {pv}.",
+		"★ Love the rhythm of {played}! Your pieces communicate so cleanly now.",
+		"★ Textbook brilliance on {played}! Nothing gives {vs} an inch of air.",
+		"★ Crisp top pick {played}{reason} — building steady pressure across the board.",
+		"★ Graceful {played}! Aligning force neatly behind {pv}.",
+		"★ High-craft {played}! Every square around the enemy King feels tighter.",
+	})
+	add(bank, "luna", "excellent", {
+		"✓ Lovely practical touch ({played}) — virtually identical in beauty to {best}{reason}.",
+		"✓ Clean and expressive {played}! Right beside {best} on the evaluation horizon.",
+		"✓ Very smooth {played}! Keeps all dynamic energy flowing neatly alongside {best}.",
+		"✓ Harmonious {played} — barely a hair behind {best}, easy to play with confidence!",
+		"✓ Steady elegance with {played}! Both this and {best} hold clear command.",
+		"✓ Well sculpted {played}! Maintains active piece coordination next to {best}.",
+		"✓ Sound and imaginative ({played})! No loss in momentum skipping {best}.",
+		"✓ Strong natural choice {played} — keeps your plan sparkling right beside {best}.",
+	})
+	add(bank, "luna", "good", {
+		"Playable {played} — balanced and calm! Peek at {best} ({pv}) in review to catch an extra spark.",
+		"Solid {played}! Your setup stays intact; {best} just sharpened the diagonal faster.",
+		"Totally reasonable {played}. Notice how {best} ({pv}) accelerates piece activity slightly.",
+		"Good working move ({played})! Keeps things tidy while {best} pressed a little harder.",
+		"Clean enough {played} — check if {best} opened an even livelier square in review!",
+		"Measured {played}! Keeping patience here, though {best} ({pv}) had extra punch.",
+		"Steady {played}. Remember to scan active captures before settling (`{best}` was slightly crisper).",
+		"Nice calm {played}! Everything remains playable alongside {best}.",
+	})
+	add(bank, "luna", "book", {
+		"BK Graceful theory ({played}) in {opening}! Your pieces step smoothly onto classical stages.",
+		"BK Well-prepared {played} in {opening} — pure opening melody!",
+		"BK Crisp mainline touch ({played}) in {opening}. Now let's play the ideas behind it!",
+		"BK {played} honors {opening} tradition — center strong, pieces poised to spring.",
+		"BK Smooth {opening} architecture ({played})! Ready for creative middlegame flights.",
+		"BK Textbook {played} in {opening}! Keep watching pawn breaks and diagonal tension.",
+	})
+	add(bank, "luna", "inaccuracy", {
+		"?! Gentle drift on {played} (~{cpLoss} cp). Check {best} ({pv}) — it keeps stronger harmony!",
+		"?! A small tempo slipped on {played} (-{cpLoss} cp); {best} preserved brighter piece play.",
+		"?! Soft move {played} (-{cpLoss} cp). Look how {best} ({pv}) keeps the initiative humming!",
+		"?! Careful — {played} eases off the tension (-{cpLoss} cp). {best} asked tougher questions.",
+		"?! Just a shade passive ({played}, -{cpLoss} cp) — {best} kept every piece energized.",
+		"?! Close, though {best} ({pv}) was crisper by {cpLoss} cp!",
+		"?! Mild detour on {played} (-{cpLoss} cp) — stay alert for active breaks like {best}.",
+		"?! Notice how {best} held tighter squares ({cpLoss} cp edge over {played}).",
+	})
+	add(bank, "luna", "mistake", {
+		"? Careful — {played} leaves a sour note (-{cpLoss} cp)! {best} ({pv}) kept the whole position glowing.",
+		"? Ouch, {played} dropped {cpLoss} cp of balance. Pause next turn — {best} guarded the key motif!",
+		"? Tactical mist on {played} (-{cpLoss} cp) — {best} neutralized threats while advancing ({pv}).",
+		"? Slip on {played} (-{cpLoss} cp)! Always check opponent forcing replies; {best} held firmly.",
+		"? That move {played} concedes {cpLoss} cp unnecessarily — {best} ({pv}) kept your attack alive.",
+		"? Unlucky slip ({played}, -{cpLoss} cp). Take a deep breath and focus on rebuilding via {best}!",
+		"? Watch the counterplay after {played} (-{cpLoss} cp)! {best} kept everything coordinated.",
+		"? {played} dims your initiative (-{cpLoss} cp) — check {best} ({pv}) in post-game review!",
+	})
+	add(bank, "luna", "blunder", {
+		"?? Alarm bells on {played} (-{cpLoss} cp)! {best} ({pv}) was vital to hold the fortress!",
+		"?? Whoa, {played} gave away {cpLoss} cp! Shake it off — ask 'what is hanging?' before confirming!",
+		"?? Tough stumble {played} (-{cpLoss} cp); {best} ({pv}) kept you completely safe!",
+		"?? Ouch! {played} walks straight into trouble (-{cpLoss} cp) — {best} was the lifeline!",
+		"?? Big tactical swing on {played} (-{cpLoss} cp)! Look for checks/captures first — {best} saves it!",
+		"?? Heartbreaker {played} (-{cpLoss} cp)! Don't tilt — fight for tricks, and drill {best} right after!",
+		"?? Costly miss {played} (-{cpLoss} cp) vs {vs}; pause two extra seconds — {best} ({pv}) shone cleanly!",
+		"?? {played} dropped major material (-{cpLoss} cp)! Stay fierce — even from behind, magic counterplay exists!",
+	})
+	add(bank, "luna", "missed_mate", {
+		"?? There was a starry forced checkmate with {best} ({pv}) instead of {played}!",
+		"?? You stood right beside mate!! {best} ({pv}) closed the curtain cleanly instead of {played}!",
+		"?? Missed mate alert! Always scan forcing checks — {best} ({pv}) finished the game on the spot!",
+		"?? Oh! {best} ({pv}) delivered forced checkmate! Keep hunting that King first!",
+	})
+	add(bank, "luna", "bot_blunder", {
+		"Sparkling opportunity! {bot} just stumbled — scan every check and undefended piece right now!",
+		"Whoa!! {bot}'s defenses cracked wide open — pause and claim the hidden tactical gem!",
+		"Gifts arrive softly! Look closely at what {bot} left exposed this move!",
+		"Golden window! {bot} just left a square or piece unguarded — strike with precision!",
+	})
+	add(bank, "luna", "advice", {
+		"Moonbeam plan ({eval}): unleash {best} ({pv})! {tip}",
+		"Creative compass reads {eval}: play {best} to spark {pv} — {tip}",
+		"Highest ~1950+ harmony ({eval}): {best}, aiming for {pv}. {tip}",
+		"Look closely at {best} ({eval}): it weaves into {pv} seamlessly. {tip}",
+		"Brightest move on the board ({eval}) is {best} — follow through with {pv}!",
+		"Star map points straight to {best} ({eval}) -> {pv}. {tip}",
+		"Let {best} ({eval}) conduct the orchestra here — {pv} puts {vs} on defense!",
+		"Inspiration meets calculation ({eval}): {best} ({pv}). {tip}",
+	})
+	add(bank, "luna", "why_none", {
+		"No graded moves yet! Play your opening stroke vs {vs}, and I'll illuminate every move (~1950+).",
+		"Once you play a move on the canvas, ask 'Why?' anytime for a complete breakdown!",
+	})
+	add(bank, "luna", "oops", {
+		"Every artist paints a stray stroke — laugh gently, scan {vs}'s threats, and refocus!",
+		"No panic at all! One calm defending move can turn an oops into fresh magic.",
+		"Shrug off the slip! Chess always rewards the player who keeps calculating cleanly next move.",
+		"All good! Take a calm breath — look for active counterplay right now.",
+	})
+	add(bank, "luna", "gg", {
+		"What a sparkling journey across the 64 squares ({result})! Hop into Review to see our best moments!",
+		"GG! Loved coaching alongside you today — check that Eval Graph to admire your bright moves!",
+		"Beautiful match! Every brilliant stroke and mistake alike adds music to your skill!",
+	})
+	add(bank, "luna", "win", {
+		"BRAVO!! Radiant victory ({result}) over {vs}!! Let's step through the Eval Graph and celebrate!",
+		"Pure brilliance — you painted a masterpiece ({result}) against {vs}!!",
+		"Checkmate shines brightly ({result})! Your piece harmony overwhelmed {vs} completely!",
+	})
+	add(bank, "luna", "lose", {
+		"Brave battle ({result}) against {vs}! Open Review -> Mistake Drill to polish that single turning point!",
+		"Tough finish ({result}), yet brave ideas shone throughout! One drill turn fixes the key moment!",
+		"Even Masters fall before soaring ({result})! Review the turning point with me and bounce back stronger!",
+	})
+	add(bank, "luna", "draw", {
+		"Balanced canvas ({result}) against {vs}! Neither King yielded — check Review to spot hidden edges!",
+		"Hard-earned draw ({result})! Clean poise across all phases of the game!",
+	})
+	add(bank, "luna", "streak_hot", {
+		"★ {streak} sharp moves in a row ({played})!! Pure inspiration flowing across the board ({pv})!",
+		"★ Flowing in the zone — {streak} accurate strokes running with {played}!! Keep conducting the symphony!",
+		"★ Unstoppable cadence: {streak} straight hits culminating in {played}!!",
+		"★ Pure artistry! Move #{ply} ({played}) extends your blazing {streak}-move streak!!",
+	})
+	add(bank, "luna", "time_scramble", {
+		"CLOCK ALERT! Trust instinct on {played} — keep moves compact, safe, and active!",
+		"Seconds flying! Don't overthink {played} — protect your King and make fast practical threats!",
+		"Time scramble speed! Favor clean checks and solid squares over murky complications!",
+	})
+	add(bank, "luna", "custom_chat", {
+		"Haha such warm vibes!! Now look at those open diagonals shimmering for your Bishops!",
+		"Love chatting while chess unfolds — quick check: is your weakest piece ready to join the dance?",
+		"What a lovely session! Even the quietest pawn break can turn into a constellation of tactics!",
+		"Haha agreed! Remember: bold piece activity makes even tough endgames feel effortless!",
+		"Good energy fuels great calculation! Let's spot where {vs}'s next move wants to land.",
+		"Always here with ~1950+ vision whenever you want a hint, joke, or strategic checkup!",
+	})
+	add(bank, "luna", "wildcard", {
+		"Cosmic chess truth: Bishops are telescopes across the night sky — keep their diagonals unblocked!",
+		"Artistic tip: sacrificing a flank pawn to open two center files is almost always worth checking!",
+		"Remember: knights leap over walls, yet Rooks rule once the storm clears!",
+		"Starlight rule: ask 'which square is my opponent secretly dreaming about?' — then claim it first!",
+		"Little spark: a passed pawn on the 6th rank acts like a quiet Queen waiting in disguise!",
+		"Joyful reminder: brave chess teaches twice as fast as passive fear — calculate and soar!",
+		"Notice how Knights and Bishops harmonize brilliantly when pawns fix targets on the enemy color!",
+		"Never underestimate a subtle Rook lift (like Ra3-h3) — sideways magic creates instant mating nets!",
+	})
+	add(bank, "luna", "joke", {
+		"Why did Luna name her Knight 'Shooting Star'? Because it kept leaping out of nowhere with a fork!!",
+		"How do Bishops write love letters? Strictly diagonally across 7 squares at once!",
+		"What's the brightest constellation on a chessboard? Nf6, Bg5, Qh5 pointing straight at h7!",
+	})
+	add(bank, "luna", "endgame_reached", {
+		"The heavy storm clears into a crystalline endgame ({eval})! Walk your King gracefully to center stage!",
+		"Queens exit like twilight — now Rooks and passed pawns decide the finale ({eval})!",
+	})
+	add(bank, "luna", "variant_start", {
+		"A brand-new star chart! Variant chess vs {vs} — let's explore fresh piece harmony from move 1!",
+		"Ooh, variant skies! Let go of old habits and paint with fresh tactical patterns!",
+	})
+	add(bank, "luna", "comeback", {
+		"STARLIGHT REVERSAL!! You fought out of darkness right back into {eval} against {vs}!!",
+		"Look at that turnaround ({eval})!! Courage and calm calculation turned the entire sky bright!",
+	})
+
+	-- Extra rich conversational & wildcard gems across all 5 Coaches (+100 unique lines!)
+	add(bank, "sunny", "joke", {
+		"Why did Sunny give her Knight a gold star? Because it forked three pieces BEFORE snack time!",
+		"What is a Queen's favorite holiday? Castle Day — double protection for everyone!",
+	})
+	add(bank, "sunny", "custom_chat", {
+		"You've got great energy today!! Let's check which piece would love a brighter central square!",
+		"Every game is a fresh sketchbook vs {vs} — don't fear mistakes, ask 'Why?' anytime!",
+		"Ooh look how tidy your minor pieces are! Keep asking what {vs} wants next move!",
+		"Warm reminder: castle before pushing flank pawns unless there's a forced mate!",
+	})
+	add(bank, "sunny", "wildcard", {
+		"Sunny rule: Two connected passed pawns on the 6th rank literally beat a lonely Rook!",
+		"Always check 'Checks -> Captures -> Threats' in that exact order before locking in a move!",
+		"Give your castled King one little escape window (h3/h6) before late middlegame back-rank tricks!",
+		"Centralized Knights reach BOTH wings quickly — flank Knights only guard half the stage!",
+	})
+	add(bank, "marco", "joke", {
+		"Why did the trapped Bishop apply for transfer? Blocked behind six own pawns on dark squares!",
+		"What happens when you move the f-pawn twice before castling? You become a puzzle author's favorite guest!",
+	})
+	add(bank, "marco", "custom_chat", {
+		"Tactical mindset vs {vs}: look FIRST at undefended enemy pieces before defending passively!",
+		"Stay hungry! Even one intermediate check ('zwischenzug') flips whole variations!",
+		"Always verify opponent counter-checks — sharp games turn on single-tempo deflections!",
+	})
+	add(bank, "marco", "wildcard", {
+		"Marco law: Undefended pieces + uncastled King = guaranteed tactical fireworks within 3 moves!",
+		"Pinning a Knight to a Queen wins far more games when you pile an extra pawn onto the pinned piece!",
+		"Never automatically recapture with instinct — first ask whether a check wins a whole tempo!",
+		"Discovered attacks act like hidden springs: move the front piece WITH check to claim the back target!",
+	})
+	add(bank, "nadia", "joke", {
+		"Why did Nadia decline the poisoned b2 pawn? 'A true artist respects open b-files more than stray pawns.'",
+		"How do Grandmasters argue politely? 'I prefer the b5 minority attack, if you don't mind.'",
+	})
+	add(bank, "nadia", "custom_chat", {
+		"Calm poise vs {vs}. Ask yourself: which enemy piece carries their entire defense right now?",
+		"Structure shapes strategy — keep an eye on light vs dark square harmony!",
+		"Quietly strengthening your weakest piece is often stronger than forcing early exchanges.",
+	})
+	add(bank, "nadia", "wildcard", {
+		"Nadia principle: To play against an isolated pawn, trade pieces and blockade the square directly in front!",
+		"Good vs Bad Bishop: put your central pawns on the OPPOSITE color of your remaining Bishop.",
+		"Minority attack (b4-b5 against c6/d5) creates permanent backward c6/d5 targets for your Rooks!",
+		"Do not rush — sometimes keeping tension is twice as annoying as resolving it prematurely.",
+	})
+	add(bank, "rex", "joke", {
+		"How do beginners react when facing a Rook lift? 'Whoa, Rooks can go SIDEWAYS?!'",
+		"Coach {name}'s golden translation of 'creative opening': 'I forgot my theory on move 4!'",
+	})
+	add(bank, "rex", "custom_chat", {
+		"Real talk vs {vs}: stop blitzing random moves on easy turns — THAT'S where blunders hide!",
+		"Cute chat, sharp focus! Check every diagonal near your King right now before pushing ahead!",
+		"No free pawns! Ask WHY {vs} moved there before smiling at a 'gift'!",
+	})
+	add(bank, "rex", "wildcard", {
+		"Rex truth #1: 'Hope chess' (hoping they miss your one threat while hanging your own Queen) ends today!",
+		"If an opponent pushes g4/h4 early in front of their King, BLAST open the center immediately!",
+		"Always verify pawn races by counting BOTH squares carefully — off-by-one counts flip wins into losses!",
+		"When ahead a clean piece, TRADE QUEENS and shut down every trick instead of styling for Instagram!",
+	})
+	add(bank, "luna", "custom_chat", {
+		"Starlight check-in against {vs}: look at your Bishops — can either slice straight toward their King?",
+		"What a joyful board! Let's weave a quiet Queen-Rook battery before launching the break!",
+		"Never fear dynamic sacs when every single minor piece aims cleanly toward enemy territory!",
+	})
+	add(bank, "luna", "wildcard", {
+		"Luna note: Opposite-colored Bishops favor the ATTACKER in the middlegame (effectively an extra piece on one color)!",
+		"A Rook lift across the 3rd rank can transform a quiet positional squeeze into forced checkmate!",
+		"Notice when the enemy King loses its fianchetto Bishop — those empty squares glow like open windows!",
+		"Two coordinated Knights weaving around weak light squares feel like a constellation locking together!",
+		"Even in quiet positions, look for that one central pawn break that wakes up every sleeping Rook!",
+	})
+	add(bank, "luna", "joke", {
+		"What is Luna's favorite chess title? Grandmaster of Constellation Tactics!!",
+		"Why did the Rook admire the Queen? 'She steals ALL the diagonals AND all the files!'",
+	})
+	add(bank, "sunny", "custom_chat", {
+		"Such a cheerful round! Remember to keep your Rooks on open or half-open files!",
+		"Rooting for you vs {vs}! Take an extra heartbeat before capturing a shiny side pawn!",
+	})
+	add(bank, "rex", "custom_chat", {
+		"Nice chat! Now double-check if your back rank actually has an escape square yet!",
+		"Okay, good vibes approved — now play the strongest centralizing move on the board vs {vs}!",
+	})
+
 	return bank
 end
 
@@ -3503,6 +4559,15 @@ local COACHES = {
 		title = "Blunt Challenger",
 		bio = "Witty, brutally honest Grandmaster coach (~1950+ model) who calls out blunders with humor and exact fixes.",
 		lines = LINE_BANK.rex,
+	},
+	{
+		id = "luna",
+		name = "Luna",
+		badge = "L",
+		color = { 139, 92, 246 },
+		title = "Attacking Architect",
+		bio = "Creative Grandmaster coach (~1950+ model) who celebrates bold initiative, diagonals, and inspiring comebacks.",
+		lines = LINE_BANK.luna,
 	},
 }
 
@@ -3665,6 +4730,12 @@ function M.comment(coachOrId, event, ctx)
 		return pickPool(coach, "wildcard", vars, seed), "wildcard"
 	end
 
+	if event == "endgame_reached" or event == "variant_start" or event == "comeback" or event == "joke" then
+		if coach.lines[event] then
+			return pickPool(coach, event, vars, seed), event
+		end
+	end
+
 	if event == "move_eval" then
 		if evalRes.missedMate then
 			return pickPool(coach, "missed_mate", vars, seed), "missed_mate"
@@ -3727,6 +4798,11 @@ function M.comment(coachOrId, event, ctx)
 		end
 		if qid == "gg" or low:find("gg", 1, true) or low:find("thanks", 1, true) then
 			return pickPool(coach, "gg", vars, seed), "gg"
+		end
+		if qid == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			if coach.lines.joke then
+				return pickPool(coach, "joke", vars, seed), "joke"
+			end
 		end
 		if ctx.adviceLine then
 			return ctx.adviceLine, "advice"
@@ -10569,6 +11645,24 @@ M.VARIANTS = {
 		desc = "White commands an extra forward vanguard of pawns vs Black's full army!",
 		fen = function() return "rnbqkbnr/pppppppp/8/8/2PPPP2/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" end,
 	},
+	{
+		id = "racing_kings",
+		name = "Racing Kings (Rank 8 Sprint)",
+		desc = "No pawns — both Kings race across ranks 1-8! First King to step onto Rank 8 wins!",
+		fen = function() return "8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1" end,
+	},
+	{
+		id = "knight_mare",
+		name = "Knightmare Horde",
+		desc = "White commands 7 leaping Knights + King against Black's classical army!",
+		fen = function() return "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NNNNKNNN w kq - 0 1" end,
+	},
+	{
+		id = "pawn_storm",
+		name = "Grand Pawn Storm",
+		desc = "Twelve charging White pawns vs Black's heavy pieces — break through before getting swept!",
+		fen = function() return "rnbqkbnr/pppppppp/8/8/1PPPPPP1/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" end,
+	},
 }
 
 function M.list()
@@ -10624,6 +11718,12 @@ function M.checkOutcome(state, pos, moverSide, isCheck)
 			if state.checksByBlack >= 3 then
 				return "threecheck", "0-1"
 			end
+		end
+	elseif state.id == "racing_kings" then
+		local kSq = B.findKing(pos.board, moverSide)
+		if kSq and kSq >= 0 and math.floor(kSq / 8) == 7 then
+			local res = (moverSide == B.WHITE) and "1-0" or "0-1"
+			return "racing_kings", res
 		end
 	end
 	return nil, nil
@@ -11997,6 +13097,11 @@ function M.mount(context)
 		puzzleTheme = "All",
 		lastSeldepth = 0,
 		lastCoachAdvice = "",
+		endgameTalked = false,
+		comebackTalked = false,
+		prevPlayerEval = nil,
+		jokeBtn = nil,
+		botBtn = nil,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
@@ -12832,8 +13937,8 @@ function M.mount(context)
 		quickChatRow.BackgroundTransparency = 1
 		quickChatRow.Parent = playPanel
 		local qcGrid = Instance.new("UIGridLayout")
-		qcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
-		qcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		qcGrid.CellSize = UDim2.new(0.155, 0, 1, 0)
+		qcGrid.CellPadding = UDim2.new(0.014, 0, 0, 0)
 		qcGrid.Parent = quickChatRow
 
 		for idx, qc in ipairs(Engine.Coaches.QUICK_CHATS) do
@@ -12848,6 +13953,12 @@ function M.mount(context)
 			qBtn.TextSize = 10
 			botPrefs.quickBtns[idx] = qBtn
 		end
+		local jokeBtn = makeRoundButton(quickChatRow, "Joke!", UDim2.fromScale(1, 1), nil, function()
+			app.tellJoke()
+		end)
+		jokeBtn.Name = "QuickChat_5"
+		jokeBtn.TextSize = 10
+		botPrefs.jokeBtn = jokeBtn
 		local sayBtn = makeRoundButton(quickChatRow, "Say...", UDim2.fromScale(1, 1), nil, function()
 			if app.palette then
 				local titleTxt = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Say something to " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ":")
@@ -12908,8 +14019,8 @@ function M.mount(context)
 		btnGrid.BackgroundTransparency = 1
 		btnGrid.Parent = playPanel
 		local btnLayout = Instance.new("UIGridLayout")
-		btnLayout.CellSize = UDim2.new(0.32, 0, 0, 29)
-		btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
+		btnLayout.CellSize = UDim2.new(0.238, 0, 0, 29)
+		btnLayout.CellPadding = UDim2.new(0.016, 0, 0, 6)
 		btnLayout.Parent = btnGrid
 
 		tabButtons._layout.playModeRow = playModeRow
@@ -13028,6 +14139,16 @@ function M.mount(context)
 			local btn = botPrefs.quickBtns[i]
 			if btn and qcPool[i] then
 				btn.Text = qcPool[i].short
+			end
+		end
+		if botPrefs.botBtn then
+			if twoPlayerMode then
+				botPrefs.botBtn.Text = "2P Mode"
+			elseif botPrefs.vsCoach then
+				botPrefs.botBtn.Text = "VS Coach"
+			else
+				local bName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				botPrefs.botBtn.Text = "Bot: " .. bName:sub(1, 6)
 			end
 		end
 
@@ -15802,19 +16923,51 @@ function M.mount(context)
 						botPrefs.coachStreak = 0
 					end
 					local activeClock = (tcObj.base and tcObj.base > 0) and ((humanSide == Engine.WHITE) and whiteClock or blackClock) or nil
+					local evalStr = string.format("%+.2f", (ev.afterHumanCp or 0) / 100)
 					if not result then
-						emitCoachReaction("move_eval", {
-							evalRes = ev,
-							openingName = opName,
-							isCheck = ev.isCheck,
-							isCastle = ev.isCastle,
-							promoted = ev.promoted,
-							capturedType = ev.capturedType,
-							streak = botPrefs.coachStreak,
-							clockSec = activeClock,
-							ply = myPly,
-						})
+						if (not botPrefs.comebackTalked) and botPrefs.prevPlayerEval and botPrefs.prevPlayerEval <= -200 and (ev.afterHumanCp or 0) >= 100 then
+							botPrefs.comebackTalked = true
+							emitCoachReaction("comeback", { evalText = evalStr, ply = myPly })
+							emitBotBanter("comeback", { ply = myPly })
+						elseif (not botPrefs.endgameTalked) and myPly >= 10 then
+							local npMat = 0
+							local pVals = { [Engine.P_KNIGHT] = 300, [Engine.P_BISHOP] = 300, [Engine.P_ROOK] = 500, [Engine.P_QUEEN] = 900 }
+							for sqIdx = 0, 63 do
+								local pc = postMovePos.board[sqIdx]
+								if pc ~= 0 then npMat = npMat + (pVals[Engine.typeOf(pc)] or 0) end
+							end
+							if npMat <= 2600 then
+								botPrefs.endgameTalked = true
+								emitCoachReaction("endgame_reached", { evalText = evalStr, ply = myPly })
+								emitBotBanter("endgame_reached", { ply = myPly })
+							else
+								emitCoachReaction("move_eval", {
+									evalRes = ev,
+									openingName = opName,
+									isCheck = ev.isCheck,
+									isCastle = ev.isCastle,
+									promoted = ev.promoted,
+									capturedType = ev.capturedType,
+									streak = botPrefs.coachStreak,
+									clockSec = activeClock,
+									ply = myPly,
+								})
+							end
+						else
+							emitCoachReaction("move_eval", {
+								evalRes = ev,
+								openingName = opName,
+								isCheck = ev.isCheck,
+								isCastle = ev.isCastle,
+								promoted = ev.promoted,
+								capturedType = ev.capturedType,
+								streak = botPrefs.coachStreak,
+								clockSec = activeClock,
+								ply = myPly,
+							})
+						end
 					end
+					botPrefs.prevPlayerEval = ev.afterHumanCp
 				end
 				if not result and not endgameDrill then
 					triggerBotMove()
@@ -15866,6 +17019,9 @@ function M.mount(context)
 		botPrefs.lastBotLine = ""
 		botPrefs.lastOpeningName = nil
 		botPrefs.gameRecorded = false
+		botPrefs.endgameTalked = false
+		botPrefs.comebackTalked = false
+		botPrefs.prevPlayerEval = nil
 		botPrefs.variant = Engine.Variants.createState("standard")
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
@@ -16292,17 +17448,85 @@ function M.mount(context)
 			local res = app.askCoach(clean)
 			return true, type(res) == "table" and res.message or botPrefs.lastMessage
 		end
+		if quickId == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			local coachReply, botReply = app.tellJoke()
+			return true, coachReply or botReply
+		end
 		local reply = emitCoachReaction("player_chat", {
 			text = clean,
 			quickId = quickId,
 			lastEval = botPrefs.lastCoachEval,
 			ply = #historyMoves + 1,
 		})
+		if low:find("hello", 1, true) or low:find("hi ", 1, true) or low == "hi" or low:find("nice day", 1, true) or low:find("good day", 1, true) then
+			emitBotBanter("greeting", { ply = #historyMoves + 1 })
+		end
 		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
 		if reply and not botPrefs.muted then
 			notify(string.format("Coach %s: %s", cName, reply))
 		end
 		return true, reply
+	end
+
+	function app.tellJoke()
+		if twoPlayerMode then
+			app.sendChat("Got a good chess joke for you!", "joke")
+			return "Sent joke ping to room!", nil
+		end
+		local cMsg = emitCoachReaction("joke", { ply = #historyMoves + 1 })
+		local bMsg = emitBotBanter("joke", { ply = #historyMoves + 1 })
+		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+		local showMsg = cMsg or bMsg
+		if showMsg and not botPrefs.muted then
+			notify(string.format("Coach %s: %s", cName, showMsg))
+		end
+		return cMsg, bMsg
+	end
+
+	function app.cycleBot(delta)
+		local list = Engine.Bots.list()
+		local curIdx = 1
+		for i = 1, #list do
+			if list[i].id == botPrefs.bot.id then
+				curIdx = i
+				break
+			end
+		end
+		local step = (delta and delta < 0) and -1 or 1
+		local nextIdx = ((curIdx - 1 + step) % #list) + 1
+		return app.setBot(list[nextIdx].id)
+	end
+
+	function app.cycleCoach(delta)
+		local list = Engine.Coaches.list()
+		local curIdx = 1
+		for i = 1, #list do
+			if list[i].id == botPrefs.coach.id then
+				curIdx = i
+				break
+			end
+		end
+		local step = (delta and delta < 0) and -1 or 1
+		local nextIdx = ((curIdx - 1 + step) % #list) + 1
+		return app.setCoach(list[nextIdx].id)
+	end
+
+	function app.rematch(swapColors)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Rematch available once current Relay game finishes")
+			return false
+		end
+		if swapColors then
+			humanSide = -humanSide
+			flipped = (humanSide == Engine.BLACK)
+			vault.setSetting("flipped", flipped)
+		end
+		local activeVar = (botPrefs.variant and botPrefs.variant.id) or "standard"
+		if activeVar ~= "standard" then
+			return app.startVariant(activeVar)
+		end
+		app.newGame()
+		return true
 	end
 
 	function app.pollChatNow()
@@ -16823,6 +18047,9 @@ function M.mount(context)
 		clearTrainingModes()
 		botPrefs.variant = st
 		botPrefs.gameRecorded = false
+		botPrefs.endgameTalked = false
+		botPrefs.comebackTalked = false
+		botPrefs.prevPlayerEval = nil
 		pos = parsed
 		startFEN = st.fen
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -16832,6 +18059,12 @@ function M.mount(context)
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
+		if st.id ~= "standard" then
+			emitCoachReaction("variant_start", { ply = 1, openingName = st.name })
+			emitBotBanter("variant_start", { ply = 1, openingName = st.name })
+		else
+			emitCoachReaction("greeting", { ply = 1 })
+		end
 		syncBoard()
 		startClockLoop()
 		notify("Variant: " .. st.name .. (st.seed and (" #" .. tostring(st.seed)) or ""))
@@ -17236,11 +18469,14 @@ function M.mount(context)
 	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
 
 	makeStyledButton(btnGrid, "New Game", app.newGame)
+	makeStyledButton(btnGrid, "Rematch", function() app.rematch(true) end)
 	makeStyledButton(btnGrid, "Undo", app.undo)
 	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
 	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
 	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
+	botPrefs.botBtn = makeStyledButton(btnGrid, "Bot", function() app.cycleBot(1) end)
 	makeStyledButton(btnGrid, "Resign", app.resign)
+	refreshBotCard()
 	refreshAnalyzeButtonStyle()
 
 	-- Command Palette submenus & full command registry
@@ -17565,13 +18801,16 @@ function M.mount(context)
 				end
 				return out
 			end },
-			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex)...", keywords = "coach mentor personality sunny marco nadia rex expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex, Luna)...", keywords = "coach mentor personality sunny marco nadia rex luna expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Cycle Next Coach (Sunny / Marco / Nadia / Rex / Luna)", keywords = "next coach switch mentor luna", run = function() app.cycleCoach(1) end },
 			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (1950+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 1950", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
 			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
 			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
 			{ category = "Vault", label = "Stats: Bot Matchups, Beat-Coach & Graded Moves (Vault)...", keywords = "stats career matchups beat coach wins losses vault writefile readfile", placeholder = "Inspect persisted bot & coach stats...", submenu = buildStatsSubmenu },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
-			{ category = "Bots", label = "Choose Opponent Bot (Pip, Milo, Sora, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip milo sora vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
+			{ category = "Bots", label = "Choose Opponent Bot (Pip, Nova, Milo, Sora, Kairo, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip nova milo sora kairo vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
+			{ category = "Bots", label = "Cycle Next Bot Opponent (8 Personalities)", keywords = "next bot switch opponent cycle", run = function() app.cycleBot(1) end },
+			{ category = "Chat", label = "Ask Coach & Bot for a Chess Joke!", keywords = "joke funny laugh banter humor", run = app.tellJoke },
 			{ category = "Bots", label = "Rename Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")...", keywords = "rename bot custom name nickname", prompt = { title = "Enter custom name for " .. botPrefs.bot.name .. " (blank resets)", initial = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]), placeholder = botPrefs.bot.name, submit = app.setBotName } },
 			{ category = "Bots", label = botPrefs.muted and "Chat: Unmute Coach & 2P Chat Messages" or "Chat: Mute Coach & 2P Chat Messages", keywords = "coach bot chat mute banter messages relay", run = function() app.toggleBotChat() end },
 			{ category = "Chat", label = "Chat: Send Message (Ask Coach or Talk in 2P Relay)...", keywords = "chat say talk message relay opponent coach", prompt = { title = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Ask Coach " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ":"), placeholder = twoPlayerMode and "Good luck, have fun!" or "What's the best plan here?", submit = function(txt) app.sendChat(txt) end } },
@@ -17610,6 +18849,8 @@ function M.mount(context)
 			{ category = "Game", label = "Clear Board Arrows & Highlights (Esc)", keywords = "clear annotations right click arrow highlight", run = function() boardView.clearAnnotations(); boardView.clearPremove(); notify("Cleared board annotations") end },
 			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
 			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
+			{ category = "Game", label = "Rematch (Keep Same Colors & Variant)" .. lockTag, keywords = "rematch restart again same colors variant", run = function() app.rematch(false) end },
+			{ category = "Game", label = "Rematch & Swap Colors (White <-> Black)" .. lockTag, keywords = "rematch swap flip colors opposite side", run = function() app.rematch(true) end },
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
 			{ category = "Game", label = "Resign Game (Unlock Post-Game Review)", keywords = "resign forfeit quit end", run = app.resign },
@@ -17770,6 +19011,7 @@ function M.mount(context)
 			L.quickChatRow.Position = UDim2.fromOffset(0, isFull and 152 or 126)
 		end
 		for _, qBtn in ipairs(botPrefs.quickBtns or {}) do qBtn.TextSize = isFull and 12 or 10 end
+		if botPrefs.jokeBtn then botPrefs.jokeBtn.TextSize = isFull and 12 or 10 end
 		if L.sayBtn then L.sayBtn.TextSize = isFull and 12 or 10 end
 		if L.moveScroll then
 			L.moveScroll.Position = UDim2.fromOffset(0, isFull and 186 or 152)
@@ -17787,7 +19029,7 @@ function M.mount(context)
 			if ch.ClassName == "TextButton" then ch.TextSize = isFull and 13 or 11 end
 		end
 		if L.btnLayout then
-			L.btnLayout.CellSize = UDim2.new(0.32, 0, 0, isFull and 35 or 29)
+			L.btnLayout.CellSize = UDim2.new(0.238, 0, 0, isFull and 35 or 29)
 		end
 		refreshReviewPanel()
 	end
@@ -17851,6 +19093,7 @@ function M.mount(context)
 				elseif coordState and coordState.active then
 					app.stopCoordDrill()
 				else
+					boardView.clearSelection()
 					boardView.clearAnnotations()
 					boardView.clearPremove()
 				end
@@ -18391,6 +19634,7 @@ function M.create(parent, opts)
 	local hintSquare = nil
 	local flashOverlaySq = nil
 	local flashOverlayColor = nil
+	local hoverSq = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
@@ -18787,13 +20031,23 @@ function M.create(parent, opts)
 			local tm = (not blindfold) and targetMap[s] or nil
 			if tm then
 				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
+				local isHoveredTarget = (hoverSq == s)
 				cell.dot.Visible = not isCapture
 				cell.ring.Visible = isCapture
-				cell.dot.BackgroundColor3 = Win.color3(theme.legalDot)
+				cell.dot.Size = isHoveredTarget and UDim2.fromScale(0.38, 0.38) or UDim2.fromScale(0.28, 0.28)
+				cell.dot.Position = isHoveredTarget and UDim2.fromScale(0.31, 0.31) or UDim2.fromScale(0.36, 0.36)
+				cell.dot.BackgroundColor3 = Win.color3(isHoveredTarget and theme.accent or theme.legalDot)
+				cell.ringStroke.Thickness = isHoveredTarget and 3.6 or 2.6
 				cell.ringStroke.Color = Win.color3(theme.captureRing)
+				if cell.hoverFrame then
+					cell.hoverFrame.Visible = isHoveredTarget
+				end
 			else
 				cell.dot.Visible = false
 				cell.ring.Visible = false
+				if cell.hoverFrame then
+					cell.hoverFrame.Visible = false
+				end
 			end
 
 			-- Coordinate labels on outer bottom rank / left file of current view (hidden during Coord Drill).
@@ -18992,6 +20246,20 @@ function M.create(parent, opts)
 		rs.Thickness = 2.6
 		rs.Parent = ring
 
+		local hoverFrame = Instance.new("Frame")
+		hoverFrame.Name = "LegalHoverFrame"
+		hoverFrame.Size = UDim2.fromScale(0.94, 0.94)
+		hoverFrame.Position = UDim2.fromScale(0.03, 0.03)
+		hoverFrame.BackgroundTransparency = 1
+		hoverFrame.Visible = false
+		hoverFrame.ZIndex = 4
+		hoverFrame.Parent = btn
+		local hs = Instance.new("UIStroke")
+		hs.Thickness = 2.2
+		hs.Color = Color3.fromRGB(255, 255, 255)
+		hs.Transparency = 0.28
+		hs.Parent = hoverFrame
+
 		local rankLbl = Instance.new("TextLabel")
 		rankLbl.Size = UDim2.fromScale(0.26, 0.26)
 		rankLbl.Position = UDim2.fromScale(0.04, 0.03)
@@ -19033,6 +20301,26 @@ function M.create(parent, opts)
 				end
 			end)
 		end
+		if btn.MouseEnter then
+			btn.MouseEnter:Connect(function()
+				if hoverSq ~= s then
+					hoverSq = s
+					if selectedSq ~= nil or dragActive or premoveFrom ~= nil then
+						view.redraw()
+					end
+				end
+			end)
+		end
+		if btn.MouseLeave then
+			btn.MouseLeave:Connect(function()
+				if hoverSq == s then
+					hoverSq = nil
+					if selectedSq ~= nil or dragActive or premoveFrom ~= nil then
+						view.redraw()
+					end
+				end
+			end)
+		end
 
 		squares[s] = {
 			btn = btn,
@@ -19042,6 +20330,7 @@ function M.create(parent, opts)
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
+			hoverFrame = hoverFrame,
 			rankLbl = rankLbl,
 			fileLbl = fileLbl,
 		}
@@ -19077,6 +20366,13 @@ function M.create(parent, opts)
 				local rx, ry = pointerRel(p)
 				if rx and ry then
 					dragOverlay.Position = UDim2.fromScale(rx, ry)
+					local col = math.floor(rx * 8)
+					local row = math.floor(ry * 8)
+					local nextHover = gridToSq(col, row)
+					if nextHover ~= hoverSq then
+						hoverSq = nextHover
+						view.redraw()
+					end
 				end
 			end
 		end)
@@ -19118,6 +20414,7 @@ function M.create(parent, opts)
 			dragIsPremove = false
 			dragActive = false
 			dragOverlay.Visible = false
+			hoverSq = nil
 			if wasDragging and input.Position then
 				suppressNextClick = true
 				local rx, ry = pointerRel(input.Position)
@@ -19266,6 +20563,16 @@ function M.create(parent, opts)
 	function view.clearFlash()
 		flashOverlaySq = nil
 		flashOverlayColor = nil
+		view.redraw()
+	end
+
+	function view.clearSelection()
+		selectedSq = nil
+		premoveFrom = nil
+		dragFrom = nil
+		dragActive = false
+		dragOverlay.Visible = false
+		hoverSq = nil
 		view.redraw()
 	end
 
@@ -20662,6 +21969,27 @@ local function boot(explicitOpts)
 	function sdk.ToggleFullscreen(flag)
 		if app and app.toggleFullscreen then return app.toggleFullscreen(flag) end
 		return false
+	end
+
+	function sdk.Rematch(swapColors)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.rematch then return app.rematch(swapColors) end
+		return false, "no-ui"
+	end
+
+	function sdk.CycleBot(delta)
+		if app and app.cycleBot then return app.cycleBot(delta) end
+		return nil
+	end
+
+	function sdk.CycleCoach(delta)
+		if app and app.cycleCoach then return app.cycleCoach(delta) end
+		return nil
+	end
+
+	function sdk.TellJoke()
+		if app and app.tellJoke then return app.tellJoke() end
+		return nil, nil
 	end
 
 	function sdk.Toggle()

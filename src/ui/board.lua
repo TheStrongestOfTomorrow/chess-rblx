@@ -294,6 +294,7 @@ function M.create(parent, opts)
 	local hintSquare = nil
 	local flashOverlaySq = nil
 	local flashOverlayColor = nil
+	local hoverSq = nil
 	local legalByFrom = {}
 	local currentPos = nil
 	local lastMove = nil
@@ -690,13 +691,23 @@ function M.create(parent, opts)
 			local tm = (not blindfold) and targetMap[s] or nil
 			if tm then
 				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
+				local isHoveredTarget = (hoverSq == s)
 				cell.dot.Visible = not isCapture
 				cell.ring.Visible = isCapture
-				cell.dot.BackgroundColor3 = Win.color3(theme.legalDot)
+				cell.dot.Size = isHoveredTarget and UDim2.fromScale(0.38, 0.38) or UDim2.fromScale(0.28, 0.28)
+				cell.dot.Position = isHoveredTarget and UDim2.fromScale(0.31, 0.31) or UDim2.fromScale(0.36, 0.36)
+				cell.dot.BackgroundColor3 = Win.color3(isHoveredTarget and theme.accent or theme.legalDot)
+				cell.ringStroke.Thickness = isHoveredTarget and 3.6 or 2.6
 				cell.ringStroke.Color = Win.color3(theme.captureRing)
+				if cell.hoverFrame then
+					cell.hoverFrame.Visible = isHoveredTarget
+				end
 			else
 				cell.dot.Visible = false
 				cell.ring.Visible = false
+				if cell.hoverFrame then
+					cell.hoverFrame.Visible = false
+				end
 			end
 
 			-- Coordinate labels on outer bottom rank / left file of current view (hidden during Coord Drill).
@@ -895,6 +906,20 @@ function M.create(parent, opts)
 		rs.Thickness = 2.6
 		rs.Parent = ring
 
+		local hoverFrame = Instance.new("Frame")
+		hoverFrame.Name = "LegalHoverFrame"
+		hoverFrame.Size = UDim2.fromScale(0.94, 0.94)
+		hoverFrame.Position = UDim2.fromScale(0.03, 0.03)
+		hoverFrame.BackgroundTransparency = 1
+		hoverFrame.Visible = false
+		hoverFrame.ZIndex = 4
+		hoverFrame.Parent = btn
+		local hs = Instance.new("UIStroke")
+		hs.Thickness = 2.2
+		hs.Color = Color3.fromRGB(255, 255, 255)
+		hs.Transparency = 0.28
+		hs.Parent = hoverFrame
+
 		local rankLbl = Instance.new("TextLabel")
 		rankLbl.Size = UDim2.fromScale(0.26, 0.26)
 		rankLbl.Position = UDim2.fromScale(0.04, 0.03)
@@ -936,6 +961,26 @@ function M.create(parent, opts)
 				end
 			end)
 		end
+		if btn.MouseEnter then
+			btn.MouseEnter:Connect(function()
+				if hoverSq ~= s then
+					hoverSq = s
+					if selectedSq ~= nil or dragActive or premoveFrom ~= nil then
+						view.redraw()
+					end
+				end
+			end)
+		end
+		if btn.MouseLeave then
+			btn.MouseLeave:Connect(function()
+				if hoverSq == s then
+					hoverSq = nil
+					if selectedSq ~= nil or dragActive or premoveFrom ~= nil then
+						view.redraw()
+					end
+				end
+			end)
+		end
 
 		squares[s] = {
 			btn = btn,
@@ -945,6 +990,7 @@ function M.create(parent, opts)
 			dot = dot,
 			ring = ring,
 			ringStroke = rs,
+			hoverFrame = hoverFrame,
 			rankLbl = rankLbl,
 			fileLbl = fileLbl,
 		}
@@ -980,6 +1026,13 @@ function M.create(parent, opts)
 				local rx, ry = pointerRel(p)
 				if rx and ry then
 					dragOverlay.Position = UDim2.fromScale(rx, ry)
+					local col = math.floor(rx * 8)
+					local row = math.floor(ry * 8)
+					local nextHover = gridToSq(col, row)
+					if nextHover ~= hoverSq then
+						hoverSq = nextHover
+						view.redraw()
+					end
 				end
 			end
 		end)
@@ -1021,6 +1074,7 @@ function M.create(parent, opts)
 			dragIsPremove = false
 			dragActive = false
 			dragOverlay.Visible = false
+			hoverSq = nil
 			if wasDragging and input.Position then
 				suppressNextClick = true
 				local rx, ry = pointerRel(input.Position)
@@ -1169,6 +1223,16 @@ function M.create(parent, opts)
 	function view.clearFlash()
 		flashOverlaySq = nil
 		flashOverlayColor = nil
+		view.redraw()
+	end
+
+	function view.clearSelection()
+		selectedSq = nil
+		premoveFrom = nil
+		dragFrom = nil
+		dragActive = false
+		dragOverlay.Visible = false
+		hoverSq = nil
 		view.redraw()
 	end
 

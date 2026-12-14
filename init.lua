@@ -496,6 +496,27 @@ local function boot(explicitOpts)
 		return false
 	end
 
+	function sdk.Rematch(swapColors)
+		if sdk.IsRelayLocked() then return false, "fair-play-lock" end
+		if app and app.rematch then return app.rematch(swapColors) end
+		return false, "no-ui"
+	end
+
+	function sdk.CycleBot(delta)
+		if app and app.cycleBot then return app.cycleBot(delta) end
+		return nil
+	end
+
+	function sdk.CycleCoach(delta)
+		if app and app.cycleCoach then return app.cycleCoach(delta) end
+		return nil
+	end
+
+	function sdk.TellJoke()
+		if app and app.tellJoke then return app.tellJoke() end
+		return nil, nil
+	end
+
 	function sdk.Toggle()
 		if app and app.window then
 			return app.window.toggle()

@@ -955,7 +955,9 @@ function M.build()
 		"Reminder: stale memes don't win games, active pieces and safe Kings do!",
 	})
 
-	return bank
+local CoachLinesExtra = require("src.core.coach_lines_extra")
+
+	return CoachLinesExtra.extend(bank)
 end
 
 return M

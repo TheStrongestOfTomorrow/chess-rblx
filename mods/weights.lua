@@ -88,6 +88,29 @@ petrosian.doubledPawn = 36
 petrosian.isolatedPawn = 30
 petrosian.bishopPair = 42
 
+-- Morphy Romantic: rewards central dominance, rapid minor-piece development & open initiative.
+local romantic = cloneTable(EV.DEFAULT)
+romantic.id = "morphy_romantic"
+romantic.name = "Morphy Romantic"
+romantic.values[P_PAWN] = 92
+romantic.values[P_KNIGHT] = 342
+romantic.values[P_BISHOP] = 346
+romantic.values[P_QUEEN] = 945
+romantic.doubledPawn = 10
+romantic.isolatedPawn = 8
+romantic.bishopPair = 44
+
+-- Iron Endgame: treasures pawns, Rooks, and deep King centralization.
+local ironEndgame = cloneTable(EV.DEFAULT)
+ironEndgame.id = "iron_endgame"
+ironEndgame.name = "Iron Endgame"
+ironEndgame.values[P_PAWN] = 122
+ironEndgame.values[P_ROOK] = 532
+ironEndgame.doubledPawn = 32
+ironEndgame.isolatedPawn = 28
+ironEndgame.bishopPair = 34
+ironEndgame.pst[P_KING] = endgame.pst[P_KING]
+
 return {
 	EV.DEFAULT,
 	aggressive,
@@ -95,4 +118,6 @@ return {
 	endgame,
 	talChaos,
 	petrosian,
+	romantic,
+	ironEndgame,
 }

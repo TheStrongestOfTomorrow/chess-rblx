@@ -20,6 +20,7 @@ local REQUIRED_MODULES = {
 	"src.core.bot_lines",
 	"src.core.bots",
 	"src.core.coach_lines",
+	"src.core.coach_lines_extra",
 	"src.core.coaches",
 	"src.core.engine",
 	"src.core.evaluate",

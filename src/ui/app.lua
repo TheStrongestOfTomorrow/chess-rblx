@@ -179,6 +179,11 @@ function M.mount(context)
 		puzzleTheme = "All",
 		lastSeldepth = 0,
 		lastCoachAdvice = "",
+		endgameTalked = false,
+		comebackTalked = false,
+		prevPlayerEval = nil,
+		jokeBtn = nil,
+		botBtn = nil,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
@@ -1014,8 +1019,8 @@ function M.mount(context)
 		quickChatRow.BackgroundTransparency = 1
 		quickChatRow.Parent = playPanel
 		local qcGrid = Instance.new("UIGridLayout")
-		qcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
-		qcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		qcGrid.CellSize = UDim2.new(0.155, 0, 1, 0)
+		qcGrid.CellPadding = UDim2.new(0.014, 0, 0, 0)
 		qcGrid.Parent = quickChatRow
 
 		for idx, qc in ipairs(Engine.Coaches.QUICK_CHATS) do
@@ -1030,6 +1035,12 @@ function M.mount(context)
 			qBtn.TextSize = 10
 			botPrefs.quickBtns[idx] = qBtn
 		end
+		local jokeBtn = makeRoundButton(quickChatRow, "Joke!", UDim2.fromScale(1, 1), nil, function()
+			app.tellJoke()
+		end)
+		jokeBtn.Name = "QuickChat_5"
+		jokeBtn.TextSize = 10
+		botPrefs.jokeBtn = jokeBtn
 		local sayBtn = makeRoundButton(quickChatRow, "Say...", UDim2.fromScale(1, 1), nil, function()
 			if app.palette then
 				local titleTxt = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Say something to " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ":")
@@ -1090,8 +1101,8 @@ function M.mount(context)
 		btnGrid.BackgroundTransparency = 1
 		btnGrid.Parent = playPanel
 		local btnLayout = Instance.new("UIGridLayout")
-		btnLayout.CellSize = UDim2.new(0.32, 0, 0, 29)
-		btnLayout.CellPadding = UDim2.new(0.02, 0, 0, 6)
+		btnLayout.CellSize = UDim2.new(0.238, 0, 0, 29)
+		btnLayout.CellPadding = UDim2.new(0.016, 0, 0, 6)
 		btnLayout.Parent = btnGrid
 
 		tabButtons._layout.playModeRow = playModeRow
@@ -1210,6 +1221,16 @@ function M.mount(context)
 			local btn = botPrefs.quickBtns[i]
 			if btn and qcPool[i] then
 				btn.Text = qcPool[i].short
+			end
+		end
+		if botPrefs.botBtn then
+			if twoPlayerMode then
+				botPrefs.botBtn.Text = "2P Mode"
+			elseif botPrefs.vsCoach then
+				botPrefs.botBtn.Text = "VS Coach"
+			else
+				local bName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
+				botPrefs.botBtn.Text = "Bot: " .. bName:sub(1, 6)
 			end
 		end
 
@@ -3984,19 +4005,51 @@ function M.mount(context)
 						botPrefs.coachStreak = 0
 					end
 					local activeClock = (tcObj.base and tcObj.base > 0) and ((humanSide == Engine.WHITE) and whiteClock or blackClock) or nil
+					local evalStr = string.format("%+.2f", (ev.afterHumanCp or 0) / 100)
 					if not result then
-						emitCoachReaction("move_eval", {
-							evalRes = ev,
-							openingName = opName,
-							isCheck = ev.isCheck,
-							isCastle = ev.isCastle,
-							promoted = ev.promoted,
-							capturedType = ev.capturedType,
-							streak = botPrefs.coachStreak,
-							clockSec = activeClock,
-							ply = myPly,
-						})
+						if (not botPrefs.comebackTalked) and botPrefs.prevPlayerEval and botPrefs.prevPlayerEval <= -200 and (ev.afterHumanCp or 0) >= 100 then
+							botPrefs.comebackTalked = true
+							emitCoachReaction("comeback", { evalText = evalStr, ply = myPly })
+							emitBotBanter("comeback", { ply = myPly })
+						elseif (not botPrefs.endgameTalked) and myPly >= 10 then
+							local npMat = 0
+							local pVals = { [Engine.P_KNIGHT] = 300, [Engine.P_BISHOP] = 300, [Engine.P_ROOK] = 500, [Engine.P_QUEEN] = 900 }
+							for sqIdx = 0, 63 do
+								local pc = postMovePos.board[sqIdx]
+								if pc ~= 0 then npMat = npMat + (pVals[Engine.typeOf(pc)] or 0) end
+							end
+							if npMat <= 2600 then
+								botPrefs.endgameTalked = true
+								emitCoachReaction("endgame_reached", { evalText = evalStr, ply = myPly })
+								emitBotBanter("endgame_reached", { ply = myPly })
+							else
+								emitCoachReaction("move_eval", {
+									evalRes = ev,
+									openingName = opName,
+									isCheck = ev.isCheck,
+									isCastle = ev.isCastle,
+									promoted = ev.promoted,
+									capturedType = ev.capturedType,
+									streak = botPrefs.coachStreak,
+									clockSec = activeClock,
+									ply = myPly,
+								})
+							end
+						else
+							emitCoachReaction("move_eval", {
+								evalRes = ev,
+								openingName = opName,
+								isCheck = ev.isCheck,
+								isCastle = ev.isCastle,
+								promoted = ev.promoted,
+								capturedType = ev.capturedType,
+								streak = botPrefs.coachStreak,
+								clockSec = activeClock,
+								ply = myPly,
+							})
+						end
 					end
+					botPrefs.prevPlayerEval = ev.afterHumanCp
 				end
 				if not result and not endgameDrill then
 					triggerBotMove()
@@ -4048,6 +4101,9 @@ function M.mount(context)
 		botPrefs.lastBotLine = ""
 		botPrefs.lastOpeningName = nil
 		botPrefs.gameRecorded = false
+		botPrefs.endgameTalked = false
+		botPrefs.comebackTalked = false
+		botPrefs.prevPlayerEval = nil
 		botPrefs.variant = Engine.Variants.createState("standard")
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
@@ -4474,17 +4530,85 @@ function M.mount(context)
 			local res = app.askCoach(clean)
 			return true, type(res) == "table" and res.message or botPrefs.lastMessage
 		end
+		if quickId == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			local coachReply, botReply = app.tellJoke()
+			return true, coachReply or botReply
+		end
 		local reply = emitCoachReaction("player_chat", {
 			text = clean,
 			quickId = quickId,
 			lastEval = botPrefs.lastCoachEval,
 			ply = #historyMoves + 1,
 		})
+		if low:find("hello", 1, true) or low:find("hi ", 1, true) or low == "hi" or low:find("nice day", 1, true) or low:find("good day", 1, true) then
+			emitBotBanter("greeting", { ply = #historyMoves + 1 })
+		end
 		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
 		if reply and not botPrefs.muted then
 			notify(string.format("Coach %s: %s", cName, reply))
 		end
 		return true, reply
+	end
+
+	function app.tellJoke()
+		if twoPlayerMode then
+			app.sendChat("Got a good chess joke for you!", "joke")
+			return "Sent joke ping to room!", nil
+		end
+		local cMsg = emitCoachReaction("joke", { ply = #historyMoves + 1 })
+		local bMsg = emitBotBanter("joke", { ply = #historyMoves + 1 })
+		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
+		local showMsg = cMsg or bMsg
+		if showMsg and not botPrefs.muted then
+			notify(string.format("Coach %s: %s", cName, showMsg))
+		end
+		return cMsg, bMsg
+	end
+
+	function app.cycleBot(delta)
+		local list = Engine.Bots.list()
+		local curIdx = 1
+		for i = 1, #list do
+			if list[i].id == botPrefs.bot.id then
+				curIdx = i
+				break
+			end
+		end
+		local step = (delta and delta < 0) and -1 or 1
+		local nextIdx = ((curIdx - 1 + step) % #list) + 1
+		return app.setBot(list[nextIdx].id)
+	end
+
+	function app.cycleCoach(delta)
+		local list = Engine.Coaches.list()
+		local curIdx = 1
+		for i = 1, #list do
+			if list[i].id == botPrefs.coach.id then
+				curIdx = i
+				break
+			end
+		end
+		local step = (delta and delta < 0) and -1 or 1
+		local nextIdx = ((curIdx - 1 + step) % #list) + 1
+		return app.setCoach(list[nextIdx].id)
+	end
+
+	function app.rematch(swapColors)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Rematch available once current Relay game finishes")
+			return false
+		end
+		if swapColors then
+			humanSide = -humanSide
+			flipped = (humanSide == Engine.BLACK)
+			vault.setSetting("flipped", flipped)
+		end
+		local activeVar = (botPrefs.variant and botPrefs.variant.id) or "standard"
+		if activeVar ~= "standard" then
+			return app.startVariant(activeVar)
+		end
+		app.newGame()
+		return true
 	end
 
 	function app.pollChatNow()
@@ -5005,6 +5129,9 @@ function M.mount(context)
 		clearTrainingModes()
 		botPrefs.variant = st
 		botPrefs.gameRecorded = false
+		botPrefs.endgameTalked = false
+		botPrefs.comebackTalked = false
+		botPrefs.prevPlayerEval = nil
 		pos = parsed
 		startFEN = st.fen
 		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
@@ -5014,6 +5141,12 @@ function M.mount(context)
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
+		if st.id ~= "standard" then
+			emitCoachReaction("variant_start", { ply = 1, openingName = st.name })
+			emitBotBanter("variant_start", { ply = 1, openingName = st.name })
+		else
+			emitCoachReaction("greeting", { ply = 1 })
+		end
 		syncBoard()
 		startClockLoop()
 		notify("Variant: " .. st.name .. (st.seed and (" #" .. tostring(st.seed)) or ""))
@@ -5418,11 +5551,14 @@ function M.mount(context)
 	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
 
 	makeStyledButton(btnGrid, "New Game", app.newGame)
+	makeStyledButton(btnGrid, "Rematch", function() app.rematch(true) end)
 	makeStyledButton(btnGrid, "Undo", app.undo)
 	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
 	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
 	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
+	botPrefs.botBtn = makeStyledButton(btnGrid, "Bot", function() app.cycleBot(1) end)
 	makeStyledButton(btnGrid, "Resign", app.resign)
+	refreshBotCard()
 	refreshAnalyzeButtonStyle()
 
 	-- Command Palette submenus & full command registry
@@ -5747,13 +5883,16 @@ function M.mount(context)
 				end
 				return out
 			end },
-			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex)...", keywords = "coach mentor personality sunny marco nadia rex expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex, Luna)...", keywords = "coach mentor personality sunny marco nadia rex luna expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Cycle Next Coach (Sunny / Marco / Nadia / Rex / Luna)", keywords = "next coach switch mentor luna", run = function() app.cycleCoach(1) end },
 			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (1950+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 1950", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
 			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
 			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
 			{ category = "Vault", label = "Stats: Bot Matchups, Beat-Coach & Graded Moves (Vault)...", keywords = "stats career matchups beat coach wins losses vault writefile readfile", placeholder = "Inspect persisted bot & coach stats...", submenu = buildStatsSubmenu },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
-			{ category = "Bots", label = "Choose Opponent Bot (Pip, Milo, Sora, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip milo sora vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
+			{ category = "Bots", label = "Choose Opponent Bot (Pip, Nova, Milo, Sora, Kairo, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip nova milo sora kairo vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },
+			{ category = "Bots", label = "Cycle Next Bot Opponent (8 Personalities)", keywords = "next bot switch opponent cycle", run = function() app.cycleBot(1) end },
+			{ category = "Chat", label = "Ask Coach & Bot for a Chess Joke!", keywords = "joke funny laugh banter humor", run = app.tellJoke },
 			{ category = "Bots", label = "Rename Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")...", keywords = "rename bot custom name nickname", prompt = { title = "Enter custom name for " .. botPrefs.bot.name .. " (blank resets)", initial = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]), placeholder = botPrefs.bot.name, submit = app.setBotName } },
 			{ category = "Bots", label = botPrefs.muted and "Chat: Unmute Coach & 2P Chat Messages" or "Chat: Mute Coach & 2P Chat Messages", keywords = "coach bot chat mute banter messages relay", run = function() app.toggleBotChat() end },
 			{ category = "Chat", label = "Chat: Send Message (Ask Coach or Talk in 2P Relay)...", keywords = "chat say talk message relay opponent coach", prompt = { title = twoPlayerMode and ("Talk in 2P Relay room '" .. relay.roomId .. "':") or ("Ask Coach " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ":"), placeholder = twoPlayerMode and "Good luck, have fun!" or "What's the best plan here?", submit = function(txt) app.sendChat(txt) end } },
@@ -5792,6 +5931,8 @@ function M.mount(context)
 			{ category = "Game", label = "Clear Board Arrows & Highlights (Esc)", keywords = "clear annotations right click arrow highlight", run = function() boardView.clearAnnotations(); boardView.clearPremove(); notify("Cleared board annotations") end },
 			{ category = "Game", label = "Swap Player Side (White / Black)", keywords = "color play black white flip side", run = app.swapSide },
 			{ category = "Game", label = "Rotate Board View Only", keywords = "flip rotate orientation view", run = app.rotateBoard },
+			{ category = "Game", label = "Rematch (Keep Same Colors & Variant)" .. lockTag, keywords = "rematch restart again same colors variant", run = function() app.rematch(false) end },
+			{ category = "Game", label = "Rematch & Swap Colors (White <-> Black)" .. lockTag, keywords = "rematch swap flip colors opposite side", run = function() app.rematch(true) end },
 			{ category = "Game", label = "New Game", keywords = "reset restart", run = app.newGame },
 			{ category = "Game", label = "Undo Last Move", keywords = "takeback", run = app.undo },
 			{ category = "Game", label = "Resign Game (Unlock Post-Game Review)", keywords = "resign forfeit quit end", run = app.resign },
@@ -5952,6 +6093,7 @@ function M.mount(context)
 			L.quickChatRow.Position = UDim2.fromOffset(0, isFull and 152 or 126)
 		end
 		for _, qBtn in ipairs(botPrefs.quickBtns or {}) do qBtn.TextSize = isFull and 12 or 10 end
+		if botPrefs.jokeBtn then botPrefs.jokeBtn.TextSize = isFull and 12 or 10 end
 		if L.sayBtn then L.sayBtn.TextSize = isFull and 12 or 10 end
 		if L.moveScroll then
 			L.moveScroll.Position = UDim2.fromOffset(0, isFull and 186 or 152)
@@ -5969,7 +6111,7 @@ function M.mount(context)
 			if ch.ClassName == "TextButton" then ch.TextSize = isFull and 13 or 11 end
 		end
 		if L.btnLayout then
-			L.btnLayout.CellSize = UDim2.new(0.32, 0, 0, isFull and 35 or 29)
+			L.btnLayout.CellSize = UDim2.new(0.238, 0, 0, isFull and 35 or 29)
 		end
 		refreshReviewPanel()
 	end
@@ -6033,6 +6175,7 @@ function M.mount(context)
 				elseif coordState and coordState.active then
 					app.stopCoordDrill()
 				else
+					boardView.clearSelection()
 					boardView.clearAnnotations()
 					boardView.clearPremove()
 				end

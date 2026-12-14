@@ -126,6 +126,24 @@ M.VARIANTS = {
 		desc = "White commands an extra forward vanguard of pawns vs Black's full army!",
 		fen = function() return "rnbqkbnr/pppppppp/8/8/2PPPP2/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" end,
 	},
+	{
+		id = "racing_kings",
+		name = "Racing Kings (Rank 8 Sprint)",
+		desc = "No pawns — both Kings race across ranks 1-8! First King to step onto Rank 8 wins!",
+		fen = function() return "8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1" end,
+	},
+	{
+		id = "knight_mare",
+		name = "Knightmare Horde",
+		desc = "White commands 7 leaping Knights + King against Black's classical army!",
+		fen = function() return "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NNNNKNNN w kq - 0 1" end,
+	},
+	{
+		id = "pawn_storm",
+		name = "Grand Pawn Storm",
+		desc = "Twelve charging White pawns vs Black's heavy pieces — break through before getting swept!",
+		fen = function() return "rnbqkbnr/pppppppp/8/8/1PPPPPP1/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" end,
+	},
 }
 
 function M.list()
@@ -181,6 +199,12 @@ function M.checkOutcome(state, pos, moverSide, isCheck)
 			if state.checksByBlack >= 3 then
 				return "threecheck", "0-1"
 			end
+		end
+	elseif state.id == "racing_kings" then
+		local kSq = B.findKing(pos.board, moverSide)
+		if kSq and kSq >= 0 and math.floor(kSq / 8) == 7 then
+			local res = (moverSide == B.WHITE) and "1-0" or "0-1"
+			return "racing_kings", res
 		end
 	end
 	return nil, nil

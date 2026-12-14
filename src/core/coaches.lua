@@ -57,6 +57,15 @@ local COACHES = {
 		bio = "Witty, brutally honest Grandmaster coach (~1950+ model) who calls out blunders with humor and exact fixes.",
 		lines = LINE_BANK.rex,
 	},
+	{
+		id = "luna",
+		name = "Luna",
+		badge = "L",
+		color = { 139, 92, 246 },
+		title = "Attacking Architect",
+		bio = "Creative Grandmaster coach (~1950+ model) who celebrates bold initiative, diagonals, and inspiring comebacks.",
+		lines = LINE_BANK.luna,
+	},
 }
 
 local PIECE_WORDS = {
@@ -218,6 +227,12 @@ function M.comment(coachOrId, event, ctx)
 		return pickPool(coach, "wildcard", vars, seed), "wildcard"
 	end
 
+	if event == "endgame_reached" or event == "variant_start" or event == "comeback" or event == "joke" then
+		if coach.lines[event] then
+			return pickPool(coach, event, vars, seed), event
+		end
+	end
+
 	if event == "move_eval" then
 		if evalRes.missedMate then
 			return pickPool(coach, "missed_mate", vars, seed), "missed_mate"
@@ -280,6 +295,11 @@ function M.comment(coachOrId, event, ctx)
 		end
 		if qid == "gg" or low:find("gg", 1, true) or low:find("thanks", 1, true) then
 			return pickPool(coach, "gg", vars, seed), "gg"
+		end
+		if qid == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			if coach.lines.joke then
+				return pickPool(coach, "joke", vars, seed), "joke"
+			end
 		end
 		if ctx.adviceLine then
 			return ctx.adviceLine, "advice"
