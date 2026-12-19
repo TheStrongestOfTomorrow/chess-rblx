@@ -20,11 +20,14 @@ local Relay = require("src.net.relay")
 local M = {}
 
 local TIME_CONTROLS = {
-	{ id = "untimed", label = "Untimed",    short = "Free", base = 0,   inc = 0 },
-	{ id = "1+0",     label = "1+0 Bullet", short = "1+0",  base = 60,  inc = 0 },
-	{ id = "3+2",     label = "3+2 Blitz",  short = "3+2",  base = 180, inc = 2 },
-	{ id = "5+0",     label = "5+0 Blitz",  short = "5+0",  base = 300, inc = 0 },
-	{ id = "10+0",    label = "10+0 Rapid", short = "10m",  base = 600, inc = 0 },
+	{ id = "untimed", label = "Untimed",             short = "Free",  base = 0,   inc = 0 },
+	{ id = "1+0",     label = "1+0 Bullet",          short = "1+0",   base = 60,  inc = 0 },
+	{ id = "3+2",     label = "3+2 Blitz",           short = "3+2",   base = 180, inc = 2 },
+	{ id = "5+0",     label = "5+0 Blitz",           short = "5+0",   base = 300, inc = 0 },
+	{ id = "5+3",     label = "5+3 Fischer Blitz",   short = "5+3",   base = 300, inc = 3 },
+	{ id = "10+5",    label = "10+5 Fischer Rapid",  short = "10+5",  base = 600, inc = 5 },
+	{ id = "10+0",    label = "10+0 Rapid",          short = "10m",   base = 600, inc = 0, hiddenPill = true },
+	{ id = "15+10",   label = "15+10 Fischer Class", short = "15+10", base = 900, inc = 10, hiddenPill = true },
 }
 
 local SOUND_IDS = {
@@ -137,10 +140,15 @@ function M.mount(context)
 	pcall(vault.load)
 
 	local relayCfg = context.relayConfig or {}
+	local savedPid = relayCfg.playerId or vault.getSetting("relayPlayer", "")
+	if savedPid == "" or savedPid == "player1" then
+		savedPid = Relay.generatePlayerId()
+		pcall(vault.setSetting, "relayPlayer", savedPid)
+	end
 	local relay = context.relay or Relay.create({
 		baseUrl = relayCfg.baseUrl or vault.getSetting("relayUrl", ""),
 		roomId = relayCfg.roomId or vault.getSetting("relayRoom", "default"),
-		playerId = relayCfg.playerId or vault.getSetting("relayPlayer", "player1"),
+		playerId = savedPid,
 		transport = relayCfg.transport,
 	})
 
@@ -184,6 +192,8 @@ function M.mount(context)
 		prevPlayerEval = nil,
 		jokeBtn = nil,
 		botBtn = nil,
+		onlineQueue = nil,
+		onlineMatch = nil,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
@@ -612,6 +622,7 @@ function M.mount(context)
 	local searchToken = 0
 	local analysisToken = 0
 	local relayToken = 0
+	local queueToken = 0
 	local clockToken = 0
 	local botThinking = false
 	local reviewIdx = nil
@@ -631,6 +642,9 @@ function M.mount(context)
 	local boardView
 	local analyzeBtn
 	local hintBtn
+	local undoBtn
+	local rematchBtn
+	local newGameBtn
 	local welcomeVisible = false
 
 	local app = {
@@ -651,6 +665,9 @@ function M.mount(context)
 	end
 
 	local function isRelayFairPlayLocked()
+		if botPrefs and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			return true
+		end
 		if not twoPlayerMode or not relay.enabled then
 			return false
 		end
@@ -776,9 +793,16 @@ function M.mount(context)
 	end
 
 	local function refreshTabStyles()
+		local locked = isRelayFairPlayLocked()
+		if locked and activeTab ~= "play" then
+			activeTab = "play"
+		end
 		for _, t in ipairs(TABS) do
 			local tb = tabButtons[t.id]
 			if tb then
+				if t.id ~= "play" then
+					tb.btn.Visible = not locked
+				end
 				local on = (t.id == activeTab)
 				tb.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
 				tb.btn.TextColor3 = Win.color3(currentTheme.text)
@@ -797,6 +821,10 @@ function M.mount(context)
 			if t.id == tabId then valid = true break end
 		end
 		if not valid then return false end
+		if tabId ~= "play" and isRelayFairPlayLocked() then
+			notify("Fair Play: Practice & Analysis tabs unlock after the match finishes")
+			return false
+		end
 		activeTab = tabId
 		refreshTabStyles()
 		if tabId == "play" and refreshPlayPills then refreshPlayPills()
@@ -841,24 +869,44 @@ function M.mount(context)
 		playModeRow.BackgroundTransparency = 1
 		playModeRow.Parent = playPanel
 		local playModeGrid = Instance.new("UIGridLayout")
-		playModeGrid.CellSize = UDim2.new(0.32, 0, 1, 0)
-		playModeGrid.CellPadding = UDim2.new(0.02, 0, 0, 0)
+		playModeGrid.CellSize = UDim2.new(0.238, 0, 1, 0)
+		playModeGrid.CellPadding = UDim2.new(0.016, 0, 0, 0)
 		playModeGrid.Parent = playModeRow
 
-		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "Play White", UDim2.fromScale(1, 1), nil, function()
+		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "White", UDim2.fromScale(1, 1), nil, function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue(true) end
 			if twoPlayerMode then app.setTwoPlayerMode(false) end
 			if humanSide ~= Engine.WHITE then app.swapSide() else notify("Playing as White") end
 			refreshPlayPills()
 		end)
-		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Play Black", UDim2.fromScale(1, 1), nil, function()
+		playWhiteBtn.Name = "ModeWhiteBtn"
+		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Black", UDim2.fromScale(1, 1), nil, function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue(true) end
 			if twoPlayerMode then app.setTwoPlayerMode(false) end
 			if humanSide ~= Engine.BLACK then app.swapSide() else notify("Playing as Black") end
 			refreshPlayPills()
 		end)
-		local playRelayBtn, playRelayStroke = makeRoundButton(playModeRow, "2P Relay", UDim2.fromScale(1, 1), nil, function()
-			app.setTwoPlayerMode(not twoPlayerMode)
+		playBlackBtn.Name = "ModeBlackBtn"
+		local playFischerBtn, playFischerStroke = makeRoundButton(playModeRow, "Fischer 960", UDim2.fromScale(1, 1), nil, function()
+			app.toggleBobbyFischerMode()
 			refreshPlayPills()
 		end)
+		playFischerBtn.Name = "ModeFischerBtn"
+		local playOnlineBtn, playOnlineStroke = makeRoundButton(playModeRow, "Online", UDim2.fromScale(1, 1), nil, function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+				app.cancelOnlineQueue()
+			elseif twoPlayerMode then
+				if isRelayFairPlayLocked() then
+					notify("Resign or finish your active live game before leaving Relay")
+				else
+					app.setTwoPlayerMode(false)
+				end
+			else
+				app.joinOnlineQueue()
+			end
+			refreshPlayPills()
+		end)
+		playOnlineBtn.Name = "ModeOnlineBtn"
 
 		local eloRow = Instance.new("Frame")
 		eloRow.Size = UDim2.new(1, 0, 0, 22)
@@ -886,18 +934,20 @@ function M.mount(context)
 		tcRow.BackgroundTransparency = 1
 		tcRow.Parent = playPanel
 		local tcGrid = Instance.new("UIGridLayout")
-		tcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
-		tcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		tcGrid.CellSize = UDim2.new(0.155, 0, 1, 0)
+		tcGrid.CellPadding = UDim2.new(0.014, 0, 0, 0)
 		tcGrid.Parent = tcRow
 
 		local tcPills = {}
 		for _, tcItem in ipairs(TIME_CONTROLS) do
-			local b, st = makeRoundButton(tcRow, tcItem.short, UDim2.fromScale(1, 1), nil, function()
-				app.setTimeControl(tcItem.id)
-				refreshPlayPills()
-			end)
-			b.TextSize = 10
-			tcPills[tcItem.id] = { btn = b, stroke = st }
+			if not tcItem.hiddenPill then
+				local b, st = makeRoundButton(tcRow, tcItem.short, UDim2.fromScale(1, 1), nil, function()
+					app.setTimeControl(tcItem.id)
+					refreshPlayPills()
+				end)
+				b.TextSize = 10
+				tcPills[tcItem.id] = { btn = b, stroke = st }
+			end
 		end
 
 		local botCard = Instance.new("Frame")
@@ -960,6 +1010,10 @@ function M.mount(context)
 		switchCoachBtn.TextSize = 9
 
 		local renameBtn = makeRoundButton(botCard, "Rename", UDim2.fromOffset(46, 15), UDim2.new(1, -93, 0, 2), function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+				app.cancelOnlineQueue()
+				return
+			end
 			if not app.palette then return end
 			if twoPlayerMode then
 				app.palette.openPrompt("Set Relay Room ID (talk & play with friend):", function(rm)
@@ -1113,8 +1167,9 @@ function M.mount(context)
 		tabButtons._layout.btnLayout = btnLayout
 		tabButtons._layout.eloPills = eloPills
 		tabButtons._layout.tcPills = tcPills
-		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playRelayBtn }
+		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playFischerBtn, playOnlineBtn }
 		tabButtons._layout.sayBtn = sayBtn
+		tabButtons._layout.quickChatRow = quickChatRow
 
 		makeStyledButton = function(parentFrame, label, onClick)
 			local b = makeRoundButton(parentFrame, label, UDim2.fromScale(1, 1), nil, onClick, true)
@@ -1126,9 +1181,13 @@ function M.mount(context)
 				btn.BackgroundColor3 = Win.color3(active and currentTheme.accent or currentTheme.surfaceBg)
 				st.Color = Win.color3(active and currentTheme.accent or currentTheme.border)
 			end
-			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and humanSide == Engine.WHITE)
-			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and humanSide == Engine.BLACK)
-			markPill(playRelayBtn, playRelayStroke, twoPlayerMode)
+			local queueing = (botPrefs.onlineQueue ~= nil and botPrefs.onlineQueue.active == true)
+			local isFischer = (botPrefs.variant and botPrefs.variant.id == "chess960")
+			playOnlineBtn.Text = queueing and "Queueing..." or (twoPlayerMode and "Live 2P" or "Online")
+			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and (not queueing) and humanSide == Engine.WHITE)
+			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and (not queueing) and humanSide == Engine.BLACK)
+			markPill(playFischerBtn, playFischerStroke, isFischer)
+			markPill(playOnlineBtn, playOnlineStroke, queueing or twoPlayerMode)
 			for id, entry in pairs(eloPills) do
 				markPill(entry.btn, entry.stroke, id == currentPreset)
 			end
@@ -1172,12 +1231,25 @@ function M.mount(context)
 	local function refreshAnalyzeButtonStyle()
 		local locked = isRelayFairPlayLocked()
 		local over = isGameEnded()
+		if tabButtons._layout and tabButtons._layout.evalBarBg then
+			tabButtons._layout.evalBarBg.Visible = not locked
+		end
+		if undoBtn then
+			undoBtn.Visible = not locked
+		end
+		if rematchBtn then
+			rematchBtn.Visible = (not locked) or over
+		end
+		if newGameBtn then
+			local inLiveMatch = (botPrefs and ((botPrefs.onlineQueue and botPrefs.onlineQueue.active) or (botPrefs.onlineMatch ~= nil and not over)))
+			newGameBtn.Visible = not inLiveMatch
+		end
+		if botPrefs and botPrefs.botBtn then
+			botPrefs.botBtn.Visible = not locked
+		end
 		if analyzeBtn then
-			if locked then
-				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-				analyzeBtn.TextColor3 = Win.color3(currentTheme.mutedText)
-				analyzeBtn.Text = "Analyze [Lock]"
-			elseif analysisMode then
+			analyzeBtn.Visible = not locked
+			if analysisMode then
 				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
 				analyzeBtn.TextColor3 = Win.color3(currentTheme.text)
 				analyzeBtn.Text = "Analyze: ON"
@@ -1188,11 +1260,8 @@ function M.mount(context)
 			end
 		end
 		if hintBtn then
-			if locked then
-				hintBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-				hintBtn.TextColor3 = Win.color3(currentTheme.mutedText)
-				hintBtn.Text = "Hint [Lock]"
-			elseif over and #historyMoves > 0 then
+			hintBtn.Visible = not locked
+			if over and #historyMoves > 0 then
 				hintBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
 				hintBtn.TextColor3 = Win.color3(currentTheme.text)
 				hintBtn.Text = "Analyze Game"
@@ -1234,6 +1303,32 @@ function M.mount(context)
 			end
 		end
 
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			if botPrefs.avatar then
+				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
+				botPrefs.avatar.Text = "Q"
+			end
+			if botPrefs.nameLbl then
+				local vTag = (botPrefs.onlineQueue.variant == "chess960") and "Fischer 960" or "Standard"
+				botPrefs.nameLbl.Text = string.format("Online Queue · %s · %s", vTag, tostring(botPrefs.onlineQueue.timeControl or "5+0"))
+			end
+			if botPrefs.switchBtn then botPrefs.switchBtn.Visible = false end
+			if botPrefs.renameBtn then botPrefs.renameBtn.Visible = true; botPrefs.renameBtn.Text = "Cancel" end
+			if botPrefs.muteBtn then botPrefs.muteBtn.Visible = false end
+			if botPrefs.msgLbl then
+				botPrefs.msgLbl.Text = string.format("Searching global opponent (%d waiting)... Hints & Analysis hidden until match ends.", botPrefs.onlineQueue.waiting or 1)
+			end
+			if tabButtons._layout and tabButtons._layout.quickChatRow then
+				tabButtons._layout.quickChatRow.Visible = false
+			end
+			return
+		end
+		if botPrefs.renameBtn then botPrefs.renameBtn.Visible = true end
+		if botPrefs.muteBtn then botPrefs.muteBtn.Visible = true end
+		if tabButtons._layout and tabButtons._layout.quickChatRow then
+			tabButtons._layout.quickChatRow.Visible = true
+		end
+
 		if twoPlayerMode then
 			if botPrefs.avatar then
 				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
@@ -1241,7 +1336,8 @@ function M.mount(context)
 			end
 			if botPrefs.nameLbl then
 				local modeTag = relay.enabled and (relay.mode == "file" and "Local 2P" or "Live Relay") or "Offline 2P"
-				botPrefs.nameLbl.Text = string.format("Room: %s · %s Chat", tostring(relay.roomId or "default"), modeTag)
+				local oppTag = (botPrefs.onlineMatch and botPrefs.onlineMatch.opponentId) and (" vs " .. tostring(botPrefs.onlineMatch.opponentId)) or ""
+				botPrefs.nameLbl.Text = string.format("Room: %s%s · %s", tostring(relay.roomId or "default"), oppTag, modeTag)
 			end
 			if botPrefs.switchBtn then
 				botPrefs.switchBtn.Visible = false
@@ -1339,14 +1435,26 @@ function M.mount(context)
 	end
 
 	local function enforceRelayFairPlay(quiet)
-		if isRelayFairPlayLocked() and analysisMode then
-			analysisMode = false
-			analysisToken = analysisToken + 1
-			analysisLineText = ""
-			lastTelemetry = { score = 0, depth = 0, nodes = 0 }
-			if boardView then boardView.clearArrow() end
-			if not quiet then
-				notify("Fair Play: Live Analysis disabled during live 2P Relay")
+		if isRelayFairPlayLocked() then
+			local cleared = false
+			if analysisMode then
+				analysisMode = false
+				analysisToken = analysisToken + 1
+				analysisLineText = ""
+				lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+				cleared = true
+			end
+			if botPrefs and botPrefs.threatsOn then
+				botPrefs.threatsOn = false
+				cleared = true
+			end
+			if boardView then
+				boardView.clearArrow()
+				boardView.clearCueSquares()
+				boardView.clearHintHighlight()
+			end
+			if cleared and not quiet then
+				notify("Fair Play Lock ON — Hints & Analysis hidden until Game Over")
 			end
 		end
 		refreshAnalyzeButtonStyle()
@@ -1450,10 +1558,9 @@ function M.mount(context)
 		updateEvalBar(whiteEval, locked)
 
 		if locked then
-			metaLabel.Text = string.format(
-				"%s · Fair Play Lock\nEval & Hints unlock at Game Over",
-				modeLabel
-			)
+			metaLabel.Text = (botPrefs.onlineQueue and botPrefs.onlineQueue.active)
+				and string.format("Online Queue (%s · %s)\nFair Play Lock · Hints hidden", tostring(botPrefs.onlineQueue.variant), tostring(botPrefs.onlineQueue.timeControl))
+				or string.format("%s · Fair Play Lock\nEval & Hints unlock at Game Over", modeLabel)
 		else
 			local evalStr
 			if math.abs(whiteEval) >= 900000 then
@@ -1499,6 +1606,15 @@ function M.mount(context)
 			openingLabel.Text = string.format("Puzzle %s (%d) · %s | Streak %d", p.title, puzzleRating, p.theme, puzzleStreak)
 		elseif endgameDrill and endgameDrill.active then
 			openingLabel.Text = string.format("Endgame: %s · %s", endgameDrill.item.title, endgameDrill.item.goal)
+		elseif locked then
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+				openingLabel.Text = "Online Queue · Fair Play ON"
+			elseif botPrefs.variant and botPrefs.variant.id ~= "standard" then
+				local seedTxt = botPrefs.variant.seed and (" #" .. tostring(botPrefs.variant.seed)) or ""
+				openingLabel.Text = "Fair Play: " .. botPrefs.variant.name .. seedTxt
+			else
+				openingLabel.Text = "Fair Play: Live Match (Book Hidden)"
+			end
 		elseif botPrefs.variant and botPrefs.variant.id ~= "standard" then
 			local extraTxt = (botPrefs.variant.id == "threecheck")
 				and string.format(" · Checks W:%d/3 B:%d/3", botPrefs.variant.checksByWhite or 0, botPrefs.variant.checksByBlack or 0)
@@ -1680,6 +1796,7 @@ function M.mount(context)
 		end
 		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
+		refreshTabStyles()
 		if refreshPlayPills then refreshPlayPills() end
 		if refreshLearnUI then refreshLearnUI() end
 		if refreshOpeningsUI then refreshOpeningsUI() end
@@ -1875,7 +1992,7 @@ function M.mount(context)
 			playSound("gameover")
 		elseif status == "check" then
 			playSound("check")
-		elseif move.flag == "k" or move.flag == "q" then
+		elseif move.flag == "c" then
 			playSound("castle")
 		elseif move.cap ~= 0 or move.flag == "e" then
 			playSound("capture")
@@ -3097,7 +3214,7 @@ function M.mount(context)
 	-- =========================================================================
 	-- REVIEW TAB UI (Live Multi-PV, Analyze Game, Mistakes, Vault & Themes)
 	-- =========================================================================
-	local revLiveBtn, revInfoLabel
+	local revLiveBtn, revAnalyzeBtn, revMistakeBtn, revBlunderBtn, revInfoLabel
 	local revThemeBtns = {}
 	do
 		local revBtnGrid = Instance.new("Frame")
@@ -3110,16 +3227,16 @@ function M.mount(context)
 		revGrid.Parent = revBtnGrid
 
 		revLiveBtn = makeRoundButton(revBtnGrid, "Live Multi-PV: OFF", UDim2.fromScale(1, 1), nil, function() app.toggleAnalysis() end)
-		makeRoundButton(revBtnGrid, "Analyze Game", UDim2.fromScale(1, 1), nil, function() app.reviewGame() end)
+		revAnalyzeBtn = makeRoundButton(revBtnGrid, "Analyze Game", UDim2.fromScale(1, 1), nil, function() app.reviewGame() end)
 		makeRoundButton(revBtnGrid, "<- Prev Key Move", UDim2.fromScale(1, 1), nil, function() app.stepError(-1) end)
 		makeRoundButton(revBtnGrid, "Next Key Move ->", UDim2.fromScale(1, 1), nil, function() app.stepError(1) end)
-		makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
+		revMistakeBtn = makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
 		makeRoundButton(revBtnGrid, "Annotated PGN", UDim2.fromScale(1, 1), nil, function()
 			local apgn = app.exportAnnotatedPGN()
 			notify("Exported Annotated PGN (" .. tostring(#apgn) .. " chars)")
 			if refreshReviewTabUI then refreshReviewTabUI() end
 		end)
-		makeRoundButton(revBtnGrid, "Blunder Guard", UDim2.fromScale(1, 1), nil, function() app.toggleBlunderGuard() end)
+		revBlunderBtn = makeRoundButton(revBtnGrid, "Blunder Guard", UDim2.fromScale(1, 1), nil, function() app.toggleBlunderGuard() end)
 		makeRoundButton(revBtnGrid, "Save Game to Vault", UDim2.fromScale(1, 1), nil, function()
 			local _, res = Engine.gameStatus(pos, repCounts)
 			local ok = vault.recordGame({
@@ -3181,11 +3298,20 @@ function M.mount(context)
 	end
 
 	refreshReviewTabUI = function()
-		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Lock]" or (analysisMode and "Multi-PV: ON" or "Multi-PV: OFF")
+		local locked = isRelayFairPlayLocked()
+		revLiveBtn.Visible = not locked
+		revAnalyzeBtn.Visible = not locked
+		revMistakeBtn.Visible = not locked
+		revBlunderBtn.Visible = not locked
+		revLiveBtn.Text = locked and "Multi-PV [Lock]" or (analysisMode and "Multi-PV: ON" or "Multi-PV: OFF")
 		for id, entry in pairs(revThemeBtns) do
 			local on = (id == currentTheme.id)
 			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
 			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+		if locked then
+			revInfoLabel.Text = "FAIR PLAY LOCK ACTIVE: Hints, Live Multi-PV, Eval Bar & Analyze Game are hidden and locked until your live match finishes!"
+			return
 		end
 		local parts = {}
 		local pRank = Engine.Profile.getTitle(botPrefs.profile.elo)
@@ -3297,7 +3423,7 @@ function M.mount(context)
 		local matched = nil
 		for i = 1, #legal do
 			local m = legal[i]
-			if m.from == pm.from and m.to == pm.to then
+			if m.from == pm.from and (m.to == pm.to or (m.flag == "c" and m.rfrom == pm.to)) then
 				if not matched or m.promo == (pm.promo or Engine.P_QUEEN) then
 					matched = m
 				end
@@ -3344,7 +3470,7 @@ function M.mount(context)
 			if best then
 				local botCap = best.cap or 0
 				local botPromo = (best.promo and best.promo ~= 0)
-				local botCastle = (best.flag == "k" or best.flag == "q")
+				local botCastle = (best.flag == "c")
 				local san = commitMove(best)
 				local stAfter = Engine.gameStatus(pos, repCounts)
 				local dName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
@@ -3384,6 +3510,10 @@ function M.mount(context)
 	end
 
 	showHintArrow = function()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Hints are hidden & locked until the match finishes")
+			return false
+		end
 		if lessonState and lessonState.active then
 			return app.showLessonHint()
 		end
@@ -3416,10 +3546,6 @@ function M.mount(context)
 				end
 				return true
 			end
-		end
-		if isRelayFairPlayLocked() then
-			notify("Fair Play: Hints are locked during an active 2P Relay game")
-			return false
 		end
 		if isGameEnded() and #historyMoves > 0 then
 			return app.reviewGame()
@@ -3456,6 +3582,66 @@ function M.mount(context)
 		return true
 	end
 
+	local function applyRemoteResign(resignRes)
+		if isGameEnded() then return false end
+		manualGameResult = resignRes
+		playSound("gameover")
+		finalizeGameRecord(manualGameResult)
+		syncBoard()
+		notify(string.format("Opponent resigned (%s) — Fair Play unlocked! Click Analyze Game", tostring(manualGameResult)))
+		if context.hooks and type(context.hooks.onGameOver) == "function" then
+			pcall(context.hooks.onGameOver, manualGameResult)
+		end
+		return true
+	end
+
+	function app.pollRelayOnce()
+		if not twoPlayerMode or not relay.enabled then return false end
+		local appliedMove = false
+		local _, ended = Engine.gameStatus(pos, repCounts)
+		if not ended and not clockExpiredResult and not manualGameResult and (humanSide == 0 or pos.side ~= humanSide) then
+			local mv = relay.pollMove(#historyMoves)
+			if not app.alive then return false end
+			if mv and mv.uci then
+				local matched = Engine.matchUCI(pos, mv.uci)
+				if matched then
+					local san = commitMove(matched)
+					notify("Opponent played " .. san)
+					executeQueuedPremove()
+					appliedMove = true
+				end
+			end
+		end
+		if type(relay.pollChat) == "function" then
+			local incoming = relay.pollChat()
+			if not app.alive then return appliedMove end
+			if type(incoming) == "table" and #incoming > 0 then
+				local gotVisible = false
+				for i = 1, #incoming do
+					local m = incoming[i]
+					local txt = tostring(m.text or "")
+					local resCode = txt:match("^__RESIGN__:(.+)$")
+					if resCode then
+						applyRemoteResign(resCode)
+					else
+						gotVisible = true
+						local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+						local line = string.format("%s: %s", sender, txt)
+						pushChatLog(sender, txt, "opponent")
+						botPrefs.relayChatText = line
+					end
+				end
+				if gotVisible then
+					refreshBotCard()
+					if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+						notify(botPrefs.relayChatText)
+					end
+				end
+			end
+		end
+		return appliedMove
+	end
+
 	startRelayPoller = function()
 		relayToken = relayToken + 1
 		local myRelay = relayToken
@@ -3465,36 +3651,8 @@ function M.mount(context)
 		end
 		spawnTask(function()
 			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
-				local _, ended = Engine.gameStatus(pos, repCounts)
-				if not ended and not clockExpiredResult and (humanSide == 0 or pos.side ~= humanSide) then
-					local mv = relay.pollMove(#historyMoves)
-					if not app.alive or myRelay ~= relayToken then break end
-					if mv and mv.uci then
-						local matched = Engine.matchUCI(pos, mv.uci)
-						if matched then
-							local san = commitMove(matched)
-							notify("Opponent played " .. san)
-							executeQueuedPremove()
-						end
-					end
-				end
-				if type(relay.pollChat) == "function" then
-					local incoming = relay.pollChat()
-					if not app.alive or myRelay ~= relayToken then break end
-					if type(incoming) == "table" and #incoming > 0 then
-						for i = 1, #incoming do
-							local m = incoming[i]
-							local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
-							local line = string.format("%s: %s", sender, tostring(m.text or ""))
-							pushChatLog(sender, m.text, "opponent")
-							botPrefs.relayChatText = line
-						end
-						refreshBotCard()
-						if not botPrefs.muted and botPrefs.relayChatText ~= "" then
-							notify(botPrefs.relayChatText)
-						end
-					end
-				end
+				app.pollRelayOnce()
+				if not app.alive or myRelay ~= relayToken then break end
 				waitFrame(1.2)
 			end
 		end)
@@ -3928,7 +4086,7 @@ function M.mount(context)
 		-- 5. Normal / Analysis / Endgame / 2P Relay move handler
 		local userCap = move.cap or 0
 		local userPromo = (move.promo and move.promo ~= 0)
-		local userCastle = (move.flag == "k" or move.flag == "q")
+		local userCastle = (move.flag == "c")
 		if botPrefs.blunderGuard and (not analysisMode) and (not twoPlayerMode) and (not isRelayFairPlayLocked()) then
 			local uciCand = Engine.toUCI(move)
 			local fenPre = Engine.toFEN(pos)
@@ -4081,6 +4239,10 @@ function M.mount(context)
 	-- PUBLIC APP METHODS (Backward-Compatible + New Tabs/Courses)
 	-- =========================================================================
 	function app.newGame()
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			app.cancelOnlineQueue(true)
+		end
+		botPrefs.onlineMatch = nil
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -4125,6 +4287,10 @@ function M.mount(context)
 	end
 
 	function app.undo()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Undo is hidden & disabled during live Online/Relay play")
+			return false
+		end
 		if botThinking then
 			searchToken = searchToken + 1
 			botThinking = false
@@ -4133,7 +4299,7 @@ function M.mount(context)
 			or (coordState and coordState.active) or (lessonState and lessonState.active)
 			or (repState and repState.active) then
 			notify("Use Reset Step / Restart inside active drill or start a New Game")
-			return
+			return false
 		end
 		reviewIdx = nil
 		reviewData = nil
@@ -4145,25 +4311,43 @@ function M.mount(context)
 		local steps = (not analysisMode and not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
-			return
+			return false
 		end
 		for _ = 1, math.min(steps, #historyMoves) do
 			revertLastSingleMove()
 		end
 		syncBoard()
 		notify("Undid move")
+		return true
 	end
 
 	function app.resign()
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			app.cancelOnlineQueue()
+			return true
+		end
 		local over = isGameEnded()
 		if over then
 			notify("Game is already finished")
 			return false
 		end
-		local losingSide = twoPlayerMode and pos.side or humanSide
+		local losingSide
+		if botPrefs.onlineMatch or (twoPlayerMode and relay.enabled and (relay.playerId == "white" or relay.playerId == "black")) then
+			losingSide = (humanSide ~= 0) and humanSide or ((relay.playerId == "black") and Engine.BLACK or Engine.WHITE)
+		elseif twoPlayerMode then
+			losingSide = pos.side
+		else
+			losingSide = humanSide
+		end
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
 		finalizeGameRecord(manualGameResult)
+		if twoPlayerMode and relay.enabled and type(relay.sendChat) == "function" then
+			local resOut = manualGameResult
+			spawnTask(function()
+				pcall(relay.sendChat, "__RESIGN__:" .. tostring(resOut), { quickId = "sys_resign" })
+			end)
+		end
 		if not twoPlayerMode then
 			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
 		end
@@ -4179,9 +4363,14 @@ function M.mount(context)
 	end
 
 	function app.setTwoPlayerMode(enabled, cfg)
+		if enabled and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			app.cancelOnlineQueue(true)
+		end
 		twoPlayerMode = (enabled == true)
 		if cfg then
 			relay.configure(cfg)
+		elseif twoPlayerMode and relay.baseUrl == "" and relay.hasHttpTransport and relay.hasHttpTransport() then
+			relay.configure({ baseUrl = Relay.DEFAULT_URL })
 		end
 		if twoPlayerMode then
 			app.dismissWelcome(false)
@@ -4191,6 +4380,7 @@ function M.mount(context)
 				and ("2P Relay Active (" .. relay.roomId .. ") — Fair Play Lock ON")
 				or ("Mode: 2-Player (" .. relay.roomId .. ")"))
 		else
+			botPrefs.onlineMatch = nil
 			relayToken = relayToken + 1
 			notify("Mode: Player vs Bot")
 		end
@@ -4477,7 +4667,7 @@ function M.mount(context)
 		local pvText = (ana.pvSAN and #ana.pvSAN > 0) and table.concat(ana.pvSAN, " ", 1, math.min(4, #ana.pvSAN)) or ana.bestSAN
 		local tip = (sc >= 900000) and "Forcing checkmate on the board!"
 			or (ana.bestMove and (ana.bestMove.cap or 0) ~= 0 and "Captures material cleanly.")
-			or (ana.bestMove and (ana.bestMove.flag == "k" or ana.bestMove.flag == "q") and "Secures King safety.")
+			or (ana.bestMove and (ana.bestMove.flag == "c") and "Secures King safety.")
 			or "Improves piece activity and central control."
 		local msg = emitCoachReaction("advice", {
 			bestSAN = ana.bestSAN,
@@ -4617,16 +4807,27 @@ function M.mount(context)
 		end
 		local incoming = relay.pollChat()
 		if type(incoming) == "table" and #incoming > 0 then
+			local visibleOut = {}
 			for i = 1, #incoming do
 				local m = incoming[i]
-				local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
-				pushChatLog(sender, m.text, "opponent")
-				botPrefs.relayChatText = string.format("%s: %s", sender, tostring(m.text or ""))
+				local txt = tostring(m.text or "")
+				local resCode = txt:match("^__RESIGN__:(.+)$")
+				if resCode then
+					applyRemoteResign(resCode)
+				else
+					visibleOut[#visibleOut + 1] = m
+					local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+					pushChatLog(sender, txt, "opponent")
+					botPrefs.relayChatText = string.format("%s: %s", sender, txt)
+				end
 			end
-			refreshBotCard()
-			if not botPrefs.muted and botPrefs.relayChatText ~= "" then
-				notify(botPrefs.relayChatText)
+			if #visibleOut > 0 then
+				refreshBotCard()
+				if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+					notify(botPrefs.relayChatText)
+				end
 			end
+			return visibleOut
 		end
 		return incoming or {}
 	end
@@ -4659,6 +4860,15 @@ function M.mount(context)
 	end
 
 	function app.setTimeControl(tcId)
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			local qv = botPrefs.onlineQueue.variant or "standard"
+			app.cancelOnlineQueue(true)
+			return app.joinOnlineQueue({ variant = qv, timeControl = tcId })
+		end
+		if isRelayFairPlayLocked() and twoPlayerMode and relay.enabled then
+			notify("Fair Play: Clock cannot be changed mid-match")
+			return false
+		end
 		tcObj = getTC(tcId)
 		timeControlId = tcObj.id
 		vault.setSetting("timeControl", timeControlId)
@@ -4667,6 +4877,7 @@ function M.mount(context)
 		startClockLoop()
 		syncBoard()
 		notify("Clock: " .. tcObj.label)
+		return true
 	end
 
 	function app.setTheme(themeId)
@@ -5156,6 +5367,244 @@ function M.mount(context)
 		return true, st
 	end
 
+	function app.startBobbyFischerMode(seed)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Variants disabled during an active 2P Relay game")
+			return false
+		end
+		if Mods.getWeights("fischer_classical") then
+			currentWeights = Mods.getWeights("fischer_classical")
+			vault.setSetting("weights", currentWeights.id)
+		end
+		return app.startVariant("chess960", seed)
+	end
+
+	function app.toggleBobbyFischerMode()
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			local nextV = (botPrefs.onlineQueue.variant == "chess960") and "standard" or "chess960"
+			botPrefs.onlineQueue.variant = nextV
+			app.cancelOnlineQueue(true)
+			return app.joinOnlineQueue({ variant = nextV, timeControl = timeControlId })
+		end
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Variant changes locked until active match ends")
+			return false
+		end
+		local isCur = (botPrefs.variant and botPrefs.variant.id == "chess960")
+		if isCur then
+			return app.startVariant("standard")
+		end
+		return app.startBobbyFischerMode()
+	end
+
+	local function applyOnlineMatch(match)
+		queueToken = queueToken + 1
+		botPrefs.onlineQueue = nil
+		local mVar = (match.variant == "chess960") and "chess960" or "standard"
+		local mTC = match.timeControl or timeControlId
+		local mSeed = (mVar == "chess960") and (tonumber(match.seed) or 0) or nil
+		local assignedSide = (tonumber(match.side) == -1) and Engine.BLACK or Engine.WHITE
+
+		tcObj = getTC(mTC)
+		timeControlId = tcObj.id
+		vault.setSetting("timeControl", timeControlId)
+
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+
+		botPrefs.onlineMatch = {
+			roomId = tostring(match.roomId or "default"),
+			opponentId = tostring(match.opponentId or "Opponent"),
+			variant = mVar,
+			timeControl = timeControlId,
+			seed = mSeed,
+			side = assignedSide,
+		}
+		botPrefs.gameRecorded = false
+		botPrefs.endgameTalked = false
+		botPrefs.comebackTalked = false
+		botPrefs.prevPlayerEval = nil
+		botPrefs.relayChatText = ""
+		botPrefs.chatLog = {}
+
+		local st = Engine.Variants.createState(mVar, mSeed)
+		botPrefs.variant = st
+		if mVar == "chess960" then
+			pos = Engine.fromFEN(st.fen)
+			startFEN = st.fen
+		else
+			pos = Engine.initialPosition()
+			startFEN = nil
+		end
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+		analysisLineText = ""
+		whiteClock, blackClock = tcObj.base, tcObj.base
+
+		humanSide = assignedSide
+		flipped = (humanSide == Engine.BLACK)
+		vault.setSetting("flipped", flipped)
+
+		twoPlayerMode = true
+		relay.configure({ roomId = botPrefs.onlineMatch.roomId })
+		relay.lastPly = 0
+		relay.lastChatId = 0
+
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		enforceRelayFairPlay(true)
+		refreshBotCard()
+		syncBoard()
+		startClockLoop()
+		startRelayPoller()
+
+		local sideStr = (humanSide == Engine.WHITE) and "White" or "Black"
+		local vStr = (mVar == "chess960") and ("Fischer 960 #" .. tostring(mSeed or 0)) or "Standard"
+		notify(string.format("MATCH FOUND vs %s! %s · %s · %s — Fair Play Lock ON", botPrefs.onlineMatch.opponentId, sideStr, vStr, tcObj.short))
+		return true
+	end
+
+	function app.pollOnlineQueueOnce()
+		if not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+			return nil
+		end
+		local ok, res = relay.pollQueue()
+		if not app.alive or not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+			return nil
+		end
+		if ok and type(res) == "table" then
+			if res.status == "matched" and res.roomId then
+				applyOnlineMatch(res)
+				return res
+			elseif res.status == "waiting" then
+				botPrefs.onlineQueue.waiting = tonumber(res.waiting) or 1
+				refreshBotCard()
+			elseif res.status == "idle" then
+				local qv = botPrefs.onlineQueue.variant
+				local qtc = botPrefs.onlineQueue.timeControl
+				local jok, jres = relay.joinQueue({ variant = qv, timeControl = qtc })
+				if jok and type(jres) == "table" and jres.status == "matched" and jres.roomId then
+					applyOnlineMatch(jres)
+					return jres
+				end
+			end
+		end
+		return res
+	end
+
+	local function startQueuePoller()
+		queueToken = queueToken + 1
+		local myQueue = queueToken
+		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
+			return
+		end
+		spawnTask(function()
+			while app.alive and myQueue == queueToken and botPrefs.onlineQueue and botPrefs.onlineQueue.active do
+				waitFrame(1.4)
+				if not app.alive or myQueue ~= queueToken or not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+					break
+				end
+				app.pollOnlineQueueOnce()
+			end
+		end)
+	end
+
+	function app.joinOnlineQueue(opts)
+		opts = opts or {}
+		if isGameEnded() == false and twoPlayerMode and relay.enabled and not (botPrefs.onlineQueue and botPrefs.onlineQueue.active) then
+			notify("Finish or Resign your active live match before queueing")
+			return false
+		end
+		app.dismissWelcome(false)
+		if relay.mode == "none" and relay.baseUrl == "" and relay.hasHttpTransport and relay.hasHttpTransport() then
+			relay.configure({ baseUrl = Relay.DEFAULT_URL })
+		end
+		local qVar = opts.variant or ((botPrefs.variant and botPrefs.variant.id == "chess960") and "chess960" or "standard")
+		local qTC = opts.timeControl or timeControlId
+		if opts.timeControl then
+			tcObj = getTC(qTC)
+			timeControlId = tcObj.id
+			vault.setSetting("timeControl", timeControlId)
+		end
+
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		relayToken = relayToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		botPrefs.threatsOn = false
+		botPrefs.onlineMatch = nil
+		botPrefs.onlineQueue = {
+			active = true,
+			variant = qVar,
+			timeControl = qTC,
+			waiting = 1,
+		}
+		enforceRelayFairPlay(true)
+		refreshBotCard()
+		syncBoard()
+		notify(string.format("Joining Online Queue (%s · %s)... Fair Play Lock ON", qVar == "chess960" and "Fischer 960" or "Standard", tcObj.short))
+
+		local joinedSync = nil
+		spawnTask(function()
+			local ok, res = relay.joinQueue({
+				variant = qVar,
+				timeControl = qTC,
+				seed = opts.seed,
+				forceHostSide = opts.forceHostSide,
+			})
+			if not app.alive then return end
+			if not ok then
+				botPrefs.onlineQueue = nil
+				refreshBotCard()
+				syncBoard()
+				notify("Online Queue error: " .. tostring(res))
+				joinedSync = false
+				return
+			end
+			if type(res) == "table" and res.status == "matched" and res.roomId then
+				applyOnlineMatch(res)
+				joinedSync = res
+				return
+			end
+			if botPrefs.onlineQueue then
+				botPrefs.onlineQueue.waiting = (type(res) == "table" and tonumber(res.waiting)) or 1
+			end
+			refreshBotCard()
+			syncBoard()
+			startQueuePoller()
+			notify(string.format("Queueing (%s · %s)... %d waiting (click Online to cancel)", qVar == "chess960" and "Fischer 960" or "Standard", tcObj.short, botPrefs.onlineQueue and botPrefs.onlineQueue.waiting or 1))
+			joinedSync = res
+		end)
+		return joinedSync ~= false, joinedSync
+	end
+
+	function app.cancelOnlineQueue(silent)
+		queueToken = queueToken + 1
+		local wasActive = (botPrefs.onlineQueue ~= nil and botPrefs.onlineQueue.active == true)
+		botPrefs.onlineQueue = nil
+		if wasActive then
+			spawnTask(function()
+				pcall(relay.cancelQueue)
+			end)
+		end
+		refreshBotCard()
+		syncBoard()
+		if not silent and wasActive then
+			notify("Cancelled Online Queue")
+		end
+		return wasActive
+	end
+
 	function app.toggleThreatScanner(flag)
 		if isRelayFairPlayLocked() then
 			notify("Fair Play: Threat Scanner disabled during live 2P Relay")
@@ -5444,6 +5893,8 @@ function M.mount(context)
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
 			gameOver = isGameEnded(),
+			onlineQueue = botPrefs.onlineQueue,
+			onlineMatch = botPrefs.onlineMatch,
 			premovesEnabled = premovesEnabled,
 			premove = boardView and boardView.getPremove() or nil,
 			blindfold = boardView and boardView.isBlindfold() or false,
@@ -5536,7 +5987,12 @@ function M.mount(context)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		relayToken = relayToken + 1
+		queueToken = queueToken + 1
 		clockToken = clockToken + 1
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			botPrefs.onlineQueue = nil
+			pcall(relay.cancelQueue)
+		end
 		botThinking = false
 		win.destroy()
 		if type(context.onUnload) == "function" then
@@ -5550,9 +6006,9 @@ function M.mount(context)
 	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
 	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
 
-	makeStyledButton(btnGrid, "New Game", app.newGame)
-	makeStyledButton(btnGrid, "Rematch", function() app.rematch(true) end)
-	makeStyledButton(btnGrid, "Undo", app.undo)
+	newGameBtn = makeStyledButton(btnGrid, "New Game", app.newGame)
+	rematchBtn = makeStyledButton(btnGrid, "Rematch", function() app.rematch(true) end)
+	undoBtn = makeStyledButton(btnGrid, "Undo", app.undo)
 	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
 	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
 	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
@@ -5966,8 +6422,10 @@ function M.mount(context)
 				end
 				return sub
 			end },
+			{ category = "Variants", label = "Bobby Fischer Mode (Chess960 Randomized Back Rank)" .. lockTag, keywords = "bobby fischer chess960 random 960 castling variant", run = function() app.startBobbyFischerMode() end },
+			{ category = "Relay", label = (botPrefs.onlineQueue and botPrefs.onlineQueue.active) and "Cancel Online Matchmaking Queue" or "Find Online Match (Global Queue · Standard / Fischer 960)", keywords = "online matchmaking queue find match global player 2p cloudflare", run = function() if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue() else app.joinOnlineQueue() end end },
 			{ category = "Relay", label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode", keywords = "multiplayer http network 2p fairplay", run = function() app.setTwoPlayerMode(not twoPlayerMode) end },
-			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared tunnel", prompt = { title = "Enter Relay URL (https://...trycloudflare.com or file://room)", initial = relay.baseUrl, placeholder = "https://your-tunnel.trycloudflare.com", submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
+			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared worker tunnel", prompt = { title = "Enter Relay URL (Cloudflare Worker or file://room)", initial = (relay.baseUrl ~= "" and relay.baseUrl or Relay.DEFAULT_URL), placeholder = Relay.DEFAULT_URL, submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
 			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
 			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
 			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },

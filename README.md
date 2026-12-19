@@ -2,18 +2,25 @@
 
 A pure-Luau chess engine and interactive Roblox `ScreenGui` workbench built in the modular **ProjectUAI** repository style (`init.lua`, `src/`, `ui-lib/`, `mods/`, `tools/`, `test/`, `dist/`).
 
-- **Pure-Luau Engine (`src/core/`):** `--!optimize 2`, native `bit32` operations (with pure-Lua fallback off-Roblox), `table.create` pre-allocations, full legal move generation (castling, en passant, underpromotions), full FIDE draw rules (50-move, threefold repetition, insufficient material), FEN & PGN I/O, 64-bit Zobrist hashing, transposition-aware **303-line ECO Opening & Gambit detector** (`openings.lua`), expanded opening book (`book.lua`), **Opening Explorer, Hanging-Piece Threat Scanner & W/D/L Positional Breakdown** (`explorer.lua`), **10 Annotated Master Studies & Custom Board Editor / FEN Validator** (`studies.lua`), **Adaptive Puzzle Picker, Tactical Weak-Spot Radar, Endgame Coach & Annotated `[%eval]` PGN Exporter** (`trainer.lua`), **7-Stage Bot Ladder Gauntlet & Anti-Blunder Guard** (`gauntlet.lua`), **11 Variants (`Chess960 0–959`, `King of the Hill`, `Three-Check`, `Racing Kings`, `Knightmare Horde`, `Grand Pawn Storm`, & Handicap Odds)** (`variants.lua`), **Player Elo Ladder, Titles (`NOV`–`GM`), Daily Puzzle Streak & 20 Achievements** (`profile.lua`), **8 named opponent ELO bots** (*Pip*, *Nova*, *Milo*, *Sora*, *Kairo*, *Vex*, *Atlas*, *Aegis*) (`bots.lua` + `bot_lines.lua`) & **5 Expert-model Coach personalities** (*Sunny*, *Marco*, *Nadia*, *Rex*, *Luna*) (`coaches.lua` + `coach_lines.lua` + `coach_lines_extra.lua`, **1,810+ distinct responses** incl. jokes, comeback cheers, endgame transition tips & variant intros), tapered MG/EG + mobility + king-shield + rook/outpost evaluation + **leaf K+B+N/endgame cornering mop-up**, PVS + aspiration windows + lazy legality + SEE pruning + NMP + **IIR + history/improving LMR + 7th-rank pawn & check extensions + quiescence TT + `seldepth` telemetry**, and cooperative `os.clock()` / `task.wait()` frame yielding every **2,500 nodes**.
-- **Interactive Workbench (`ui-lib/`, `src/ui/`):** Clean tabbed Roblox `ScreenGui` workbench (**`Play` | `Learn` | `Openings` | `Train` | `Review`** + **`? Guide`**) with a **top-bar Fullscreen toggle (`[]` / `><` or `F11`)**, a Vault-persisted **"Welcome & Learn Chess"** guide, **Player Elo Badge + 20 Vault Achievements**, **5 Expert-Model Chess Coaches (`~2100+`), 8 Opponent Bots (`~950`–`~2100+`) & Live 2P Room Chat**, Quick Chat **`Plan?` / `Why?` / `Oops!` / `GG!` / `Joke!` / `Say...`**, 4x2 Play actions (**`New Game`**, **`Rematch`** color-swap, **`Undo`**, **`Flip Side`**, **`Analyze`**, **`Hint`**, **`Bot` cycle**, **`Resign`**), automatic **Endgame Transition**, **Comeback Flip**, & **Variant Start** commentary, legal-target hover rings & drag-and-drop polish, **move premove queue**, right-click highlights & multi-arrows, keyboard shortcuts, **20-Stage Learn Chess Course**, **12-Course Opening Repertoire & SRS Trainer**, **50-Puzzle Trainer + 3-Minute Puzzle Rush + 14 Endgame Drills**, **7-Stage Bot Ladder Gauntlet**, **10 Annotated Master Studies**, **Interactive Board Editor**, **Anti-Blunder Guard**, **Coordinate Vision & Blindfold Mode**, **Live Multi-PV Analysis**, **Post-Game Review & Mistake Drills**, **2P Relay Fair-Play Lock**, **12 Built-in Themes** (*Slate Dark* through *Cyberpunk Neon* & *Sunrise Terracotta*), **8 Engine Playstyles** (*Balanced* through *Morphy Romantic* & *Iron Endgame*), and **Ctrl+K Command Palette**.
-- **Mods, `writefile`/`readfile` Vault & Relay (`mods/`, `src/storage/`, `src/net/`):** Custom themes and PST weight profiles, encrypted persistence (`ChessRBLX/vault.dat` via executor `writefile`/`readfile`, with Studio `plugin:SetSetting` / shared RAM fallback) tracking **player Elo rating, 20 achievements, tactical per-theme accuracy stats, solved puzzle history, 7-Stage Gauntlet progress, Saved Study Chapters, Daily Puzzle streak, Blunder Guard setting, per-Bot matchups (`W-L-D`, win streaks), Beat-Coach Boss records (`vsWins`), Coach move grades (`!!`/`!`/`★`/`??`), custom Bot/Coach names, Learn/SRS/Puzzle progress, and annotated PGN game history**, `.pgn`/`.fen` disk export/import under `chess-rblx/saves/`, saved-game browser, and an auto-polling 2-player relay supporting live **moves + two-way player chat** over HTTP (`cloudflared` / Termux / VPS) or local `file://` (`writefile`/`readfile`).
-- **SDK & Bundler (`init.lua`, `tools/bundle.lua`, `dist/chess.lua`):** Clean `getgenv()` / module embedding SDK and deterministic single-file Luau bundler verified by Perft unit tests (`test/run.lua`).
+- **Pure-Luau Engine (`src/core/`):** `--!optimize 2`, native `bit32` operations (with pure-Lua fallback off-Roblox), `table.create` pre-allocations, full legal move generation (standard + **true FIDE Chess960 / Bobby Fischer castling** with X-FEN, overlap swaps, stationary-King `g1->h1` castles, and attack-path checks), full FIDE draw rules (50-move, threefold repetition, insufficient material), FEN/X-FEN & PGN I/O, 64-bit Zobrist hashing, transposition-aware **303-line ECO Opening & Gambit detector** (`openings.lua`), expanded opening book (`book.lua`), **Opening Explorer, Hanging-Piece Threat Scanner & W/D/L Positional Breakdown** (`explorer.lua`), **11 Annotated Master Studies (incl. Bobby Fischer's 82-ply *Game of the Century*, 1956) & Custom Board Editor / FEN Validator** (`studies.lua`), **Adaptive Puzzle Picker, Tactical Weak-Spot Radar, Endgame Coach & Annotated `[%eval]` PGN Exporter** (`trainer.lua`), **7-Stage Bot Ladder Gauntlet & Anti-Blunder Guard** (`gauntlet.lua`), **11 Variants (`Bobby Fischer / Chess960 0–959`, `King of the Hill`, `Three-Check`, `Racing Kings`, `Knightmare Horde`, `Grand Pawn Storm`, & Handicap Odds)** (`variants.lua`), **Player Elo Ladder, Titles (`NOV`–`GM`), Daily Puzzle Streak & 20 Achievements** (`profile.lua`), **8 named opponent ELO bots** (*Pip*, *Nova*, *Milo*, *Sora*, *Kairo*, *Vex*, *Atlas*, *Aegis*) (`bots.lua` + `bot_lines.lua`) & **5 Expert-model Coach personalities** (*Sunny*, *Marco*, *Nadia*, *Rex*, *Luna*) (`coaches.lua` + `coach_lines.lua` + `coach_lines_extra.lua`, **1,810+ distinct responses** incl. jokes, comeback cheers, endgame transition tips & variant intros), tapered MG/EG + mobility + king-shield + rook/outpost evaluation + **leaf K+B+N/endgame cornering mop-up**, PVS + aspiration windows + lazy legality + SEE pruning + NMP + **IIR + history/improving LMR + 7th-rank pawn & check extensions + quiescence TT + `seldepth` telemetry**, and cooperative `os.clock()` / `task.wait()` frame yielding every **2,500 nodes**.
+- **Interactive Workbench (`ui-lib/`, `src/ui/`):** Clean tabbed Roblox `ScreenGui` workbench (**`Play` | `Learn` | `Openings` | `Train` | `Review`** + **`? Guide`**) with a **top-bar Fullscreen toggle (`[]` / `><` or `F11`)**, quick Play-mode & Fischer-clock pills (**`White` · `Black` · `Fischer 960` · `Online`** and **`3+2` · `5+0` · `5+3` · `10+0` · `10+5` · `15+10`**), one-click **Bobby Fischer Mode** (randomized back rank Chess960 + `Fischer Classical` weights), one-click **Online Auto-Matchmaking Queue** backed by a pre-wired Cloudflare Worker + D1 global relay, **Strict Fair-Play Anti-Cheat Lock** (Eval Bar, Hints, Analyze, Undo, Coach & Review tabs immediately **hidden & locked** from the moment you join Online Queue or a live 2P Relay match until Game Over, then automatically unlocked for **Analyze Game**), Vault-persisted **"Welcome & Learn Chess"** guide, **Player Elo Badge + 20 Vault Achievements**, **5 Expert-Model Chess Coaches (`~2100+`), 8 Opponent Bots (`~950`–`~2100+`) & Live 2P Room Chat**, Quick Chat **`Plan?` / `Why?` / `Oops!` / `GG!` / `Joke!` / `Say...`**, 4x2 Play actions (**`New Game`**, **`Rematch`** color-swap, **`Undo`**, **`Flip Side`**, **`Analyze`**, **`Hint`**, **`Bot` cycle**, **`Resign`**), automatic **Endgame Transition**, **Comeback Flip**, & **Variant Start** commentary, legal-target hover rings & drag-and-drop polish, **move premove queue**, right-click highlights & multi-arrows, keyboard shortcuts, **20-Stage Learn Chess Course**, **12-Course Opening Repertoire & SRS Trainer**, **50-Puzzle Trainer + 3-Minute Puzzle Rush + 14 Endgame Drills**, **7-Stage Bot Ladder Gauntlet**, **11 Annotated Master Studies**, **Interactive Board Editor**, **Anti-Blunder Guard**, **Coordinate Vision & Blindfold Mode**, **Live Multi-PV Analysis**, **Post-Game Review & Mistake Drills**, **12 Built-in Themes** (*Slate Dark* through *Cyberpunk Neon* & *Sunrise Terracotta*), **9 Engine Playstyles** (*Balanced* through *Fischer Classical*, *Morphy Romantic* & *Iron Endgame*), and **Ctrl+K Command Palette**.
+- **Mods, `writefile`/`readfile` Vault & Global Relay (`mods/`, `src/storage/`, `src/net/`):** Custom themes and PST weight profiles, encrypted persistence (`ChessRBLX/vault.dat` via executor `writefile`/`readfile`, with Studio `plugin:SetSetting` / shared RAM fallback) tracking **player Elo rating, 20 achievements, tactical per-theme accuracy stats, solved puzzle history, 7-Stage Gauntlet progress, Saved Study Chapters, Daily Puzzle streak, Blunder Guard setting, per-Bot matchups (`W-L-D`, win streaks), Beat-Coach Boss records (`vsWins`), Coach move grades (`!!`/`!`/`★`/`??`), custom Bot/Coach names, Learn/SRS/Puzzle progress, and annotated PGN game history**, `.pgn`/`.fen` disk export/import under `chess-rblx/saves/`, saved-game browser, and a zero-setup **HTTP Online Auto-Matchmaking + 2-player relay** (`https://chess-rblx.tazgamerz7867.workers.dev` out of the box, self-hostable Cloudflare Worker + D1, Python `cloudflared` tunnel, or local `file://` `writefile`/`readfile`).
+- **SDK & Bundler (`init.lua`, `tools/bundle.lua`, `dist/chess.lua`):** Clean `getgenv()` / module embedding SDK and deterministic single-file Luau bundler verified by Perft, Chess960, Online Queue & Fair-Play unit tests (`test/run.lua`).
 
-## Quick Load (Roblox)
+## Quick Load (Roblox / ScriptBlox Universal)
+
+Run in any Roblox script executor across **any Roblox game** (**Universal**):
 
 <!-- LOADSTRING_START -->
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrongestOfTomorrow/chess-rblx/main/dist/chess.lua"))()
 ```
 <!-- LOADSTRING_END -->
+
+### Using via ScriptBlox (`Universal`)
+1. Open ScriptBlox and search/use this script under **Game: Universal** (it runs inside the floating `ScreenGui` overlay in any Roblox experience — press **`F11`** or the **`[]`** top-bar button for full-screen chess!).
+2. Paste the `loadstring` above as the script body, click **Play → `Fischer 960`** for **Bobby Fischer Mode** (randomized back-rank pieces with true Chess960 castling), or click **Play → `Online`** to enter **Global Auto-Matchmaking** with automatic **Fair-Play Lock**!
+3. Want **Bobby Fischer Chess960** over **Online Auto-Matchmaking**? Toggle **`Fischer 960`** first, pick a Fischer increment clock (`5+3`, `10+5`, or `15+10`), then click **`Online`** — you will only be matched with players queueing the same mode & clock!
 
 ## Repository Structure
 
@@ -48,20 +55,20 @@ chess-rblx/
 │   │   ├── profile.lua          # Player Elo ladder, titles (NOV-GM), Daily Puzzle & 20 badges
 │   │   ├── repertoire.lua       # Anti-rote 12-course opening blueprints, branches & SRS
 │   │   ├── puzzles.lua          # Curated 50-puzzle tactical bank & 14 endgame drills
-│   │   ├── studies.lua          # 10 Annotated Master Studies, user chapters & Board Editor FEN builder
+│   │   ├── studies.lua          # 11 Annotated Master Studies (incl. Fischer 1956), chapters & Board Editor
 │   │   ├── trainer.lua          # Adaptive puzzle picker, theme stats, endgame coach & [%eval] PGN
-│   │   ├── variants.lua         # 11 Variants (Chess960, KOTH, Three-Check, Racing Kings, Knightmare, Odds)
+│   │   ├── variants.lua         # 11 Variants (Bobby Fischer Chess960, KOTH, Three-Check, Racing Kings, Knightmare, Odds)
 │   │   ├── search.lua           # PVS + aspiration + IIR + qsearch TT + NMP/LMR + 2500-node yield
-│   │   ├── fen.lua              # SAN/UCI notation & PGN import/export
+│   │   ├── fen.lua              # SAN/UCI960 notation & PGN import/export
 │   │   └── engine.lua           # Public engine API, analysis, draw rules, presets, Perft
 │   ├── net/
-│   │   └── relay.lua            # 2P relay adapter (HTTP + local file:// writefile/readfile)
+│   │   └── relay.lua            # Global matchmaking queue & 2P relay adapter (HTTP + file:// writefile/readfile)
 │   ├── storage/
 │   │   └── storage.lua          # Encrypted vault + writefile/readfile helpers
 │   └── ui/
-│       ├── app.lua              # ScreenGui workbench (eval bar, clocks, review, SFX)
+│       ├── app.lua              # ScreenGui workbench (eval bar, clocks, online queue, Fair-Play Lock, review, SFX)
 │       ├── assets.lua           # Auto-caching PNG loader (getcustomasset -> chess-rblx/assets/)
-│       ├── board.lua            # Interactive 8x8 board view, drag-drop, arrows & picker
+│       ├── board.lua            # Interactive 8x8 board view (incl. Chess960 Rook castling clicks), drag-drop & arrows
 │       └── palette.lua          # Ctrl+K Command Palette ("Find a command")
 ├── assets/
 │   └── pieces/                  # 12 transparent 128x128 Staunton piece PNGs (wK..bP)
@@ -70,7 +77,7 @@ chess-rblx/
 ├── mods/
 │   ├── registry.lua             # Runtime registry for themes & PST weight profiles
 │   ├── themes.lua               # 12 themes (Slate, Wood, Emerald, Midnight, Chess.com, Lichess, Nord, Dracula, Sakura, Marble, Neon, Terracotta)
-│   └── weights.lua              # 8 PST profiles (Balanced, Aggressive, Positional, Endgame, Tal Chaos, Petrosian, Morphy Romantic, Iron Endgame)
+│   └── weights.lua              # 9 PST profiles (Balanced, Aggressive, Positional, Endgame, Tal Chaos, Petrosian, Fischer Classical, Morphy Romantic, Iron Endgame)
 ├── tools/
 │   ├── bundle.lua               # Deterministic single-file bundler -> dist/chess.lua
 │   ├── uci_engine.lua           # Standard UCI protocol wrapper for Stockfish & GUIs
@@ -78,10 +85,13 @@ chess-rblx/
 │   ├── arena.lua                # Headless tactical suite & self-play SPRT Elo gauntlet
 │   └── train_stockfish.py       # Stockfish-labeled Texel Adam trainer & UCI match runner
 ├── test/
-│   └── run.lua                  # Headless Perft, Zobrist, FEN/PGN, search, UI & bundle suite
+│   └── run.lua                  # Headless Perft, Zobrist, Chess960, FEN/PGN, search, Online Queue, Fair-Play & UI suite
 ├── examples/
+│   ├── cloudflare_worker/
+│   │   ├── worker.js            # Zero-cost Cloudflare Worker + D1 global matchmaking & 2P relay
+│   │   └── README.md            # Free Cloudflare Dashboard setup & D1 binding guide
 │   ├── relay_server/
-│   │   └── server.py            # Zero-dependency Python 3 2P relay server (PC & Termux)
+│   │   └── server.py            # Zero-dependency Python 3 matchmaking & 2P relay server (PC & Termux)
 │   └── embedding/
 │       ├── host_script.lua      # Roblox LocalScript / getgenv() embedding example
 │       └── headless_bot.lua     # Standalone headless Luau/Lua engine example
@@ -90,11 +100,16 @@ chess-rblx/
     └── chess.manifest.json      # Module hashes & source line mapping
 ```
 
-## 2-Player Relay Quickstart (Cloudflare Quick Tunnel & Termux)
+## Online Auto-Matchmaking & 2-Player Relay Quickstart
 
-The fastest way to play 2-player online without port forwarding is the bundled Python relay + **Cloudflare Quick Tunnels (`cloudflared`)** — see [docs/RELAY_TUTORIAL.md](docs/RELAY_TUTORIAL.md) for the full guide.
+**Instant Global Matchmaking (Zero Setup):**
+Click **`Online`** directly in the `Play` sidebar (or press **`Ctrl+K` → `Find Online Match`**). **Chess.rblx** comes pre-configured with a free global Cloudflare Worker + D1 matchmaking relay (`https://chess-rblx.tazgamerz7867.workers.dev`):
+- **Random pairing & side assignment:** Automatically assigns White vs Black, flips Black's board, and shares the exact Chess960 seed & clock (`5+3`, `10+5`, `15+10`, etc.).
+- **Strict Fair-Play Anti-Cheat:** From the instant you join the queue through match completion, the **Eval Bar**, **Hint**, **Analyze**, **Undo**, Coach tools, and **Learn / Openings / Train / Review** tabs are automatically **hidden (`Visible = false`) and locked** — unlocking cleanly on Checkmate, Draw, Flag, or Resign so both players can immediately run **`Analyze Game`**.
 
-**PC / Mac / Linux:**
+Want to host your own private Cloudflare Worker or local Python relay? See **[examples/cloudflare_worker/README.md](examples/cloudflare_worker/README.md)** and **[docs/RELAY_TUTORIAL.md](docs/RELAY_TUTORIAL.md)**:
+
+**PC / Mac / Linux (Self-Hosted Tunnel):**
 ```bash
 python3 examples/relay_server/server.py --port 8080
 cloudflared tunnel --url http://localhost:8080
@@ -107,12 +122,6 @@ git clone https://github.com/TheStrongestOfTomorrow/chess-rblx.git && cd chess-r
 python examples/relay_server/server.py --port 8080 &
 cloudflared tunnel --url http://localhost:8080
 ```
-
-Copy the printed `https://*.trycloudflare.com` URL (valid as long as the terminal stays open), then on both Roblox clients open **`Ctrl+K`**:
-1. **`Relay: Configure Relay Server URL...`** → paste the tunnel URL (auto-saved to `vault.dat`).
-2. **`Relay: Set Relay Room ID...`** → enter the same room name (e.g., `match-1`).
-3. **`Relay: Set Relay Player ID...`** → `white` on White, `black` on Black (plus `Swap Player Side` on Black).
-4. **`Relay: Switch to 2-Player Relay Mode`** → moves automatically send and auto-poll!
 
 *(Testing two clients on the same device? Use **`Relay: Use Local File Relay (writefile/readfile)`** — no server required.)*
 
@@ -156,7 +165,7 @@ local sdk = loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrong
 })
 ```
 
-Available SDK methods: `sdk.Search(fenOrPos, opts)`, `sdk.Analyze(fenOrPos, opts)`, `sdk.DetectOpening(moves, startFEN, uptoPly)`, `sdk.GetProfile()`, `sdk.StartDailyPuzzle()`, `sdk.PickAdaptivePuzzle(themeFilter)`, `sdk.GetThemeStats()`, `sdk.EndgameCoach(fenOrPos)`, `sdk.ExportAnnotatedPGN(moves, startFEN, reviewData, result)`, `sdk.StartVariant(id, seed)`, `sdk.Rematch(swapColors)`, `sdk.ToggleThreatScanner(flag)`, `sdk.ExploreOpenings(fenOrPos, limit)`, `sdk.GetPositionalReport(fenOrPos)`, `sdk.EnterBoardEditor(fromCurrent)`, `sdk.ExitBoardEditor(applyToGame)`, `sdk.EditorPlacePiece(sqOrName, pieceCode)`, `sdk.StartStudy(idOrIdx)`, `sdk.StepStudy(delta)`, `sdk.SaveStudyChapter(title)`, `sdk.StartGauntletMatch(stageIdx)`, `sdk.GetGauntletStatus()`, `sdk.ToggleBlunderGuard(flag)`, `sdk.SetPreset(id)`, `sdk.SetBot(idOrIdx)`, `sdk.CycleBot(delta)`, `sdk.SetBotName(customName)`, `sdk.GetBotChat()`, `sdk.SetCoach(idOrIdx)`, `sdk.CycleCoach(delta)`, `sdk.SetCoachName(customName)`, `sdk.GetCoachChat()`, `sdk.AskCoach(question)`, `sdk.TellJoke()`, `sdk.ChallengeCoach(coachIdOrIdx)`, `sdk.GetCareerStats()`, `sdk.ToggleBotChat(flag)`, `sdk.SendChat(text, quickId)`, `sdk.PollChat()`, `sdk.GetChatHistory()`, `sdk.SetTheme(id)`, `sdk.SetWeights(id)`, `sdk.FlipSide()`, `sdk.ToggleAnalysis()`, `sdk.ImportFEN(fen)`, `sdk.ImportPGN(pgn)`, `sdk.ExportPGN(game)`, `sdk.ToggleFullscreen(flag)`, `sdk.Toggle()`, `sdk.Unload()`.
+Available SDK methods: `sdk.Search(fenOrPos, opts)`, `sdk.Analyze(fenOrPos, opts)`, `sdk.DetectOpening(moves, startFEN, uptoPly)`, `sdk.GetProfile()`, `sdk.StartDailyPuzzle()`, `sdk.PickAdaptivePuzzle(themeFilter)`, `sdk.GetThemeStats()`, `sdk.EndgameCoach(fenOrPos)`, `sdk.ExportAnnotatedPGN(moves, startFEN, reviewData, result)`, `sdk.StartVariant(id, seed)`, `sdk.StartBobbyFischerMode(seed)`, `sdk.JoinOnlineQueue(opts)`, `sdk.CancelOnlineQueue(silent)`, `sdk.PollOnlineQueueOnce()`, `sdk.Rematch(swapColors)`, `sdk.ToggleThreatScanner(flag)`, `sdk.ExploreOpenings(fenOrPos, limit)`, `sdk.GetPositionalReport(fenOrPos)`, `sdk.EnterBoardEditor(fromCurrent)`, `sdk.ExitBoardEditor(applyToGame)`, `sdk.EditorPlacePiece(sqOrName, pieceCode)`, `sdk.StartStudy(idOrIdx)`, `sdk.StepStudy(delta)`, `sdk.SaveStudyChapter(title)`, `sdk.StartGauntletMatch(stageIdx)`, `sdk.GetGauntletStatus()`, `sdk.ToggleBlunderGuard(flag)`, `sdk.SetPreset(id)`, `sdk.SetBot(idOrIdx)`, `sdk.CycleBot(delta)`, `sdk.SetBotName(customName)`, `sdk.GetBotChat()`, `sdk.SetCoach(idOrIdx)`, `sdk.CycleCoach(delta)`, `sdk.SetCoachName(customName)`, `sdk.GetCoachChat()`, `sdk.AskCoach(question)`, `sdk.TellJoke()`, `sdk.ChallengeCoach(coachIdOrIdx)`, `sdk.GetCareerStats()`, `sdk.ToggleBotChat(flag)`, `sdk.SendChat(text, quickId)`, `sdk.PollChat()`, `sdk.GetChatHistory()`, `sdk.SetTheme(id)`, `sdk.SetWeights(id)`, `sdk.FlipSide()`, `sdk.ToggleAnalysis()`, `sdk.ImportFEN(fen)`, `sdk.ImportPGN(pgn)`, `sdk.ExportPGN(game)`, `sdk.ToggleFullscreen(flag)`, `sdk.Toggle()`, `sdk.Unload()`.
 
 ## License
 
