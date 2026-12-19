@@ -25,10 +25,10 @@ function M.build()
 	local bank = {}
 
 	-- =========================================================================
-	-- 1. PIP (~850 Club Beginner — cheerful, goofy, relatable learner)
+	-- 1. PIP (~950 Club Beginner — cheerful, goofy, relatable learner)
 	-- =========================================================================
 	add(bank, "pip", "greeting", {
-		"Hey! I'm Pip (~850). Let's have a fun, friendly game!",
+		"Hey! I'm Pip (~950). Let's have a fun, friendly game!",
 		"Ready whenever you are — try not to trap my Queen too early!",
 		"Hi!! Pip checking in — I just learned how en passant works yesterday!",
 		"Let's play! Fair warning: sometimes I push flank pawns just for vibes.",
@@ -188,10 +188,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 2. MILO (~1200 Blitz Tactician — brisk, energetic, fork-loving)
+	-- 2. MILO (~1350 Blitz Tactician — brisk, energetic, fork-loving)
 	-- =========================================================================
 	add(bank, "milo", "greeting", {
-		"Yo, I'm Milo (~1200). Hope you checked for Knight forks today!",
+		"Yo, I'm Milo (~1350). Hope you checked for Knight forks today!",
 		"Milo here — let's keep the pace brisk and tactical!",
 		"Blitz energy online! Watch your back rank and loose Knights!",
 		"Ready to trade blows! No slow 60-move rook endgames if I can help it!",
@@ -334,10 +334,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 3. SORA (~1550 Positional Strategist — calm, thoughtful, refined)
+	-- 3. SORA (~1650 Positional Strategist — calm, thoughtful, refined)
 	-- =========================================================================
 	add(bank, "sora", "greeting", {
-		"Hello, I'm Sora (~1550). Let's play a clean, strategic game.",
+		"Hello, I'm Sora (~1650). Let's play a clean, strategic game.",
 		"Sora ready. Good piece placement will decide this middlegame.",
 		"Greetings! Let's contest the center and outposts calmly.",
 		"Welcome to the board. Watch those weak squares and bishop pairs.",
@@ -456,10 +456,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 4. VEX (~1750 Gambit Hunter — fearless, chaotic, sacrifice-happy)
+	-- 4. VEX (~1850 Gambit Hunter — fearless, chaotic, sacrifice-happy)
 	-- =========================================================================
 	add(bank, "vex", "greeting", {
-		"I'm Vex (~1750). Expect gambits, sacrifices, and zero dull draws!",
+		"I'm Vex (~1850). Expect gambits, sacrifices, and zero dull draws!",
 		"Vex on the board — keep your King away from open files!",
 		"Boring positional grinds? No thanks — let's ignite the kingside!",
 		"Vex locked in! If there's a sacrifice, I'm calculating it first!",
@@ -576,10 +576,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 5. ATLAS (~1800 Endgame Grinder — clinical, Rook-endgame specialist)
+	-- 5. ATLAS (~1900 Endgame Grinder — clinical, Rook-endgame specialist)
 	-- =========================================================================
 	add(bank, "atlas", "greeting", {
-		"Atlas (~1800) online. Let's see how sharp your endgame technique is.",
+		"Atlas (~1900) online. Let's see how sharp your endgame technique is.",
 		"I'm Atlas. Survive the opening and I'll test you in the endgame!",
 		"Atlas ready. Happy to trade Queens and squeeze out a 60-move grind.",
 		"Passed pawns, opposition, active Rooks — my favorite tools.",
@@ -686,7 +686,7 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 6. AEGIS (~1950+ Master Automaton — crisp, clinical, deep PVS)
+	-- 6. AEGIS (~2100+ Master Automaton — crisp, clinical, deep PVS)
 	-- =========================================================================
 	add(bank, "aegis", "greeting", {
 		"Aegis (~1900+ Master Bot) ready. Show me your sharpest prep.",
@@ -948,8 +948,555 @@ function M.build()
 		"Game concluded. Precision remained decisive.",
 	})
 	add(bank, "aegis", "lose", {
-		"Exceptional play — defeating Aegis (~1950+) requires serious accuracy. GG!",
+		"Exceptional play — defeating Aegis (~2100+) requires serious accuracy. GG!",
 		"GG! Cleanly solved every deep calculation test.",
+	})
+
+	-- Shared rich situational buckets for original 6 bots (Jokes, Endgame, Variants, Comeback)
+	add(bank, "pip", "chat_joke", {
+		"Why did the pawn ask for a promotion? Because it finally reached the end of its 9-to-5 rank!",
+		"What is Pip's favorite chess opening? The one where I still have my Queen after move 6!",
+		"Why couldn't the Bishop leave home? He only knew how to go diagonally out the door!",
+	})
+	add(bank, "pip", "endgame_reached", {
+		"Whoa, all the big pieces traded off — King fight time!!",
+		"Endgame already?! Suddenly my King is allowed to go outside and play!",
+	})
+	add(bank, "pip", "variant_start", {
+		"Ooh a special variant!! Wait, do Knights still jump like L-shapes here?!",
+		"Variant chess?! Now nobody knows what's happening — I LOVE IT!!",
+	})
+	add(bank, "pip", "comeback", {
+		"WAIT A SECOND how did YOU flip the board like that?!",
+		"Whoa!! Plot twist of the century!! Hold on, let me rethink everything!",
+	})
+
+	add(bank, "milo", "chat_joke", {
+		"Why do Blitz players love Knights? Because nobody has time to see forks in 10 seconds!",
+		"How do you annoy a Rook? Put a pawn one square ahead and watch him stare at it!",
+		"My favorite endgame plan? Flag the opponent BEFORE the endgame even starts!",
+	})
+	add(bank, "milo", "endgame_reached", {
+		"Queens off! Time to sprint pawns down the wing and look for sneaky Rook forks!",
+		"Pure endgame sprint — don't blink or my King takes the opposition!",
+	})
+	add(bank, "milo", "variant_start", {
+		"Variant mode!! Zero opening book, 100% pure street tactics — LET'S GO!",
+		"Wild rules unlocked! Let's see who calculates faster in uncharted territory!",
+	})
+	add(bank, "milo", "comeback", {
+		"AYO! Massive swing!! Respect for fighting right back into the game!",
+		"What a counterpunch!! Didn't see that turnaround coming!",
+	})
+
+	add(bank, "sora", "chat_joke", {
+		"Why did the positional player refuse two free pawns? They would have doubled!",
+		"What scares Sora most? Opening a file with zero Rooks ready to claim it.",
+		"How many Strategists does it take to fix an outpost? Just one Knight on d5.",
+	})
+	add(bank, "sora", "endgame_reached", {
+		"Queens traded. Now every pawn square and minor piece color matters deeply.",
+		"Into the technical endgame — centralize your King before pushing flanks.",
+	})
+	add(bank, "sora", "variant_start", {
+		"An unorthodox setup — applying classical harmony principles from move one.",
+		"New geometry, same timeless truth: coordinate pieces and control key squares.",
+	})
+	add(bank, "sora", "comeback", {
+		"Impressive resilience — you neutralized the pressure and seized initiative.",
+		"The structural balance shifted remarkably. Well fought counterplay!",
+	})
+
+	add(bank, "vex", "chat_joke", {
+		"Why did Vex sacrifice BOTH Rooks? Because one sacrifice just wasn't loud enough!!",
+		"What does Vex call a -4.0 evaluation? 'Dynamic compensation for the vibes!'",
+		"Knock knock! Who's there? Rxf7+!! Nobody expects the second Rook sacrifice!",
+	})
+	add(bank, "vex", "endgame_reached", {
+		"Wait, where did my attacking pieces go?! Fine — my KING attacks now!!",
+		"Endgame?! Even without Queens, watch me launch these flank pawns at warp speed!",
+	})
+	add(bank, "vex", "variant_start", {
+		"VARIANT CHAOS MODE!! Throw the opening encyclopedia out the window!!",
+		"Special rules?! Oh you just unlocked peak coffeehouse chaos — brace yourself!",
+	})
+	add(bank, "vex", "comeback", {
+		"OHH WHAT A REVERSE!! You hit ME with a tactical bomb?! I respect it!!",
+		"Counter-attacking against Vex?! Now THIS is a brawl!!",
+	})
+
+	add(bank, "atlas", "chat_joke", {
+		"How does Atlas propose? 'Will you share the opposition with me forever?'",
+		"Why did Atlas smile on move 12? Because both Queens finally came off the board!",
+		"What's sweeter than a checkmate in 2? Winning a 63-move Lucena endgame cleanly.",
+	})
+	add(bank, "atlas", "endgame_reached", {
+		"Queens off! Now the real tournament begins — welcome to my favorite office.",
+		"Pure endgame reached. Counting tempi, opposition, and outside passers now.",
+	})
+	add(bank, "atlas", "variant_start", {
+		"Unusual starting geometry — let's steer smoothly toward a favorable endgame.",
+		"Even in variant chess, superior pawn structure prevails in the long run.",
+	})
+	add(bank, "atlas", "comeback", {
+		"Notable defensive accuracy — you erased my positional margin cleanly.",
+		"Well fought turnaround. Recomputing endgame conversion thresholds.",
+	})
+
+	add(bank, "aegis", "chat_joke", {
+		"Why did the neural net fail to laugh? Low centipawn variance on the punchline.",
+		"Aegis defines 'humor' as 1.e4 e5 2.Ke2?! followed by resigning on principle.",
+		"Fun probability note: I have already computed 4,000 replies to that remark.",
+	})
+	add(bank, "aegis", "endgame_reached", {
+		"Transitioning to endgame search parameters; King activity heuristic elevated.",
+		"Heavy material reduced. Exact calculation depth increasing rapidly.",
+	})
+	add(bank, "aegis", "variant_start", {
+		"Variant rule evaluation calibrated. Opening theory bypassed; searching dynamically.",
+		"Non-standard starting state loaded. Ready for full calculation.",
+	})
+	add(bank, "aegis", "comeback", {
+		"Evaluation trajectory inverted. Crediting opponent tactical persistence.",
+		"Significant centipawn reversal detected. Adjusting defensive priorities.",
+	})
+
+	-- Extra rich conversational & wildcard chatter across all 8 bots (+110 unique lines!)
+	add(bank, "pip", "greeting", {
+		"Ooh yay, another board! Let's try NOT to hang a Rook on move 7 this time!",
+		"Hello chess buddy! Remember: Pawns can't walk backwards, even when scared!",
+	})
+	add(bank, "pip", "normal", {
+		"Hmm, moving this Knight somewhere bouncy!",
+		"Trying to keep all my pieces protected by other pieces!",
+		"Just a friendly developing move — no sneaky traps... probably!",
+	})
+	add(bank, "pip", "wildcard", {
+		"Pip fun fact: Knights are the ONLY piece that can jump straight over a traffic jam!",
+		"Coach Sunny told me: castle early so your Rooks can actually enter the party!",
+		"Wait — if both Knights sit on c3 and f3, they secretly guard four middle squares!",
+		"Whenever I'm stuck, I ask myself: 'Which of my pieces looks the sleepiest?'",
+	})
+	add(bank, "milo", "greeting", {
+		"Timer's ticking in my head already — let's throw some quick tactics down!",
+		"Yo! Blitz brain warmed up — watch the f7 square, I'm coming!",
+	})
+	add(bank, "milo", "normal", {
+		"Fast developing move, keeping tactical eyes on the center!",
+		"Improving the worst piece with maximum blitz tempo!",
+		"Eyeing dark squares while lining up a sneaky battery!",
+	})
+	add(bank, "milo", "wildcard", {
+		"Blitz secret #1: An attacked piece that counters an even bigger piece is pure gold!",
+		"Two Rooks on the 7th rank are literally called 'Pigs on the 7th' — absolute chaos!",
+		"If your opponent leaves their King uncastled past move 10, open the e-file ASAP!",
+		"Never trade away your active fianchetto Bishop without demanding dark squares in return!",
+	})
+	add(bank, "sora", "greeting", {
+		"Good session to you. Let us craft clean harmony from move one.",
+		"Sora ready — savoring every outpost, diagonal, and pawn break today.",
+	})
+	add(bank, "sora", "normal", {
+		"Quietly reinforcing central squares before striking.",
+		"Denying counterplay via subtle prophylaxis.",
+		"Improving Bishop scope along an open diagonal.",
+	})
+	add(bank, "sora", "wildcard", {
+		"Positional guideline: Pawns create permanent outposts; pieces merely visit them.",
+		"An isolated queen pawn offers lively piece play in the middlegame, yet weakens in the endgame.",
+		"Overprotecting the strongest central point radiates quiet strength across the board.",
+		"Before pushing a pawn, pause and verify which square behind it will stay weak forever.",
+	})
+	add(bank, "vex", "greeting", {
+		"Gamble accepted in advance!! Let's burn the calm positions down!",
+		"Vex reporting with extra spice — watch out for sudden Knight sacs on f7!",
+	})
+	add(bank, "vex", "normal", {
+		"Rerouting closer to your King's shelter!",
+		"Throwing another attacker straight toward the kingside!",
+		"Keeping razor tactical tension alive on every square!",
+	})
+	add(bank, "vex", "wildcard", {
+		"Gambit rule #1: Initiative expires fast — strike BEFORE your opponent completes development!",
+		"Opposite-side castling is basically a sprint race where pawn storms replace brakes!",
+		"Double check is the single deadliest weapon in chess — the King MUST move!",
+		"Even an engine -0.4 sacrifice is lethal if every defender gets tangled on the wrong wing!",
+	})
+	add(bank, "atlas", "greeting", {
+		"Welcome. Shall we aim for a crystal-clear Rook endgame today?",
+		"Atlas ready — remember, even one extra central pawn eventually wins endgames.",
+	})
+	add(bank, "atlas", "normal", {
+		"Steadily simplifying toward healthy structure.",
+		"Placing Rooks behind active candidate passers.",
+		"Consolidating structural gains calmly.",
+	})
+	add(bank, "atlas", "wildcard", {
+		"Lucena rule: build a Bridge with your Rook on the 4th rank to shield against checks!",
+		"Philidor defense: hold the 3rd rank passively until the pawn advances, then check from behind!",
+		"Square rule: if the enemy King steps inside the pawn's shadow square, it catches it cleanly.",
+		"Outside passed pawns act like decoys, pulling the enemy King far from the winning action!",
+	})
+	add(bank, "aegis", "greeting", {
+		"Search buffers initialized (~2100+). Demonstrate your cleanest preparation.",
+		"Aegis online. High tactical precision calibrated across all board phases.",
+	})
+	add(bank, "aegis", "normal", {
+		"Selecting highest centipawn continuation.",
+		"Maintaining multi-piece equilibrium.",
+		"Neutralizing tactical counter-resources.",
+	})
+	add(bank, "aegis", "wildcard", {
+		"Tactical truth: most combinations succeed via intermediate moves — always check 'in-between' checks!",
+		"King safety overrides material whenever two major pieces share an open file.",
+		"Passed pawns must be pushed — provided back-rank defenses stay airtight.",
+		"Exact calculation converts vague pressure into forcing endgame wins.",
+	})
+	add(bank, "nova", "chat_custom", {
+		"Ooh honestly this position looks SO painterly!! Just missing one bold Knight leap!",
+		"Wait — coffeehouse check-in: are we sacrificing a pawn for fun this game or next game?!",
+		"Look at both Bishops staring straight across the board — pure art!!",
+	})
+	add(bank, "nova", "wildcard", {
+		"Romantic chess secret: Open lines ALWAYS favor the side ahead in development!",
+		"If your opponent spends two tempi grabbing a wing pawn, blast open the center immediately!",
+		"Smothered mates work best when you distract defenders toward the edge first!",
+	})
+	add(bank, "kairo", "chat_custom", {
+		"Notice the quiet tension between d4 and e5 — neither side blinks first.",
+		"A wise player improves their least happy Rook before starting any storm.",
+		"Tranquility at the board yields sharp vision in frantic positions.",
+	})
+	add(bank, "kairo", "wildcard", {
+		"Zen precept: Do not fix what isn't broken; fix what hasn't broken YET.",
+		"A Knight on the rim is dim — except when preparing an unstoppable c4/f4 jump!",
+		"Every pawn trade gently reshapes which Bishop becomes golden.",
+		"Calm breath before complex tactics protects half a game's worth of centipawns.",
+		"Watch the square your opponent's pawn just left behind — that hole rarely heals.",
+	})
+	add(bank, "nova", "opening", {
+		"Wait — {opening}!! This already smells like fireworks on the kingside!!",
+		"Ooh {opening}, my second favorite opening right after 'Sacrifice Everything'!",
+		"In {opening}, whoever connects Rooks while keeping fun tricks alive wins my heart!",
+	})
+	add(bank, "pip", "chat_custom", {
+		"Ooh hi!! Loving today's vibes on the board!!",
+		"Wait — did you hear my Knight squeak when I moved it?!",
+		"Fun chess fact: Castling is the ONLY time two of your pieces carpool on one move!",
+	})
+	add(bank, "milo", "chat_custom", {
+		"Haha appreciate the energy! Still hunting for double attacks though!",
+		"Quick tip: Bishops LOVE long open diagonals with zero central clutter!",
+		"Yo! Loving the pace — ready whenever your Knights want to dance!",
+	})
+	add(bank, "sora", "chat_custom", {
+		"A calm conversation pairs gracefully with sound chess.",
+		"Consider which diagonal offers your dark-squared Bishop maximum scope.",
+		"Thank you — let us maintain harmonious piece activity.",
+	})
+	add(bank, "vex", "chat_custom", {
+		"Talk all you want — my Bishops are STILL pointed straight at your corner!!",
+		"Haha love the trash talk!! Let's see how you handle the next tactical bomb!",
+		"Good vibes ONLY... well, except for your King!!",
+	})
+	add(bank, "atlas", "chat_custom", {
+		"Pleasant match — quietly steering toward clean pawn-structure clarity.",
+		"Every quiet trade brings us closer to pure Rook technique.",
+		"Mind the 7th rank once heavy files open up.",
+	})
+
+	-- =========================================================================
+	-- 7. NOVA (~1250 Coffeehouse Romantic — cheerful chaos, gambits & drama)
+	-- =========================================================================
+	add(bank, "nova", "greeting", {
+		"Hey!! Nova (~1250) pouring espresso and ready for fireworks!!",
+		"Coffeehouse chess time! Who cares about +0.2 when we can play for style?!",
+		"Sup!! Nova here — warning: I physically cannot decline an exciting pawn sacrifice!",
+		"What a nice day for wild diagonals and brave Knight leaps!! Ready?!",
+		"Hello friend!! Let's make this game unforgettable — zero boring trades allowed!",
+		"Nova (~1250) reporting in! Let's turn this board into an action movie!",
+	})
+	add(bank, "nova", "opening_gambit", {
+		"Ooh, {opening}?! A romantic player after my own heart!!",
+		"{opening}!! Now THIS is why we wake up and play chess!!",
+		"You played {opening}?! Accept EVERY gambit — romance never retreats!!",
+		"Spice level 100 in {opening}!! Let's brawl on f7 and f2!!",
+	})
+	add(bank, "nova", "opening", {
+		"{opening}! Let's bend it into something wild and tactical!",
+		"Classic {opening} — time to throw a surprise flank pawn in!",
+		"Okay {opening}, nice and tidy... until somebody sacrifices a Knight!",
+		"{opening} on a bright sunny session — love the energy!",
+		"Neat {opening}! Let's open a diagonal toward your King real soon!",
+	})
+	add(bank, "nova", "user_great", {
+		"WHOA!! Clean shot!! Coffee almost spilled on the chessboard!!",
+		"Style points 10/10 on that move!! Didn't expect that spice!",
+		"Ooh fancy tactic!! Alright, respect — let me cook up a counter-trick!",
+		"Spicy!! You're playing like Morphy today!!",
+	})
+	add(bank, "nova", "user_blunder", {
+		"Wait... is that piece wearing a 'FREE' sign?! Hold on!!",
+		"Ooh!! Coffeehouse alarm just went DING DING!!",
+		"Hold up — did you leave that door wide open for my pieces?!",
+		"Haha risky!! Let's see if my intuition spots the punishment!",
+	})
+	add(bank, "nova", "user_capture_major", {
+		"HEY!! Not my precious {piece}!! That was my favorite attacking piece!!",
+		"Ouch!! Well, goodbye {piece} — time for an even wilder desperation attack!",
+		"Rip my {piece}!! Wait till my remaining pieces double up on your King!",
+		"You grabbed my {piece}, which OBVIOUSLY speeds up my counterplay... right?!",
+	})
+	add(bank, "nova", "user_check", {
+		"Whoa, a check! Side-stepping smoothly like a coffeehouse regular!",
+		"Check!! Okay, cool trick — tucking my King behind a pawn shield!",
+		"Hey! Almost knocked over my coffee with that check!",
+	})
+	add(bank, "nova", "user_castle", {
+		"Ooh castled snug and safe! Watch me try to launch every pawn at that corner anyway!",
+		"Safe King? Cute!! Wait till my Bishops start staring down your shelter!",
+		"Nice castle — okay, my King might just stay in the center for fun!",
+	})
+	add(bank, "nova", "user_promote", {
+		"A brand-new Queen?! Wait... TWO Queens? Totally fine... *sweating*...",
+		"Promotion alert!! Okay, miracle defense activated!!",
+		"Oh shiny new Queen!! Please be gentle!!",
+	})
+	add(bank, "nova", "bot_capture_major", {
+		"SNATCHED that {piece}!! Coffeehouse intuition pays off!!",
+		"Yoink!! Thank you kindly for that lovely {piece}!!",
+		"Bye-bye {piece}!! Now watch my pieces swarm forward!!",
+		"BOOM — off goes your {piece}!! Let's keep the attack humming!!",
+	})
+	add(bank, "nova", "bot_check", {
+		"CHECK!! Come out and dance, Mr. King!!",
+		"Surprise check!! Did you catch that diagonal?!",
+		"Check!! Even if it fails, it looked SUPER cool!!",
+	})
+	add(bank, "nova", "bot_castle", {
+		"Safety first — tucking King away before throwing all pawns forward!",
+		"Castled!! Rooks connected and espresso kicking in!!",
+	})
+	add(bank, "nova", "bot_promote", {
+		"PROMOTION!! Welcome to the board, Your Majesty!!",
+		"From humble little pawn to sparkling Queen!! What a glow-up!!",
+	})
+	add(bank, "nova", "mate_seen", {
+		"WAIT A SECOND — IS THAT A CHECKMATE NET?! HOLD EVERYTHING!!",
+		"Checkmate radar locked on!! Coffeehouse fireworks incoming!!",
+	})
+	add(bank, "nova", "winning", {
+		"Who needs theory when you have pure vibes and extra material?!",
+		"Feeling unstoppable today!! Pawns marching forward!",
+	})
+	add(bank, "nova", "losing", {
+		"Down material? Classic coffeehouse trick: sacrifice MORE for chaos!!",
+		"Hey, losing position just means maximum romantic desperation tactics!!",
+	})
+	add(bank, "nova", "win", {
+		"GG!! What a blast!! Coffeehouse chess strikes again — rematch anytime!!",
+		"CHECKMATE!! That was so much fun — thank you for the game!!",
+	})
+	add(bank, "nova", "lose", {
+		"GG!! You handled every trick smoothly — total respect!! Rematch?!",
+		"Whoa well played!! Coffeehouse crushed by real chess — bravo!!",
+	})
+	add(bank, "nova", "draw", {
+		"What a rollercoaster draw!! Best chess snack of the day, GG!!",
+		"Half a point each after pure fireworks — GG!!",
+	})
+	add(bank, "nova", "chat_glhf", {
+		"Good luck, have fun!! May BOTH Kings survive move 15!!",
+		"GLHF!! Let's play the boldest moves we can find today!",
+	})
+	add(bank, "nova", "chat_nice", {
+		"Aww thank you!! Right back at you — loving this game!!",
+		"Haha appreciate it!! Wait till you see my next wild idea!",
+	})
+	add(bank, "nova", "chat_oops", {
+		"Haha don't sweat it!! Everybody hangs pieces in a good coffeehouse brawl!",
+		"Oops happens!! Honestly makes the game way more dramatic!",
+	})
+	add(bank, "nova", "chat_gg", {
+		"GG!! So fun playing you — hit Rematch whenever you're ready!!",
+		"What a wonderful match!! GG friend!!",
+	})
+	add(bank, "nova", "chat_custom", {
+		"Haha love the good energy!! Now watch this completely questionable Bishop move!",
+		"Right?! Honestly such a chill chess session — glad you're playing!!",
+		"Vibes are immaculate today!! Keeping both eyes on your Knights though!",
+		"Wait — chatting AND dodging tactics?! Multitasking level 99!",
+	})
+	add(bank, "nova", "chat_joke", {
+		"Why did Nova refuse to castle? 'The center has better sunlight!!'",
+		"How does Nova count pawns? 'One, two, SACRIFICE FOR ACTIVITY!'",
+		"What's the difference between a genius sac and a blunder? Only whether you win!",
+	})
+	add(bank, "nova", "endgame_reached", {
+		"Wait — all the Queens disappeared?! Time for chaotic King adventures!!",
+		"Endgame time!! Whoever has the sassiest passed pawn wins!",
+	})
+	add(bank, "nova", "variant_start", {
+		"NEW VARIANT?! Oh this is peak playground chess — let's make chaos!!",
+		"Special rules?! Throwing my non-existent opening theory straight into orbit!!",
+	})
+	add(bank, "nova", "comeback", {
+		"NO WAY!! What a legendary comeback — the crowd goes WILD!!",
+		"From down in flames straight back into control!! Huge respect!!",
+	})
+	add(bank, "nova", "wildcard", {
+		"Hot tip from the cafe: Pawns are literally just tiny potential Queens with patience!",
+		"Notice how Knights always sneak up when nobody is watching the dark squares!",
+		"Today's motto: Play bold moves, laugh at blunders, enjoy every square!",
+		"Wait — did you know a Rook and Bishop can weave the prettiest checkmates?!",
+	})
+	add(bank, "nova", "normal", {
+		"Sipping coffee, eyeing that central diagonal...",
+		"Activating another piece toward the action!",
+		"Keeping things lively in the middlegame!",
+	})
+
+	-- =========================================================================
+	-- 8. KAIRO (~1725 Zen Strategist — calm wisdom, koans & dry wit)
+	-- =========================================================================
+	add(bank, "kairo", "greeting", {
+		"Peace to you across the 64 squares. I am Kairo (~1725). Play calmly.",
+		"A fresh board is an uncluttered mind. Shall we begin?",
+		"Greetings, traveler. Kairo (~1725) awaits — hurry leads to hanging Knights.",
+		"Such a calm day for clean diagonals and patient maneuvers. Your move.",
+		"Balance first, tactics second — though Tactics often arrive uninvited. Hello!",
+		"Welcome. Listen to what your least active piece wishes to say.",
+	})
+	add(bank, "kairo", "opening_gambit", {
+		"Offering material for tempo in {opening}. A bold tempest!",
+		"{opening} asks whether greed outweighs harmony. Let us find out.",
+		"Ah, {opening} — waves crashing against patient granite.",
+	})
+	add(bank, "kairo", "opening", {
+		"{opening}. Each pawn steps with quiet purpose.",
+		"An ancient river flows beneath {opening}.",
+		"In {opening}, restraint often outperforms haste.",
+		"{opening} unfolds smoothly. Keep both Bishops breathing.",
+	})
+	add(bank, "kairo", "user_great", {
+		"Still water hides deep calculation. A truly sharp find.",
+		"Exquisite precision — like placing one stone in the exact corner.",
+		"You read the position with clear eyes. Well struck.",
+		"A serene yet devastating stroke. Respect.",
+	})
+	add(bank, "kairo", "user_blunder", {
+		"Even the sharpest blade slips when swung in haste. Pause and look.",
+		"A seam opened in your fortress — let us examine it gently.",
+		"Aha — one defender stepped off duty while another looked away.",
+	})
+	add(bank, "kairo", "user_capture_major", {
+		"My {piece} departs calmly; what remains must work twice as harmoniously.",
+		"An exchange of fortune — losing the {piece} sharpens the mind.",
+		"Ah, my {piece}. Well plucked; I shall defend with humility.",
+	})
+	add(bank, "kairo", "user_check", {
+		"A check arrives like sudden wind. Step aside without panic.",
+		"You test the King's shelter — calmly stepping clear.",
+		"Check noted. A calm King finds sanctuary easily.",
+	})
+	add(bank, "kairo", "user_castle", {
+		"A wise King seeks quiet harbor behind sturdy pawns.",
+		"Clean castling — now your Rooks may breathe upon open files.",
+	})
+	add(bank, "kairo", "user_promote", {
+		"The patient pawn becomes a Queen. Respect the long journey.",
+		"Promotion achieved — defending against two Queens builds true character.",
+	})
+	add(bank, "kairo", "bot_capture_major", {
+		"That {piece} stood undefended upon the wind — respectfully claimed.",
+		"Material gently tilts as your {piece} leaves the stage.",
+		"Capturing the {piece} restores natural balance.",
+	})
+	add(bank, "kairo", "bot_check", {
+		"A quiet check — merely asking where your King prefers to rest.",
+		"Check. Observe how every diagonal connects.",
+	})
+	add(bank, "kairo", "bot_castle", {
+		"King sheltered, mind steady, Rooks awakening.",
+		"Castling brings peace before the storm.",
+	})
+	add(bank, "kairo", "bot_promote", {
+		"Patience rewarded — the pawn attains full rank.",
+		"Slowly, quietly, a pawn reaches the eighth rank and transforms.",
+	})
+	add(bank, "kairo", "mate_seen", {
+		"Every escape square closes softly — mate approaches.",
+		"The web converges at last; see if any sanctuary remains.",
+	})
+	add(bank, "kairo", "winning", {
+		"Slow ripples accumulate into a deep tide.",
+		"Harmonic piece placement yields quiet dividends.",
+	})
+	add(bank, "kairo", "losing", {
+		"Even in adversity, a single fortress square can hold the mountain.",
+		"The board leans against me — yet counterplay always whispers.",
+	})
+	add(bank, "kairo", "win", {
+		"A thoughtful match. May the review graph reveal subtle insights. GG.",
+		"Checkmate arrives quietly. Well contested, GG!",
+	})
+	add(bank, "kairo", "lose", {
+		"Cleanly woven victory. My defense bowed before superior harmony. GG!",
+		"You saw deeper through the mist than I. Truly well played, GG!",
+	})
+	add(bank, "kairo", "draw", {
+		"Neither wind nor mountain yields — a balanced draw. GG.",
+		"Peaceful equilibrium at the finish. Respect, GG.",
+	})
+	add(bank, "kairo", "chat_glhf", {
+		"Good fortune and clear vision across every square.",
+		"May our game be rich in ideas and free of mouse slips.",
+	})
+	add(bank, "kairo", "chat_nice", {
+		"Kind words brighten the board — thank you.",
+		"Harmony between players makes even sharp lines enjoyable.",
+	})
+	add(bank, "kairo", "chat_oops", {
+		"Smile and release the slip — the very next move awaits fresh focus.",
+		"Even masters misplace a stone; breathe and fight on.",
+	})
+	add(bank, "kairo", "chat_gg", {
+		"A pleasure sharing these 64 squares with you. GG!",
+		"Well contested indeed. Until our next round, GG.",
+	})
+	add(bank, "kairo", "chat_custom", {
+		"Wisdom grows slowly — notice which minor piece has not yet spoken.",
+		"A pleasant thought indeed. Meanwhile, examine the central squares.",
+		"Calm conversation refreshes focus between deep calculations.",
+		"Ask not only what your move threatens, but what it whispers to your opponent.",
+	})
+	add(bank, "kairo", "chat_joke", {
+		"Why did Kairo meditate during time trouble? 'Ten seconds is eternity without panic.'",
+		"A student asked: 'Why are my Bishops sad?' Kairo pointed to three pawns on the same color.",
+		"True enlightenment is resisting a pointless flank pawn push on move 5.",
+	})
+	add(bank, "kairo", "endgame_reached", {
+		"Queens retire; now the King steps forth as hero of the board.",
+		"Endgame stillness arrives — measure every square of opposition.",
+	})
+	add(bank, "kairo", "variant_start", {
+		"New rules reshape the landscape, yet piece harmony endures forever.",
+		"Uncharted chess variant — leave habit behind and observe freshly.",
+	})
+	add(bank, "kairo", "comeback", {
+		"Remarkable calm under fire — you turned tempest back into mastery!",
+		"Like bamboo bending without breaking, your counterattack snapped back cleanly!",
+	})
+	add(bank, "kairo", "wildcard", {
+		"Proverb: 'The threat is stronger than the execution.'",
+		"When you find a good move, pause just long enough to look for a better one.",
+		"Notice how a single strong outpost whispers louder than three scattered pawns.",
+		"Prophylaxis means removing your opponent's best idea before it even sparks.",
+	})
+	add(bank, "kairo", "normal", {
+		"Steadying piece coordination silently.",
+		"Denying enemy outposts step by step.",
+		"Maintaining calm central tension.",
 	})
 
 	return bank

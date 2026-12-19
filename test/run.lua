@@ -881,11 +881,13 @@ do
 	end
 	check("Ctrl+K unfiltered list shows all commands (>28) including AI ELO, Bots & Coaches", #palItems > 28 and hasBotDifficulty and hasBotCategory and hasCoachCategory)
 
-	-- Named AI Bots (Opponent ELOs) + Expert-Model Coaches (1950+ Personalities)
-	check("Engine.Bots exposes 6 opponent personalities mapped across presets",
-		Engine.Bots ~= nil and #Engine.Bots.list() == 6 and Engine.Bots.forPreset("intermediate").id == "sora" and Engine.Bots.forPreset("expert").id == "aegis")
-	check("Engine.Coaches exposes 4 personalities strictly backed by highest-rated expert (~1950+) model",
-		Engine.Coaches ~= nil and #Engine.Coaches.list() == 4 and Engine.Coaches.MODEL_PRESET == "expert" and Engine.Coaches.MODEL_ELO >= 1900)
+	-- Named AI Bots (Opponent ELOs) + Expert-Model Coaches (2100+ Personalities)
+	check("Engine.Bots exposes 8 opponent personalities mapped across presets",
+		Engine.Bots ~= nil and #Engine.Bots.list() == 8 and Engine.Bots.forPreset("intermediate").id == "sora" and Engine.Bots.forPreset("expert").id == "aegis"
+		and Engine.Bots.get("nova").elo == 1250 and Engine.Bots.get("kairo").elo == 1725)
+	check("Engine.Coaches exposes 5 personalities strictly backed by highest-rated expert (~2100+) model",
+		Engine.Coaches ~= nil and #Engine.Coaches.list() == 5 and Engine.Coaches.MODEL_PRESET == "expert" and Engine.Coaches.MODEL_ELO >= 2000
+		and Engine.Coaches.get("luna").name == "Luna")
 	local scholarPre = Engine.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 *")
 	local blunderPos = Engine.initialPosition()
 	for _, mv in ipairs(scholarPre.moves) do Engine.applyMove(blunderPos, mv) end
@@ -896,7 +898,7 @@ do
 	check("Expert Coach detects 3...Nf6?? blunder even when opponent bot is Beginner",
 		expertVerdict ~= nil and expertVerdict.modelPreset == "expert" and expertVerdict.classId == "blunder" and (expertVerdict.bestSAN == "Qe7" or expertVerdict.bestSAN == "g6"))
 	check("Engine.Coaches.comment formats tailored personality advice for move_eval/advice/chat/gameover",
-		#Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 850 }) > 5
+		#Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 950 }) > 5
 		and Engine.Coaches.comment("rex", "move_eval", { evalRes = expertVerdict, botName = "Pip" }):find("Nf6", 1, true) ~= nil
 		and #Engine.Coaches.comment("marco", "advice", { bestSAN = "Nf3", evalText = "+0.35", pvText = "Nf3 Nc6" }) > 5
 		and #Engine.Coaches.comment("nadia", "gameover", { playerWon = true, result = "1-0" }) > 5)
@@ -931,8 +933,8 @@ do
 				end
 			end
 		end
-		check("Dialogue bank exceeds 1,000+ genuinely unique responses across Coaches & Bots (total=" .. tostring(uniqTotal) .. ")",
-			coachTotal >= 700 and botTotal >= 500 and uniqTotal >= 1200 and minCoach >= 150 and minBot >= 70)
+		check("Dialogue bank exceeds 1,800+ genuinely unique responses across 5 Coaches & 8 Bots (total=" .. tostring(uniqTotal) .. ")",
+			coachTotal >= 900 and botTotal >= 750 and uniqTotal >= 1800 and minCoach >= 150 and minBot >= 70)
 
 		local allowedCoachVars = { name=true, vs=true, bot=true, played=true, best=true, pv=true, cpLoss=true, opening=true, reason=true, result=true, eval=true, tip=true, streak=true, ply=true }
 		local allowedBotVars = { name=true, opening=true, piece=true, result=true }
@@ -955,11 +957,21 @@ do
 				end
 			end
 		end
-		checkEq("All 1,276 Coach & Bot dialogue templates have valid known placeholders", badPlaceholders, 0)
+		check("New Coaches & Bots (Luna, Nova, Kairo) + situational buckets (joke, endgame_reached, variant_start, comeback) emit rich dialogue",
+			#Engine.Coaches.comment("luna", "joke", { botName = "Nova" }) > 5
+			and #Engine.Coaches.comment("sunny", "endgame_reached", { botName = "Kairo", evalText = "+1.25" }) > 5
+			and #Engine.Coaches.comment("marco", "comeback", { botName = "Vex", evalText = "+2.10" }) > 5
+			and #Engine.Coaches.comment("nadia", "variant_start", { botName = "Atlas" }) > 5
+			and #Engine.Bots.react("nova", "chat_joke", {}) > 5
+			and #Engine.Bots.react("kairo", "endgame_reached", {}) > 5
+			and #Engine.Bots.react("pip", "variant_start", {}) > 5
+			and #Engine.Bots.react("vex", "comeback", {}) > 5)
+
+		checkEq("All Coach & Bot dialogue templates have valid known placeholders", badPlaceholders, 0)
 
 		local greetSeen, greetUniq = {}, 0
 		for _ = 1, 10 do
-			local msg = Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 850 })
+			local msg = Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 950 })
 			if not greetSeen[msg] then greetSeen[msg] = true; greetUniq = greetUniq + 1 end
 		end
 		checkEq("Non-repeating rolling cursor yields 10 distinct Sunny greetings in a row", greetUniq, 10)
@@ -984,8 +996,8 @@ do
 	check("App mounts Coach Card with initial expert-model greeting",
 		app.getState().coach ~= nil and app.getState().coach.id == "sunny" and app.getState().coach.modelPreset == "expert" and #app.getState().coach.lastMessage > 5)
 	app.setBot("vex")
-	check("app.setBot('vex') updates opponent bot ELO (~1750) while keeping Coach brain expert",
-		app.getState().bot.id == "vex" and app.getState().bot.elo == 1750 and app.getState().coach.modelPreset == "expert")
+	check("app.setBot('vex') updates opponent bot ELO (~1850) while keeping Coach brain expert",
+		app.getState().bot.id == "vex" and app.getState().bot.elo == 1850 and app.getState().coach.modelPreset == "expert")
 	app.setCoach("marco")
 	checkEq("app.setCoach('marco') switches Coach personality to Tactical Drillmaster", app.getState().coach.id, "marco")
 	app.setCoachName("Sensei Marco")
@@ -1001,8 +1013,8 @@ do
 		return nil
 	end
 	local coachNameLabel = findByName(guiContainer, "BotNameLabel")
-	check("Coach Card BotNameLabel displays custom Coach name & 1950+ AI label",
-		coachNameLabel ~= nil and coachNameLabel.Text:find("Sensei Marco", 1, true) ~= nil and coachNameLabel.Text:find("1950+", 1, true) ~= nil)
+	check("Coach Card BotNameLabel displays custom Coach name & 2100+ AI label",
+		coachNameLabel ~= nil and coachNameLabel.Text:find("Sensei Marco", 1, true) ~= nil and coachNameLabel.Text:find("2100+", 1, true) ~= nil)
 	app.toggleBotChat(true)
 	checkEq("app.toggleBotChat(true) mutes Coach/Chat Card display", app.getState().coach.chatMuted, true)
 	app.toggleBotChat(false)
@@ -1017,15 +1029,17 @@ do
 		e2Btn.MouseButton1Click:Fire()
 		e4Btn.MouseButton1Click:Fire()
 	end
-	check("Playing 1. e4 against Pip (~850) grades move on Expert Coach (1950+) AND lets Pip reply with banter",
+	check("Playing 1. e4 against Pip (~950) grades move on Expert Coach (2100+) AND lets Pip reply with banter",
 		app.getState().moveCount >= 2 and app.getState().coach.lastEval ~= nil and app.getState().coach.lastEval.modelPreset == "expert"
 		and app.getState().coach.lastMessage ~= prePlayMsg and #tostring(app.getState().bot.lastBotLine or "") > 5)
 	local planBtn = findByName(gridPlay, "QuickChat_1")
 	local whyBtn = findByName(gridPlay, "QuickChat_2")
-	check("QuickChatRow mounts Plan? / Why? / Say... Coach chat controls", planBtn ~= nil and whyBtn ~= nil and findByName(gridPlay, "QuickChat_Say") ~= nil)
+	local jokeBtn = findByName(gridPlay, "QuickChat_5")
+	check("QuickChatRow mounts Plan? / Why? / Joke! / Say... Coach chat controls",
+		planBtn ~= nil and whyBtn ~= nil and jokeBtn ~= nil and findByName(gridPlay, "QuickChat_Say") ~= nil)
 	local prePlanMsg = app.getState().coach.lastMessage
 	planBtn.MouseButton1Click:Fire()
-	check("Clicking Plan? asks Expert Coach for concrete ~1950+ plan & PV line",
+	check("Clicking Plan? asks Expert Coach for concrete ~2100+ plan & PV line",
 		app.getState().coach.lastMessage ~= prePlanMsg and #app.getChatHistory() >= 2)
 	whyBtn.MouseButton1Click:Fire()
 	check("Clicking Why? gets Coach explanation for last rated move",
@@ -1036,9 +1050,44 @@ do
 		app.getState().coach.lastMessage ~= preResignMsg and #app.getState().coach.lastMessage > 5
 		and app.getCareerStats().botLosses >= 1)
 
-	-- Challenge Coach (~1950+ Boss Match) & win by checkmate -> tracks how many times you beat Coach!
+	-- Roadmap v4: Joke! button, Cycle Bot & Coach, Racing Kings / Knightmare / Pawn Storm, Rematch, 12 Themes, 8 Weights
+	local preJokeMsg = app.getState().coach.lastMessage
+	jokeBtn.MouseButton1Click:Fire()
+	check("Clicking Joke! triggers chess joke from Coach & Bot into chat log",
+		app.getState().coach.lastMessage ~= preJokeMsg and #tostring(app.getState().bot.lastBotLine or "") > 5)
+
+	app.setBot("pip")
+	app.setCoach("sunny")
+	local cycB = app.cycleBot(1)
+	local cycC = app.cycleCoach(1)
+	check("app.cycleBot & app.cycleCoach advance cleanly across 8 Bots & 5 Coaches",
+		cycB ~= nil and cycB.id == "nova" and cycC ~= nil and cycC.id == "marco")
+	app.setBot("pip")
+	app.setCoach("sunny")
+
+	local okVarRK = app.startVariant("racing_kings")
+	local rkPos = Engine.fromFEN("7K/8/8/8/8/8/k6R/qrbnNBRQ b - - 1 1")
+	local rkEnd, rkRes = Engine.Variants.checkOutcome(Engine.Variants.createState("racing_kings"), rkPos, Engine.WHITE, false)
+	check("Racing Kings variant starts legally with variant_start dialogue & awards Rank-8 King sprint win",
+		okVarRK == true and rkEnd == "racing_kings" and rkRes == "1-0"
+		and app.getState().variant.id == "racing_kings" and #app.getState().coach.lastMessage > 5)
+	local preRemSide = app.getState().humanSide
+	app.rematch(true)
+	check("app.rematch(true) swaps colors while preserving active variant",
+		app.getState().humanSide == -preRemSide and app.getState().variant.id == "racing_kings")
+	app.setBot("pip")
+	app.newGame()
+	if app.getState().humanSide == Engine.BLACK then app.swapSide() end
+
+	check("Variants (11), Themes (12 incl. neon/terracotta) & Weights (8 incl. morphy_romantic/iron_endgame) all load cleanly",
+		#Engine.Variants.list() == 11 and Engine.fromFEN(Engine.Variants.createState("knight_mare").fen) ~= nil
+		and Engine.fromFEN(Engine.Variants.createState("pawn_storm").fen) ~= nil
+		and #Mods.listThemes() >= 12 and Mods.getTheme("neon").id == "neon" and Mods.getTheme("terracotta").id == "terracotta"
+		and #Mods.listWeights() >= 8 and Mods.getWeights("morphy_romantic").id == "morphy_romantic" and Mods.getWeights("iron_endgame").id == "iron_endgame")
+
+	-- Challenge Coach (~2100+ Boss Match) & win by checkmate -> tracks how many times you beat Coach!
 	app.challengeCoach("rex")
-	checkEq("app.challengeCoach switches into 1950+ VS Coach Boss Match mode", app.getState().vsCoach, true)
+	checkEq("app.challengeCoach switches into 2100+ VS Coach Boss Match mode", app.getState().vsCoach, true)
 	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 *")
 	findByName(gridPlay, "h5").MouseButton1Click:Fire()
 	findByName(gridPlay, "f7").MouseButton1Click:Fire()
@@ -1501,9 +1550,9 @@ do
 				local parsedOp = bSdk.ImportPGN("1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 *")
 				local detOp = parsedOp and bSdk.DetectOpening(parsedOp.moves)
 				check("Bundled dist/chess.lua detects Sicilian Najdorf", detOp ~= nil and detOp.eco == "B90")
-				check("Bundled dist/chess.lua exposes 6 bots, 4 expert coaches, 1,200+ dialogue lines, 50 puzzles, 14 endgames, 20 lessons, 12 repertoire courses, 10 themes, 6 weights, studies, gauntlet, profile, variants, explorer & 300+ openings",
-					bSdk.Bots ~= nil and #bSdk.Bots.list() == 6 and bSdk.Bots.responseCount() >= 500
-					and bSdk.Coaches ~= nil and #bSdk.Coaches.list() == 4 and bSdk.Coaches.MODEL_PRESET == "expert" and bSdk.Coaches.responseCount() >= 700
+				check("Bundled dist/chess.lua exposes 8 bots, 5 expert coaches, 1,800+ dialogue lines, 50 puzzles, 14 endgames, 20 lessons, 12 repertoire courses, 11 variants, 12 themes, 8 weights, studies, gauntlet, profile, explorer & 300+ openings + Rematch/Cycle/TellJoke SDK",
+					bSdk.Bots ~= nil and #bSdk.Bots.list() == 8 and bSdk.Bots.responseCount() >= 750
+					and bSdk.Coaches ~= nil and #bSdk.Coaches.list() == 5 and bSdk.Coaches.MODEL_PRESET == "expert" and bSdk.Coaches.responseCount() >= 900
 					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 50 and #bSdk.Puzzles.listEndgames() >= 14
 					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 20
 					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 12
@@ -1511,8 +1560,10 @@ do
 					and bSdk.Engine.Trainer ~= nil
 					and bSdk.Gauntlet ~= nil and #bSdk.Gauntlet.STAGES == 7
 					and bSdk.Profile ~= nil and #bSdk.Profile.ACHIEVEMENTS == 20
-					and bSdk.Variants ~= nil and #bSdk.Variants.list() >= 8
-					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 10 and #bSdk.Mods.listWeights() >= 6
+					and bSdk.Variants ~= nil and #bSdk.Variants.list() == 11
+					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 12 and #bSdk.Mods.listWeights() >= 8
+					and type(bSdk.Rematch) == "function" and type(bSdk.CycleBot) == "function"
+					and type(bSdk.CycleCoach) == "function" and type(bSdk.TellJoke) == "function"
 					and #bSdk.ListOpenings() >= 300)
 				bSdk.Unload()
 			end

@@ -20,7 +20,7 @@ local BOTS = {
 	{
 		id = "pip",
 		name = "Pip",
-		elo = 850,
+		elo = 950,
 		preset = "beginner",
 		weights = "balanced",
 		gambitBook = false,
@@ -31,9 +31,22 @@ local BOTS = {
 		lines = LINE_BANK.pip,
 	},
 	{
+		id = "nova",
+		name = "Nova",
+		elo = 1250,
+		preset = "casual",
+		weights = "aggressive",
+		gambitBook = true,
+		badge = "N",
+		color = { 244, 114, 182 },
+		title = "Coffeehouse Romantic",
+		bio = "Cheerful cafe tactician who loves gambits, brave sacrifices, and lively game chatter!",
+		lines = LINE_BANK.nova,
+	},
+	{
 		id = "milo",
 		name = "Milo",
-		elo = 1200,
+		elo = 1350,
 		preset = "casual",
 		weights = "balanced",
 		gambitBook = false,
@@ -46,7 +59,7 @@ local BOTS = {
 	{
 		id = "sora",
 		name = "Sora",
-		elo = 1550,
+		elo = 1650,
 		preset = "intermediate",
 		weights = "positional",
 		gambitBook = false,
@@ -57,9 +70,22 @@ local BOTS = {
 		lines = LINE_BANK.sora,
 	},
 	{
+		id = "kairo",
+		name = "Kairo",
+		elo = 1725,
+		preset = "intermediate",
+		weights = "petrosian_fortress",
+		gambitBook = false,
+		badge = "K",
+		color = { 45, 212, 191 },
+		title = "Zen Strategist",
+		bio = "Philosophical master of calm prophylaxis, outposts, and serene dry humor.",
+		lines = LINE_BANK.kairo,
+	},
+	{
 		id = "vex",
 		name = "Vex",
-		elo = 1750,
+		elo = 1850,
 		preset = "strong",
 		weights = "aggressive",
 		gambitBook = true,
@@ -72,7 +98,7 @@ local BOTS = {
 	{
 		id = "atlas",
 		name = "Atlas",
-		elo = 1800,
+		elo = 1900,
 		preset = "strong",
 		weights = "endgame",
 		gambitBook = false,
@@ -85,14 +111,14 @@ local BOTS = {
 	{
 		id = "aegis",
 		name = "Aegis",
-		elo = 1950,
+		elo = 2100,
 		preset = "expert",
 		weights = "balanced",
 		gambitBook = false,
 		badge = "Ω",
 		color = { 208, 72, 82 },
 		title = "Grandmaster Engine",
-		bio = "Maximum-depth (~1950+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
+		bio = "Maximum-depth (~2100+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
 		lines = LINE_BANK.aegis,
 	},
 }
@@ -224,6 +250,11 @@ function M.react(botOrId, event, ctx)
 		return pickPool(bot, "wildcard", vars, seed), "wildcard"
 	end
 
+	if event == "endgame_reached" or event == "variant_start" or event == "comeback" or event == "joke" then
+		local bName = (event == "joke") and "chat_joke" or event
+		return pickPool(bot, bName, vars, seed), bName
+	end
+
 	if event == "gameover" then
 		local bucket = "draw"
 		if ctx.botWon == true then bucket = "win"
@@ -235,7 +266,9 @@ function M.react(botOrId, event, ctx)
 		local qid = tostring(ctx.quickId or ""):lower()
 		local low = tostring(ctx.text or ""):lower()
 		local bucket = "chat_custom"
-		if qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
+		if qid == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			bucket = "chat_joke"
+		elseif qid == "glhf" or low:find("good luck", 1, true) or low == "gl" or low == "glhf" then
 			bucket = "chat_glhf"
 		elseif qid == "nice" or low:find("nice", 1, true) or low:find("great", 1, true) or low:find("good move", 1, true) then
 			bucket = "chat_nice"

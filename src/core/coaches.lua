@@ -9,7 +9,7 @@ local CoachLines = require("src.core.coach_lines")
 local M = {}
 
 M.MODEL_PRESET = "expert"
-M.MODEL_ELO = 1950
+M.MODEL_ELO = 2100
 
 M.QUICK_CHATS = {
 	{ id = "ask_plan", short = "Plan?", text = "What's the best plan here?" },
@@ -27,7 +27,7 @@ local COACHES = {
 		badge = "S",
 		color = { 88, 179, 104 },
 		title = "Encouraging Mentor",
-		bio = "Warm, plain-English Grandmaster coach (~1950+ model) who explains ideas clearly while you play any opponent.",
+		bio = "Warm, plain-English Grandmaster coach (~2100+ model) who explains ideas clearly while you play any opponent.",
 		lines = LINE_BANK.sunny,
 	},
 	{
@@ -36,7 +36,7 @@ local COACHES = {
 		badge = "M",
 		color = { 229, 134, 52 },
 		title = "Tactical Drillmaster",
-		bio = "Sharp tactical coach (~1950+ model) obsessed with checks, captures, forks, and punishing hanging pieces.",
+		bio = "Sharp tactical coach (~2100+ model) obsessed with checks, captures, forks, and punishing hanging pieces.",
 		lines = LINE_BANK.marco,
 	},
 	{
@@ -45,7 +45,7 @@ local COACHES = {
 		badge = "N",
 		color = { 168, 126, 224 },
 		title = "GM Strategist",
-		bio = "Calm Grandmaster positional coach (~1950+ model) focused on piece harmony, pawn breaks, and prophylaxis.",
+		bio = "Calm Grandmaster positional coach (~2100+ model) focused on piece harmony, pawn breaks, and prophylaxis.",
 		lines = LINE_BANK.nadia,
 	},
 	{
@@ -54,8 +54,17 @@ local COACHES = {
 		badge = "R",
 		color = { 208, 72, 82 },
 		title = "Blunt Challenger",
-		bio = "Witty, brutally honest Grandmaster coach (~1950+ model) who calls out blunders with humor and exact fixes.",
+		bio = "Witty, brutally honest Grandmaster coach (~2100+ model) who calls out blunders with humor and exact fixes.",
 		lines = LINE_BANK.rex,
+	},
+	{
+		id = "luna",
+		name = "Luna",
+		badge = "L",
+		color = { 139, 92, 246 },
+		title = "Attacking Architect",
+		bio = "Creative Grandmaster coach (~2100+ model) who celebrates bold initiative, diagonals, and inspiring comebacks.",
+		lines = LINE_BANK.luna,
 	},
 }
 
@@ -218,6 +227,12 @@ function M.comment(coachOrId, event, ctx)
 		return pickPool(coach, "wildcard", vars, seed), "wildcard"
 	end
 
+	if event == "endgame_reached" or event == "variant_start" or event == "comeback" or event == "joke" then
+		if coach.lines[event] then
+			return pickPool(coach, event, vars, seed), event
+		end
+	end
+
 	if event == "move_eval" then
 		if evalRes.missedMate then
 			return pickPool(coach, "missed_mate", vars, seed), "missed_mate"
@@ -280,6 +295,11 @@ function M.comment(coachOrId, event, ctx)
 		end
 		if qid == "gg" or low:find("gg", 1, true) or low:find("thanks", 1, true) then
 			return pickPool(coach, "gg", vars, seed), "gg"
+		end
+		if qid == "joke" or low:find("joke", 1, true) or low:find("funny", 1, true) or low:find("laugh", 1, true) then
+			if coach.lines.joke then
+				return pickPool(coach, "joke", vars, seed), "joke"
+			end
 		end
 		if ctx.adviceLine then
 			return ctx.adviceLine, "advice"
