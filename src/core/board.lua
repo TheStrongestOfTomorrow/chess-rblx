@@ -120,6 +120,7 @@ function C.initialPosition()
 		board = board,
 		side = 1,
 		castling = 15,
+		castleRooks = { wk = 7, wq = 0, bk = 63, bq = 56 },
 		ep = -1,
 		halfmove = 0,
 		fullmove = 1,
@@ -130,10 +131,12 @@ end
 function C.clone(pos)
 	local board = tableCreate(64, 0)
 	for i = 0, 63 do board[i] = pos.board[i] end
+	local cr = pos.castleRooks
 	return {
 		board = board,
 		side = pos.side,
 		castling = pos.castling,
+		castleRooks = cr and { wk = cr.wk, wq = cr.wq, bk = cr.bk, bq = cr.bq } or { wk = 7, wq = 0, bk = 63, bq = 56 },
 		ep = pos.ep,
 		halfmove = pos.halfmove,
 		fullmove = pos.fullmove,
@@ -177,12 +180,55 @@ function C.fromFEN(fen)
 	end
 
 	local side = (parts[2] == "b") and -1 or 1
+
+	-- Locate Kings & back-rank Rooks to support both Standard and Chess960 / X-FEN castling.
+	local wK, bK = 4, 60
+	for f = 0, 7 do
+		if board[f] == P_KING then wK = f end
+		if board[56 + f] == -P_KING then bK = 56 + f end
+	end
+	local wkRook, wqRook, bkRook, bqRook = 7, 0, 63, 56
+	for f = 7, 0, -1 do
+		if board[f] == P_ROOK and f > wK then wkRook = f; break end
+	end
+	for f = 0, 7 do
+		if board[f] == P_ROOK and f < wK then wqRook = f; break end
+	end
+	for f = 7, 0, -1 do
+		if board[56 + f] == -P_ROOK and (56 + f) > bK then bkRook = 56 + f; break end
+	end
+	for f = 0, 7 do
+		if board[56 + f] == -P_ROOK and (56 + f) < bK then bqRook = 56 + f; break end
+	end
+
 	local cast = 0
 	if parts[3] and parts[3] ~= "-" then
-		if parts[3]:find("K", 1, true) then cast = cast + 1 end
-		if parts[3]:find("Q", 1, true) then cast = cast + 2 end
-		if parts[3]:find("k", 1, true) then cast = cast + 4 end
-		if parts[3]:find("q", 1, true) then cast = cast + 8 end
+		for ch in parts[3]:gmatch(".") do
+			local byte = string.byte(ch)
+			if ch == "K" then
+				cast = bit.bor(cast, 1)
+			elseif ch == "Q" then
+				cast = bit.bor(cast, 2)
+			elseif ch == "k" then
+				cast = bit.bor(cast, 4)
+			elseif ch == "q" then
+				cast = bit.bor(cast, 8)
+			elseif byte >= 65 and byte <= 72 then
+				local rf = byte - 65
+				if rf > wK then
+					cast = bit.bor(cast, 1); wkRook = rf
+				elseif rf < wK then
+					cast = bit.bor(cast, 2); wqRook = rf
+				end
+			elseif byte >= 97 and byte <= 104 then
+				local rf = byte - 97
+				if (56 + rf) > bK then
+					cast = bit.bor(cast, 4); bkRook = 56 + rf
+				elseif (56 + rf) < bK then
+					cast = bit.bor(cast, 8); bqRook = 56 + rf
+				end
+			end
+		end
 	end
 	local ep = -1
 	if parts[4] and parts[4] ~= "-" then
@@ -198,6 +244,7 @@ function C.fromFEN(fen)
 		board = board,
 		side = side,
 		castling = cast,
+		castleRooks = { wk = wkRook, wq = wqRook, bk = bkRook, bq = bqRook },
 		ep = ep,
 		halfmove = half,
 		fullmove = full,
@@ -230,11 +277,25 @@ function C.toFEN(pos)
 		rankStrs[#rankStrs + 1] = table.concat(parts)
 	end
 	local side = pos.side == 1 and "w" or "b"
+	local cr = pos.castleRooks
+	local is960 = cr and (
+		(bit.band(pos.castling, 1) ~= 0 and (cr.wk ~= 7 or b[4] ~= P_KING))
+		or (bit.band(pos.castling, 2) ~= 0 and (cr.wq ~= 0 or b[4] ~= P_KING))
+		or (bit.band(pos.castling, 4) ~= 0 and (cr.bk ~= 63 or b[60] ~= -P_KING))
+		or (bit.band(pos.castling, 8) ~= 0 and (cr.bq ~= 56 or b[60] ~= -P_KING))
+	)
 	local castParts = tableCreate(4)
-	if bit.band(pos.castling, 1) ~= 0 then castParts[#castParts + 1] = "K" end
-	if bit.band(pos.castling, 2) ~= 0 then castParts[#castParts + 1] = "Q" end
-	if bit.band(pos.castling, 4) ~= 0 then castParts[#castParts + 1] = "k" end
-	if bit.band(pos.castling, 8) ~= 0 then castParts[#castParts + 1] = "q" end
+	if is960 then
+		if bit.band(pos.castling, 1) ~= 0 then castParts[#castParts + 1] = string.char(65 + (cr.wk % 8)) end
+		if bit.band(pos.castling, 2) ~= 0 then castParts[#castParts + 1] = string.char(65 + (cr.wq % 8)) end
+		if bit.band(pos.castling, 4) ~= 0 then castParts[#castParts + 1] = string.char(97 + (cr.bk % 8)) end
+		if bit.band(pos.castling, 8) ~= 0 then castParts[#castParts + 1] = string.char(97 + (cr.bq % 8)) end
+	else
+		if bit.band(pos.castling, 1) ~= 0 then castParts[#castParts + 1] = "K" end
+		if bit.band(pos.castling, 2) ~= 0 then castParts[#castParts + 1] = "Q" end
+		if bit.band(pos.castling, 4) ~= 0 then castParts[#castParts + 1] = "k" end
+		if bit.band(pos.castling, 8) ~= 0 then castParts[#castParts + 1] = "q" end
+	end
 	local cast = (#castParts > 0) and table.concat(castParts) or "-"
 	local ep = "-"
 	if pos.ep ~= -1 then
@@ -254,45 +315,62 @@ end
 function C.make(pos, m)
 	local b, enemy = pos.board, -pos.side
 	local pt = typeOf(m.piece)
-	Zob.xorPiece(pos.key, m.piece, m.from)
-	if m.flag == "e" then
-		Zob.xorPiece(pos.key, m.cap, m.capSq)
-		b[m.capSq] = 0
-	elseif m.cap ~= 0 then
-		Zob.xorPiece(pos.key, m.cap, m.to)
-	end
-	b[m.from] = 0
-	if m.promo ~= 0 then
-		b[m.to] = m.promo
-		Zob.xorPiece(pos.key, m.promo, m.to)
-	else
+	local cr = pos.castleRooks
+	if m.flag == "c" then
+		local rfrom, rto = m.rfrom, m.rto
+		if not rfrom or not rto then
+			if m.to == 6 then rfrom, rto = cr and cr.wk or 7, 5
+			elseif m.to == 2 then rfrom, rto = cr and cr.wq or 0, 3
+			elseif m.to == 62 then rfrom, rto = cr and cr.bk or 63, 61
+			else rfrom, rto = cr and cr.bq or 56, 59 end
+		end
+		local rook = b[rfrom]
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		b[m.from] = 0
+		Zob.xorPiece(pos.key, rook, rfrom)
+		b[rfrom] = 0
 		b[m.to] = m.piece
 		Zob.xorPiece(pos.key, m.piece, m.to)
-	end
-	if m.flag == "c" then
-		local rfrom, rto
-		if m.to == 6 then rfrom, rto = 7, 5
-		elseif m.to == 2 then rfrom, rto = 0, 3
-		elseif m.to == 62 then rfrom, rto = 63, 61
-		else rfrom, rto = 56, 59 end
-		local rook = b[rfrom]
-		b[rfrom] = 0
 		b[rto] = rook
-		Zob.xorPiece(pos.key, rook, rfrom)
 		Zob.xorPiece(pos.key, rook, rto)
-	end
-	local oc, nc = pos.castling, pos.castling
-	if pt == P_KING then
-		if pos.side == 1 then
-			nc = bit.band(nc, bit.bnot(3))
+	else
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		if m.flag == "e" then
+			Zob.xorPiece(pos.key, m.cap, m.capSq)
+			b[m.capSq] = 0
+		elseif m.cap ~= 0 then
+			Zob.xorPiece(pos.key, m.cap, m.to)
+		end
+		b[m.from] = 0
+		if m.promo ~= 0 then
+			b[m.to] = m.promo
+			Zob.xorPiece(pos.key, m.promo, m.to)
 		else
-			nc = bit.band(nc, bit.bnot(12))
+			b[m.to] = m.piece
+			Zob.xorPiece(pos.key, m.piece, m.to)
 		end
 	end
-	local mFrom = ROOK_CASTLE_MASK[m.from]
-	if mFrom then nc = bit.band(nc, bit.bnot(mFrom)) end
-	local mTo = ROOK_CASTLE_MASK[m.to]
-	if mTo then nc = bit.band(nc, bit.bnot(mTo)) end
+	local oc, nc = pos.castling, pos.castling
+	if oc ~= 0 then
+		if pt == P_KING then
+			if pos.side == 1 then
+				nc = bit.band(nc, bit.bnot(3))
+			else
+				nc = bit.band(nc, bit.bnot(12))
+			end
+		end
+		if cr then
+			if m.from == cr.wk or m.to == cr.wk then nc = bit.band(nc, bit.bnot(1)) end
+			if m.from == cr.wq or m.to == cr.wq then nc = bit.band(nc, bit.bnot(2)) end
+			if m.from == cr.bk or m.to == cr.bk then nc = bit.band(nc, bit.bnot(4)) end
+			if m.from == cr.bq or m.to == cr.bq then nc = bit.band(nc, bit.bnot(8)) end
+		else
+			local mFrom = ROOK_CASTLE_MASK[m.from]
+			if mFrom then nc = bit.band(nc, bit.bnot(mFrom)) end
+			local mTo = ROOK_CASTLE_MASK[m.to]
+			if mTo then nc = bit.band(nc, bit.bnot(mTo)) end
+		end
+	end
 	if oc ~= nc then
 		local diff = bit.bxor(oc, nc)
 		for i = 0, 3 do
@@ -337,26 +415,34 @@ function C.unmake(pos, m, prev)
 		end
 		pos.castling = prev.c
 	end
-	local moved = (m.promo ~= 0) and m.promo or m.piece
-	Zob.xorPiece(pos.key, moved, m.to)
-	b[m.to] = 0
-	b[m.from] = m.piece
-	Zob.xorPiece(pos.key, m.piece, m.from)
-	if m.cap ~= 0 then
-		Zob.xorPiece(pos.key, m.cap, m.capSq)
-		b[m.capSq] = m.cap
-	end
 	if m.flag == "c" then
-		local rfrom, rto
-		if m.to == 6 then rfrom, rto = 7, 5
-		elseif m.to == 2 then rfrom, rto = 0, 3
-		elseif m.to == 62 then rfrom, rto = 63, 61
-		else rfrom, rto = 56, 59 end
+		local cr = pos.castleRooks
+		local rfrom, rto = m.rfrom, m.rto
+		if not rfrom or not rto then
+			if m.to == 6 then rfrom, rto = cr and cr.wk or 7, 5
+			elseif m.to == 2 then rfrom, rto = cr and cr.wq or 0, 3
+			elseif m.to == 62 then rfrom, rto = cr and cr.bk or 63, 61
+			else rfrom, rto = cr and cr.bq or 56, 59 end
+		end
 		local rook = b[rto]
-		b[rto] = 0
-		b[rfrom] = rook
+		Zob.xorPiece(pos.key, m.piece, m.to)
+		b[m.to] = 0
 		Zob.xorPiece(pos.key, rook, rto)
+		b[rto] = 0
+		b[m.from] = m.piece
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		b[rfrom] = rook
 		Zob.xorPiece(pos.key, rook, rfrom)
+	else
+		local moved = (m.promo ~= 0) and m.promo or m.piece
+		Zob.xorPiece(pos.key, moved, m.to)
+		b[m.to] = 0
+		b[m.from] = m.piece
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		if m.cap ~= 0 then
+			Zob.xorPiece(pos.key, m.cap, m.capSq)
+			b[m.capSq] = m.cap
+		end
 	end
 end
 

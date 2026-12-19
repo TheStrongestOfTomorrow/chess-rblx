@@ -517,6 +517,26 @@ local function boot(explicitOpts)
 		return nil, nil
 	end
 
+	function sdk.StartBobbyFischerMode(seed)
+		if app and app.startBobbyFischerMode then return app.startBobbyFischerMode(seed) end
+		return false
+	end
+
+	function sdk.JoinOnlineQueue(opts)
+		if app and app.joinOnlineQueue then return app.joinOnlineQueue(opts) end
+		return false
+	end
+
+	function sdk.CancelOnlineQueue()
+		if app and app.cancelOnlineQueue then return app.cancelOnlineQueue() end
+		return false
+	end
+
+	function sdk.PollOnlineQueueOnce()
+		if app and app.pollOnlineQueueOnce then return app.pollOnlineQueueOnce() end
+		return nil
+	end
+
 	function sdk.Toggle()
 		if app and app.window then
 			return app.window.toggle()

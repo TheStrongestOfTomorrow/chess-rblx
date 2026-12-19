@@ -103,27 +103,44 @@ local function pseudo(pos, side)
 		end
 	end
 
-	-- Castling (king must not be in check, nor pass through or land on an attacked square).
-	if side == 1 then
-		if bit.band(pos.castling, 1) ~= 0 and b[4] == P_KING and b[5] == 0 and b[6] == 0 and b[7] == P_ROOK then
-			if not B.isSquareAttacked(b, 4, -1) and not B.isSquareAttacked(b, 5, -1) and not B.isSquareAttacked(b, 6, -1) then
-				moves[#moves + 1] = { from = 4, to = 6, piece = P_KING, cap = 0, capSq = 6, promo = 0, flag = "c" }
+	-- Castling (supports both Standard Chess and FIDE Chess960 / Fischer Random).
+	if pos.castling ~= 0 then
+		local cr = pos.castleRooks
+		local function tryCastle(kFrom, kTo, rFrom, rTo)
+			local kingP = side * P_KING
+			local rookP = side * P_ROOK
+			if b[kFrom] ~= kingP or b[rFrom] ~= rookP then return end
+			local loK = (kFrom < kTo) and kFrom or kTo
+			local hiK = (kFrom > kTo) and kFrom or kTo
+			for sq = loK, hiK do
+				if sq ~= kFrom and sq ~= rFrom and b[sq] ~= 0 then return end
 			end
-		end
-		if bit.band(pos.castling, 2) ~= 0 and b[4] == P_KING and b[3] == 0 and b[2] == 0 and b[1] == 0 and b[0] == P_ROOK then
-			if not B.isSquareAttacked(b, 4, -1) and not B.isSquareAttacked(b, 3, -1) and not B.isSquareAttacked(b, 2, -1) then
-				moves[#moves + 1] = { from = 4, to = 2, piece = P_KING, cap = 0, capSq = 2, promo = 0, flag = "c" }
+			local loR = (rFrom < rTo) and rFrom or rTo
+			local hiR = (rFrom > rTo) and rFrom or rTo
+			for sq = loR, hiR do
+				if sq ~= kFrom and sq ~= rFrom and b[sq] ~= 0 then return end
 			end
-		end
-	else
-		if bit.band(pos.castling, 4) ~= 0 and b[60] == -P_KING and b[61] == 0 and b[62] == 0 and b[63] == -P_ROOK then
-			if not B.isSquareAttacked(b, 60, 1) and not B.isSquareAttacked(b, 61, 1) and not B.isSquareAttacked(b, 62, 1) then
-				moves[#moves + 1] = { from = 60, to = 62, piece = -P_KING, cap = 0, capSq = 62, promo = 0, flag = "c" }
+			for sq = loK, hiK do
+				if B.isSquareAttacked(b, sq, enemy) then return end
 			end
+			moves[#moves + 1] = { from = kFrom, to = kTo, piece = kingP, cap = 0, capSq = kTo, promo = 0, flag = "c", rfrom = rFrom, rto = rTo }
 		end
-		if bit.band(pos.castling, 8) ~= 0 and b[60] == -P_KING and b[59] == 0 and b[58] == 0 and b[57] == 0 and b[56] == -P_ROOK then
-			if not B.isSquareAttacked(b, 60, 1) and not B.isSquareAttacked(b, 59, 1) and not B.isSquareAttacked(b, 58, 1) then
-				moves[#moves + 1] = { from = 60, to = 58, piece = -P_KING, cap = 0, capSq = 58, promo = 0, flag = "c" }
+
+		if side == 1 and bit.band(pos.castling, 3) ~= 0 then
+			local wk = cr and cr.wk or 7
+			local wq = cr and cr.wq or 0
+			local kFrom = (b[4] == P_KING) and 4 or B.findKing(b, 1)
+			if kFrom >= 0 and kFrom <= 7 then
+				if bit.band(pos.castling, 1) ~= 0 then tryCastle(kFrom, 6, wk, 5) end
+				if bit.band(pos.castling, 2) ~= 0 then tryCastle(kFrom, 2, wq, 3) end
+			end
+		elseif side == -1 and bit.band(pos.castling, 12) ~= 0 then
+			local bk = cr and cr.bk or 63
+			local bq = cr and cr.bq or 56
+			local kFrom = (b[60] == -P_KING) and 60 or B.findKing(b, -1)
+			if kFrom >= 56 and kFrom <= 63 then
+				if bit.band(pos.castling, 4) ~= 0 then tryCastle(kFrom, 62, bk, 61) end
+				if bit.band(pos.castling, 8) ~= 0 then tryCastle(kFrom, 58, bq, 59) end
 			end
 		end
 	end

@@ -8,10 +8,38 @@ local Storage = require("src.storage.storage")
 
 local M = {}
 
+M.DEFAULT_URL = "https://chess-rblx.tazgamerz7867.workers.dev"
+
+local idSeq = 0
+
+function M.generatePlayerId()
+	idSeq = idSeq + 1
+	local rnd = math.random(0x1000, 0xffff)
+	if type(game) == "userdata" or type(game) == "table" then
+		local ok, players = pcall(function() return game:GetService("Players") end)
+		if ok and players and players.LocalPlayer then
+			local lp = players.LocalPlayer
+			local tag = tostring(lp.Name or "plr"):gsub("[^%w_]", ""):sub(1, 14)
+			local uid = tostring(lp.UserId or 0)
+			if tag ~= "" then
+				return string.format("%s_%s_%04x", tag, uid, rnd)
+			end
+		end
+	end
+	local tPart = math.floor(((os and os.clock and os.clock() or 0) * 1000) % 65536)
+	return string.format("p_%04x%04x_%d", tPart, rnd, idSeq)
+end
+
 local function sanitizeName(s, fallback)
 	local clean = tostring(s or ""):gsub("[^%w%-%_]", "")
 	if clean == "" then return fallback or "default" end
 	return clean
+end
+
+local function urlEncode(s)
+	return tostring(s or ""):gsub("([^%w%-%._~])", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end)
 end
 
 local function resolveHttpTransport(customHttp)
@@ -71,7 +99,7 @@ function M.create(opts)
 	opts = opts or {}
 	local baseUrl = (opts.baseUrl or ""):gsub("/+$", "")
 	local roomId = sanitizeName(opts.roomId, "default")
-	local playerId = tostring(opts.playerId or "player1")
+	local playerId = (opts.playerId and tostring(opts.playerId) ~= "") and tostring(opts.playerId) or M.generatePlayerId()
 	local fileDir = (opts.fileDir or "chess-rblx/relay"):gsub("/+$", "")
 	local fs = opts.fs or Storage.createFS({ env = opts.env, useLuaIO = opts.useLuaIO, memoryStore = opts.memoryStore })
 	local customTransport = (type(opts.transport) == "function") and opts.transport or nil
@@ -112,10 +140,26 @@ function M.create(opts)
 		return fileDir .. "/" .. sanitizeName(roomId, "default") .. ".json"
 	end
 
+	local function queueFilePath(variant, timeControl)
+		return fileDir .. "/_queue_" .. sanitizeName(variant, "standard") .. "_" .. sanitizeName(timeControl, "5+0") .. ".json"
+	end
+
+	local function ensureDefaultHttp()
+		if adapter.mode == "none" and baseUrl == "" and httpTransport ~= nil then
+			baseUrl = M.DEFAULT_URL
+			adapter.baseUrl = baseUrl
+			refreshMode()
+		end
+	end
+
+	function adapter.hasHttpTransport()
+		return httpTransport ~= nil
+	end
+
 	function adapter.configure(cfg)
 		if cfg.baseUrl ~= nil then baseUrl = (cfg.baseUrl):gsub("/+$", ""); adapter.baseUrl = baseUrl end
 		if cfg.roomId ~= nil then roomId = sanitizeName(cfg.roomId, "default"); adapter.roomId = roomId end
-		if cfg.playerId ~= nil then playerId = tostring(cfg.playerId); adapter.playerId = playerId end
+		if cfg.playerId ~= nil and tostring(cfg.playerId) ~= "" then playerId = tostring(cfg.playerId); adapter.playerId = playerId end
 		if cfg.transport ~= nil then
 			opts.transport = cfg.transport
 			if type(cfg.transport) == "function" then
@@ -134,7 +178,198 @@ function M.create(opts)
 		if adapter.mode == "file" then
 			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {}, chats = {} }))
 		end
-		return true
+		local ok = httpTransport({
+			url = baseUrl .. "/rooms/" .. urlEncode(roomId) .. "/reset",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = "{}",
+		})
+		return ok == true
+	end
+
+	function adapter.health()
+		ensureDefaultHttp()
+		if adapter.mode == "file" then
+			return true, { ok = true, mode = "file" }
+		end
+		if not adapter.enabled then
+			return false, "no HTTP transport"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/health",
+			method = "GET",
+			headers = { ["Accept"] = "application/json" },
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		return true, Storage.decodeJSON(resBody) or { ok = true }
+	end
+
+	local lastQueueVariant = "standard"
+	local lastQueueTC = "5+0"
+
+	function adapter.joinQueue(qOpts)
+		qOpts = qOpts or {}
+		ensureDefaultHttp()
+		local variant = sanitizeName(qOpts.variant or "standard", "standard")
+		local tc = tostring(qOpts.timeControl or "5+0"):gsub("[^%w%+%-_]", "")
+		if tc == "" then tc = "5+0" end
+		lastQueueVariant = variant
+		lastQueueTC = tc
+
+		if adapter.mode == "file" then
+			local qPath = queueFilePath(variant, tc)
+			local state = { waiting = nil, matches = {} }
+			local existing = fs.readText(qPath)
+			if existing then
+				local parsed = Storage.decodeJSON(existing)
+				if type(parsed) == "table" then
+					state.waiting = parsed.waiting
+					state.matches = (type(parsed.matches) == "table") and parsed.matches or {}
+				end
+			end
+			state.matches[playerId] = nil
+			if type(state.waiting) == "table" and state.waiting.playerId and state.waiting.playerId ~= playerId then
+				local opp = tostring(state.waiting.playerId)
+				local seed = tonumber(state.waiting.seed) or tonumber(qOpts.seed) or math.random(0, 959)
+				local rId = sanitizeName("m_" .. opp:sub(1, 6) .. "_" .. playerId:sub(1, 6) .. "_" .. tostring(math.random(1000, 9999)), "match")
+				local oppSide = (math.random(0, 1) == 0) and 1 or -1
+				if qOpts.forceHostSide == 1 or qOpts.forceHostSide == -1 then
+					oppSide = qOpts.forceHostSide
+				end
+				local mySide = -oppSide
+				state.matches[opp] = {
+					roomId = rId,
+					side = oppSide,
+					opponentId = playerId,
+					variant = variant,
+					timeControl = tc,
+					seed = seed,
+				}
+				state.waiting = nil
+				fs.writeText(qPath, Storage.encodeJSON(state))
+				return true, {
+					ok = true,
+					status = "matched",
+					roomId = rId,
+					side = mySide,
+					opponentId = opp,
+					variant = variant,
+					timeControl = tc,
+					seed = seed,
+				}
+			end
+			state.waiting = {
+				playerId = playerId,
+				variant = variant,
+				timeControl = tc,
+				seed = tonumber(qOpts.seed) or math.random(0, 959),
+			}
+			fs.writeText(qPath, Storage.encodeJSON(state))
+			return true, {
+				ok = true,
+				status = "waiting",
+				playerId = playerId,
+				variant = variant,
+				timeControl = tc,
+				waiting = 1,
+			}
+		end
+
+		if adapter.mode ~= "http" then
+			return false, "HTTP relay unavailable (executor request() or HttpService required)"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/queue/join",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = Storage.encodeJSON({
+				playerId = playerId,
+				variant = variant,
+				timeControl = tc,
+			}),
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local decoded, err = Storage.decodeJSON(resBody)
+		if not decoded then
+			return false, err or "invalid queue JSON"
+		end
+		return true, decoded
+	end
+
+	function adapter.pollQueue()
+		ensureDefaultHttp()
+		if adapter.mode == "file" then
+			local qPath = queueFilePath(lastQueueVariant, lastQueueTC)
+			local raw = fs.readText(qPath)
+			if not raw then return true, { ok = true, status = "idle" } end
+			local state = Storage.decodeJSON(raw)
+			if type(state) ~= "table" then return true, { ok = true, status = "idle" } end
+			if type(state.matches) == "table" and type(state.matches[playerId]) == "table" then
+				local match = state.matches[playerId]
+				state.matches[playerId] = nil
+				fs.writeText(qPath, Storage.encodeJSON(state))
+				match.ok = true
+				match.status = "matched"
+				return true, match
+			end
+			if type(state.waiting) == "table" and state.waiting.playerId == playerId then
+				return true, { ok = true, status = "waiting", waiting = 1 }
+			end
+			return true, { ok = true, status = "idle" }
+		end
+		if adapter.mode ~= "http" then
+			return false, "HTTP relay unavailable"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/queue/poll?player=" .. urlEncode(playerId),
+			method = "GET",
+			headers = { ["Accept"] = "application/json" },
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local decoded, err = Storage.decodeJSON(resBody)
+		if not decoded then
+			return false, err or "invalid queue poll JSON"
+		end
+		return true, decoded
+	end
+
+	function adapter.cancelQueue()
+		if adapter.mode == "file" then
+			local qPath = queueFilePath(lastQueueVariant, lastQueueTC)
+			local raw = fs.readText(qPath)
+			if raw then
+				local state = Storage.decodeJSON(raw)
+				if type(state) == "table" then
+					if type(state.waiting) == "table" and state.waiting.playerId == playerId then
+						state.waiting = nil
+					end
+					if type(state.matches) == "table" then
+						state.matches[playerId] = nil
+					end
+					fs.writeText(qPath, Storage.encodeJSON(state))
+				end
+			end
+			return true, { ok = true, status = "cancelled" }
+		end
+		if adapter.mode ~= "http" then
+			return false, "not connected"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/queue/cancel",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = Storage.encodeJSON({ playerId = playerId }),
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		return true, Storage.decodeJSON(resBody) or { ok = true, status = "cancelled" }
 	end
 
 	function adapter.sendMove(payload)
@@ -216,7 +451,7 @@ function M.create(opts)
 			return nil
 		end
 
-		local url = string.format("%s/rooms/%s/moves?after=%d&player=%s", baseUrl, roomId, since, playerId)
+		local url = string.format("%s/rooms/%s/moves?after=%d&player=%s", baseUrl, urlEncode(roomId), since, urlEncode(playerId))
 		local ok, status, resBody = httpTransport({
 			url = url,
 			method = "GET",
@@ -300,7 +535,7 @@ function M.create(opts)
 			quickId = extra.quickId or "",
 		})
 		local ok, status, resBody = httpTransport({
-			url = baseUrl .. "/rooms/" .. roomId .. "/chat",
+			url = baseUrl .. "/rooms/" .. urlEncode(roomId) .. "/chat",
 			method = "POST",
 			headers = { ["Content-Type"] = "application/json" },
 			body = body,
@@ -309,8 +544,9 @@ function M.create(opts)
 			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
 		end
 		local decoded = Storage.decodeJSON(resBody)
-		if type(decoded) == "table" and tonumber(decoded.id) and tonumber(decoded.id) > adapter.lastChatId then
-			adapter.lastChatId = tonumber(decoded.id)
+		local cid = type(decoded) == "table" and (tonumber(decoded.id) or tonumber(decoded.seq)) or nil
+		if cid and cid > adapter.lastChatId then
+			adapter.lastChatId = cid
 		end
 		return true, decoded or resBody
 	end
@@ -329,7 +565,7 @@ function M.create(opts)
 			local out = {}
 			for i = 1, #data.chats do
 				local msg = data.chats[i]
-				local mid = tonumber(msg.id) or 0
+				local mid = tonumber(msg.id) or tonumber(msg.seq) or 0
 				if mid > since then
 					if mid > adapter.lastChatId then adapter.lastChatId = mid end
 					if not msg.playerId or msg.playerId ~= playerId then
@@ -340,7 +576,7 @@ function M.create(opts)
 			return out
 		end
 
-		local url = string.format("%s/rooms/%s/chat?after=%d&player=%s", baseUrl, roomId, since, playerId)
+		local url = string.format("%s/rooms/%s/chat?after=%d&player=%s", baseUrl, urlEncode(roomId), since, urlEncode(playerId))
 		local ok, status, resBody = httpTransport({
 			url = url,
 			method = "GET",
@@ -358,7 +594,7 @@ function M.create(opts)
 		for i = 1, #list do
 			local msg = list[i]
 			if type(msg) == "table" and msg.text then
-				local mid = tonumber(msg.id) or 0
+				local mid = tonumber(msg.id) or tonumber(msg.seq) or 0
 				if mid > adapter.lastChatId then adapter.lastChatId = mid end
 				if (not msg.playerId or msg.playerId ~= playerId) and mid > since then
 					out[#out + 1] = msg
