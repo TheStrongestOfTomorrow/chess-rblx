@@ -16,9 +16,9 @@ local TITLES = {
 M.ACHIEVEMENTS = {
 	{ id = "first_win",      name = "First Victory",     desc = "Win a game against any opponent Bot" },
 	{ id = "streak_3",       name = "Hot Streak",        desc = "Win 3 games in a row against Bots or Coaches" },
-	{ id = "giant_slayer",   name = "Giant Slayer",      desc = "Defeat a 1750+ Bot (Vex, Atlas, or Aegis)" },
-	{ id = "aegis_breaker",  name = "Engine Crusher",    desc = "Defeat Aegis (~1950+)" },
-	{ id = "coach_slayer",   name = "Teacher Surpassed", desc = "Beat an Expert Coach (~1950+) in Boss Mode" },
+	{ id = "giant_slayer",   name = "Giant Slayer",      desc = "Defeat an 1850+ Bot (Vex, Atlas, or Aegis)" },
+	{ id = "aegis_breaker",  name = "Engine Crusher",    desc = "Defeat Aegis (~2100+)" },
+	{ id = "coach_slayer",   name = "Teacher Surpassed", desc = "Beat an Expert Coach (~2100+) in Boss Mode" },
 	{ id = "brilliant_mind", name = "Spark of Genius",   desc = "Play a !! Brilliant sacrifice move" },
 	{ id = "sharpshooter",   name = "Sharpshooter",      desc = "Finish a reviewed game with 90%+ accuracy" },
 	{ id = "clean_sweep",    name = "Blunder-Free",      desc = "Win a 10+ ply reviewed game with 0 blunders" },
@@ -173,7 +173,7 @@ function M.evaluateAchievements(profile, ctx)
 
 	try("first_win", (p.wins or 0) >= 1 or (ctx.outcome == "win"))
 	try("streak_3", (p.winStreak or 0) >= 3 or (p.bestStreak or 0) >= 3)
-	try("giant_slayer", ctx.outcome == "win" and (tonumber(ctx.oppElo) or 0) >= 1750)
+	try("giant_slayer", ctx.outcome == "win" and (tonumber(ctx.oppElo) or 0) >= 1850)
 	try("aegis_breaker", ctx.outcome == "win" and ctx.botId == "aegis")
 	try("coach_slayer", ctx.outcome == "win" and ctx.vsCoach == true)
 	try("brilliant_mind", ctx.brilliant == true)

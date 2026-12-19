@@ -1,29 +1,29 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-cb8e13b03378
+-- Build: 1.0.0-bd414740016e
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 34 modules, 821885 bytes of source.
+-- 34 modules, 823067 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    9999 bytes  1771ffc00929f940
---   mods.weights                   3648 bytes  4e70ee2866e39000
+--   mods.weights                   4821 bytes  d63f3408d9773020
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
 --   src.core.board                10480 bytes  596dc390c00f1600
 --   src.core.book                  6148 bytes  2a8d29e0afded400
---   src.core.bot_lines            66733 bytes  166aac00df8ffc00
---   src.core.bots                  9959 bytes  19759998e0b02900
---   src.core.coach_lines          67531 bytes  339fdfb8e6df4000
---   src.core.coach_lines_extra    24720 bytes  85d5c3601e9ffc00
---   src.core.coaches              10579 bytes  cf920a0082d5d400
---   src.core.engine               22661 bytes  20b758206cfa0800
---   src.core.evaluate             18176 bytes  ad9652081651d800
+--   src.core.bot_lines            66733 bytes  0b40cc40ae84f800
+--   src.core.bots                  9967 bytes  431f59380819d000
+--   src.core.coach_lines          67531 bytes  2904628055bd7f00
+--   src.core.coach_lines_extra    24720 bytes  b8a37d70b81d6800
+--   src.core.coaches              10579 bytes  26cc82d0d468a400
+--   src.core.engine               22661 bytes  7cb15cd9f8716c00
+--   src.core.evaluate             18176 bytes  554ceda89011ec00
 --   src.core.explorer              4669 bytes  a90aad37f6b09a00
 --   src.core.fen                   7345 bytes  528ddbe0169e0c00
---   src.core.gauntlet              4028 bytes  140ca6a0f5b4c800
+--   src.core.gauntlet              4028 bytes  fe3b8ea0c2120800
 --   src.core.lessons              27805 bytes  ae76760883f34c00
 --   src.core.moves                 5604 bytes  15541a77ced84b80
 --   src.core.openings             27943 bytes  a969dee8032b1c00
---   src.core.profile               7294 bytes  1e91fd1873692c00
+--   src.core.profile               7295 bytes  75a8a5b86e569400
 --   src.core.puzzles              14540 bytes  2bf97907657d3a00
 --   src.core.repertoire           67537 bytes  712111c0f3c8e800
 --   src.core.search               25098 bytes  31b590f81bf63100
@@ -33,13 +33,13 @@
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 11497 bytes  9cedf388689b7000
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   247413 bytes  f2b1b3682ed49800
+--   src.ui.app                   247413 bytes  6c86d1b8e00cd600
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  39486 bytes  03e998b0389d9e00
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-cb8e13b03378"
+local __CHESS_BUILD = "1.0.0-bd414740016e"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -514,13 +514,20 @@ end
 local aggressive = cloneTable(EV.DEFAULT)
 aggressive.id = "aggressive"
 aggressive.name = "Aggressive Gambiteer"
-aggressive.values[P_PAWN] = 95
-aggressive.values[P_KNIGHT] = 335
-aggressive.values[P_BISHOP] = 335
-aggressive.values[P_QUEEN] = 930
-aggressive.doubledPawn = 12
-aggressive.isolatedPawn = 8
-aggressive.bishopPair = 30
+aggressive.values[P_PAWN] = 96
+aggressive.values[P_KNIGHT] = 334
+aggressive.values[P_BISHOP] = 340
+aggressive.values[P_QUEEN] = 928
+aggressive.doubledPawn = 14
+aggressive.isolatedPawn = 10
+aggressive.bishopPair = 34
+aggressive.knightOutpost = 24
+aggressive.rookOpenFile = 32
+aggressive.rookSeventh = 28
+aggressive.kingShield = 14
+aggressive.mobilityBishop = 5
+aggressive.mobilityQueen = 3
+aggressive.tempo = 14
 aggressive.pst[P_PAWN] = {
 	 0,  0,  0,  0,  0,  0,  0,  0,
 	60, 60, 60, 65, 65, 60, 60, 60,
@@ -536,73 +543,107 @@ aggressive.pst[P_PAWN] = {
 local positional = cloneTable(EV.DEFAULT)
 positional.id = "positional"
 positional.name = "Positional Fortress"
-positional.values[P_BISHOP] = 345
-positional.values[P_ROOK] = 515
-positional.doubledPawn = 30
-positional.isolatedPawn = 25
-positional.bishopPair = 40
+positional.values[P_BISHOP] = 346
+positional.values[P_ROOK] = 514
+positional.doubledPawn = 28
+positional.isolatedPawn = 24
+positional.bishopPair = 42
+positional.knightOutpost = 26
+positional.kingShield = 18
+positional.rookOpenFile = 30
+positional.mobilityKnight = 5
+positional.mobilityBishop = 5
+positional.devPenalty = 18
+positional.tempo = 10
 
--- Endgame Grinder: activates king toward the center and prizes passed/advanced pawns.
+-- Endgame Grinder: keeps King sheltered in MG while activating EG King + passers + Rooks.
 local endgame = cloneTable(EV.DEFAULT)
 endgame.id = "endgame"
 endgame.name = "Endgame Grinder"
-endgame.values[P_PAWN] = 115
-endgame.values[P_ROOK] = 525
-endgame.pst[P_KING] = {
-	-40,-30,-20,-10,-10,-20,-30,-40,
-	-20,  0, 10, 15, 15, 10,  0,-20,
-	-10, 10, 25, 30, 30, 25, 10,-10,
-	-10, 15, 30, 40, 40, 30, 15,-10,
-	-10, 15, 30, 40, 40, 30, 15,-10,
-	-10, 10, 20, 25, 25, 20, 10,-10,
-	-20,  0, 10, 15, 15, 10,  0,-20,
-	-40,-30,-20,-10,-10,-20,-30,-40,
+endgame.values[P_PAWN] = 110
+endgame.values[P_ROOK] = 520
+endgame.doubledPawn = 26
+endgame.isolatedPawn = 22
+endgame.rookOpenFile = 30
+endgame.rookSeventh = 32
+endgame.passedPawn = { 0, 16, 26, 44, 72, 112, 165, 0 }
+endgame.tempo = 10
+endgame.kingEndgamePst = {
+	-45,-35,-20,-10,-10,-20,-35,-45,
+	-25,-10,  8, 16, 16,  8,-10,-25,
+	-15,  8, 26, 36, 36, 26,  8,-15,
+	-15, 14, 34, 48, 48, 34, 14,-15,
+	-15, 14, 34, 48, 48, 34, 14,-15,
+	-15,  8, 22, 32, 32, 22,  8,-15,
+	-25,-15,  6, 12, 12,  6,-15,-25,
+	-45,-35,-25,-15,-15,-25,-35,-45,
 }
 
 -- Tal Chaos: sacrifices pawns gladly for king-attack activity and dynamic knights/queens.
 local talChaos = cloneTable(EV.DEFAULT)
 talChaos.id = "tal_chaos"
 talChaos.name = "Tal Chaos (King Attack)"
-talChaos.values[P_PAWN] = 90
-talChaos.values[P_KNIGHT] = 345
-talChaos.values[P_BISHOP] = 340
-talChaos.values[P_QUEEN] = 955
-talChaos.doubledPawn = 8
-talChaos.isolatedPawn = 6
-talChaos.bishopPair = 36
+talChaos.values[P_PAWN] = 94
+talChaos.values[P_KNIGHT] = 342
+talChaos.values[P_BISHOP] = 342
+talChaos.values[P_QUEEN] = 945
+talChaos.doubledPawn = 10
+talChaos.isolatedPawn = 8
+talChaos.bishopPair = 38
+talChaos.knightOutpost = 26
+talChaos.rookOpenFile = 32
+talChaos.rookSeventh = 30
+talChaos.mobilityBishop = 5
+talChaos.mobilityQueen = 3
+talChaos.tempo = 15
 
 -- Petrosian Iron Fortress: hyper-solid pawn structure, ultra-safe king, and exchange-loving defense.
 local petrosian = cloneTable(EV.DEFAULT)
 petrosian.id = "petrosian_fortress"
 petrosian.name = "Petrosian Fortress"
-petrosian.values[P_PAWN] = 108
-petrosian.values[P_ROOK] = 520
-petrosian.doubledPawn = 36
-petrosian.isolatedPawn = 30
+petrosian.values[P_PAWN] = 106
+petrosian.values[P_ROOK] = 518
+petrosian.doubledPawn = 34
+petrosian.isolatedPawn = 28
 petrosian.bishopPair = 42
+petrosian.kingShield = 22
+petrosian.knightOutpost = 24
+petrosian.devPenalty = 18
+petrosian.tempo = 10
 
 -- Morphy Romantic: rewards central dominance, rapid minor-piece development & open initiative.
 local romantic = cloneTable(EV.DEFAULT)
 romantic.id = "morphy_romantic"
 romantic.name = "Morphy Romantic"
-romantic.values[P_PAWN] = 92
-romantic.values[P_KNIGHT] = 342
+romantic.values[P_PAWN] = 94
+romantic.values[P_KNIGHT] = 340
 romantic.values[P_BISHOP] = 346
-romantic.values[P_QUEEN] = 945
-romantic.doubledPawn = 10
-romantic.isolatedPawn = 8
-romantic.bishopPair = 44
+romantic.values[P_QUEEN] = 940
+romantic.doubledPawn = 12
+romantic.isolatedPawn = 10
+romantic.bishopPair = 42
+romantic.knightOutpost = 24
+romantic.rookOpenFile = 32
+romantic.rookSeventh = 28
+romantic.devPenalty = 24
+romantic.mobilityKnight = 5
+romantic.mobilityBishop = 5
+romantic.tempo = 14
 
--- Iron Endgame: treasures pawns, Rooks, and deep King centralization.
+-- Iron Endgame: treasures pawns, Rooks, and deep Endgame King centralization.
 local ironEndgame = cloneTable(EV.DEFAULT)
 ironEndgame.id = "iron_endgame"
 ironEndgame.name = "Iron Endgame"
-ironEndgame.values[P_PAWN] = 122
-ironEndgame.values[P_ROOK] = 532
-ironEndgame.doubledPawn = 32
-ironEndgame.isolatedPawn = 28
-ironEndgame.bishopPair = 34
-ironEndgame.pst[P_KING] = endgame.pst[P_KING]
+ironEndgame.values[P_PAWN] = 114
+ironEndgame.values[P_ROOK] = 526
+ironEndgame.doubledPawn = 28
+ironEndgame.isolatedPawn = 24
+ironEndgame.bishopPair = 36
+ironEndgame.rookOpenFile = 30
+ironEndgame.rookSeventh = 34
+ironEndgame.passedPawn = { 0, 18, 28, 48, 78, 120, 175, 0 }
+ironEndgame.tempo = 10
+ironEndgame.kingEndgamePst = endgame.kingEndgamePst
 
 return {
 	EV.DEFAULT,
@@ -1299,10 +1340,10 @@ function M.build()
 	local bank = {}
 
 	-- =========================================================================
-	-- 1. PIP (~850 Club Beginner — cheerful, goofy, relatable learner)
+	-- 1. PIP (~950 Club Beginner — cheerful, goofy, relatable learner)
 	-- =========================================================================
 	add(bank, "pip", "greeting", {
-		"Hey! I'm Pip (~850). Let's have a fun, friendly game!",
+		"Hey! I'm Pip (~950). Let's have a fun, friendly game!",
 		"Ready whenever you are — try not to trap my Queen too early!",
 		"Hi!! Pip checking in — I just learned how en passant works yesterday!",
 		"Let's play! Fair warning: sometimes I push flank pawns just for vibes.",
@@ -1462,10 +1503,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 2. MILO (~1200 Blitz Tactician — brisk, energetic, fork-loving)
+	-- 2. MILO (~1350 Blitz Tactician — brisk, energetic, fork-loving)
 	-- =========================================================================
 	add(bank, "milo", "greeting", {
-		"Yo, I'm Milo (~1200). Hope you checked for Knight forks today!",
+		"Yo, I'm Milo (~1350). Hope you checked for Knight forks today!",
 		"Milo here — let's keep the pace brisk and tactical!",
 		"Blitz energy online! Watch your back rank and loose Knights!",
 		"Ready to trade blows! No slow 60-move rook endgames if I can help it!",
@@ -1608,10 +1649,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 3. SORA (~1550 Positional Strategist — calm, thoughtful, refined)
+	-- 3. SORA (~1650 Positional Strategist — calm, thoughtful, refined)
 	-- =========================================================================
 	add(bank, "sora", "greeting", {
-		"Hello, I'm Sora (~1550). Let's play a clean, strategic game.",
+		"Hello, I'm Sora (~1650). Let's play a clean, strategic game.",
 		"Sora ready. Good piece placement will decide this middlegame.",
 		"Greetings! Let's contest the center and outposts calmly.",
 		"Welcome to the board. Watch those weak squares and bishop pairs.",
@@ -1730,10 +1771,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 4. VEX (~1750 Gambit Hunter — fearless, chaotic, sacrifice-happy)
+	-- 4. VEX (~1850 Gambit Hunter — fearless, chaotic, sacrifice-happy)
 	-- =========================================================================
 	add(bank, "vex", "greeting", {
-		"I'm Vex (~1750). Expect gambits, sacrifices, and zero dull draws!",
+		"I'm Vex (~1850). Expect gambits, sacrifices, and zero dull draws!",
 		"Vex on the board — keep your King away from open files!",
 		"Boring positional grinds? No thanks — let's ignite the kingside!",
 		"Vex locked in! If there's a sacrifice, I'm calculating it first!",
@@ -1850,10 +1891,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 5. ATLAS (~1800 Endgame Grinder — clinical, Rook-endgame specialist)
+	-- 5. ATLAS (~1900 Endgame Grinder — clinical, Rook-endgame specialist)
 	-- =========================================================================
 	add(bank, "atlas", "greeting", {
-		"Atlas (~1800) online. Let's see how sharp your endgame technique is.",
+		"Atlas (~1900) online. Let's see how sharp your endgame technique is.",
 		"I'm Atlas. Survive the opening and I'll test you in the endgame!",
 		"Atlas ready. Happy to trade Queens and squeeze out a 60-move grind.",
 		"Passed pawns, opposition, active Rooks — my favorite tools.",
@@ -1960,7 +2001,7 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 6. AEGIS (~1950+ Master Automaton — crisp, clinical, deep PVS)
+	-- 6. AEGIS (~2100+ Master Automaton — crisp, clinical, deep PVS)
 	-- =========================================================================
 	add(bank, "aegis", "greeting", {
 		"Aegis (~1900+ Master Bot) ready. Show me your sharpest prep.",
@@ -2222,7 +2263,7 @@ function M.build()
 		"Game concluded. Precision remained decisive.",
 	})
 	add(bank, "aegis", "lose", {
-		"Exceptional play — defeating Aegis (~1950+) requires serious accuracy. GG!",
+		"Exceptional play — defeating Aegis (~2100+) requires serious accuracy. GG!",
 		"GG! Cleanly solved every deep calculation test.",
 	})
 
@@ -2412,7 +2453,7 @@ function M.build()
 		"Outside passed pawns act like decoys, pulling the enemy King far from the winning action!",
 	})
 	add(bank, "aegis", "greeting", {
-		"Search buffers initialized (~1950+). Demonstrate your cleanest preparation.",
+		"Search buffers initialized (~2100+). Demonstrate your cleanest preparation.",
 		"Aegis online. High tactical precision calibrated across all board phases.",
 	})
 	add(bank, "aegis", "normal", {
@@ -2480,15 +2521,15 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 7. NOVA (~1050 Coffeehouse Romantic — cheerful chaos, gambits & drama)
+	-- 7. NOVA (~1250 Coffeehouse Romantic — cheerful chaos, gambits & drama)
 	-- =========================================================================
 	add(bank, "nova", "greeting", {
-		"Hey!! Nova (~1050) pouring espresso and ready for fireworks!!",
+		"Hey!! Nova (~1250) pouring espresso and ready for fireworks!!",
 		"Coffeehouse chess time! Who cares about +0.2 when we can play for style?!",
 		"Sup!! Nova here — warning: I physically cannot decline an exciting pawn sacrifice!",
 		"What a nice day for wild diagonals and brave Knight leaps!! Ready?!",
 		"Hello friend!! Let's make this game unforgettable — zero boring trades allowed!",
-		"Nova (~1050) reporting in! Let's turn this board into an action movie!",
+		"Nova (~1250) reporting in! Let's turn this board into an action movie!",
 	})
 	add(bank, "nova", "opening_gambit", {
 		"Ooh, {opening}?! A romantic player after my own heart!!",
@@ -2631,12 +2672,12 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 8. KAIRO (~1650 Zen Strategist — calm wisdom, koans & dry wit)
+	-- 8. KAIRO (~1725 Zen Strategist — calm wisdom, koans & dry wit)
 	-- =========================================================================
 	add(bank, "kairo", "greeting", {
-		"Peace to you across the 64 squares. I am Kairo (~1650). Play calmly.",
+		"Peace to you across the 64 squares. I am Kairo (~1725). Play calmly.",
 		"A fresh board is an uncluttered mind. Shall we begin?",
-		"Greetings, traveler. Kairo (~1650) awaits — hurry leads to hanging Knights.",
+		"Greetings, traveler. Kairo (~1725) awaits — hurry leads to hanging Knights.",
 		"Such a calm day for clean diagonals and patient maneuvers. Your move.",
 		"Balance first, tactics second — though Tactics often arrive uninvited. Hello!",
 		"Welcome. Listen to what your least active piece wishes to say.",
@@ -2805,7 +2846,7 @@ local BOTS = {
 	{
 		id = "pip",
 		name = "Pip",
-		elo = 850,
+		elo = 950,
 		preset = "beginner",
 		weights = "balanced",
 		gambitBook = false,
@@ -2818,7 +2859,7 @@ local BOTS = {
 	{
 		id = "nova",
 		name = "Nova",
-		elo = 1050,
+		elo = 1250,
 		preset = "casual",
 		weights = "aggressive",
 		gambitBook = true,
@@ -2831,7 +2872,7 @@ local BOTS = {
 	{
 		id = "milo",
 		name = "Milo",
-		elo = 1200,
+		elo = 1350,
 		preset = "casual",
 		weights = "balanced",
 		gambitBook = false,
@@ -2844,7 +2885,7 @@ local BOTS = {
 	{
 		id = "sora",
 		name = "Sora",
-		elo = 1550,
+		elo = 1650,
 		preset = "intermediate",
 		weights = "positional",
 		gambitBook = false,
@@ -2857,9 +2898,9 @@ local BOTS = {
 	{
 		id = "kairo",
 		name = "Kairo",
-		elo = 1650,
+		elo = 1725,
 		preset = "intermediate",
-		weights = "positional",
+		weights = "petrosian_fortress",
 		gambitBook = false,
 		badge = "K",
 		color = { 45, 212, 191 },
@@ -2870,7 +2911,7 @@ local BOTS = {
 	{
 		id = "vex",
 		name = "Vex",
-		elo = 1750,
+		elo = 1850,
 		preset = "strong",
 		weights = "aggressive",
 		gambitBook = true,
@@ -2883,7 +2924,7 @@ local BOTS = {
 	{
 		id = "atlas",
 		name = "Atlas",
-		elo = 1800,
+		elo = 1900,
 		preset = "strong",
 		weights = "endgame",
 		gambitBook = false,
@@ -2896,14 +2937,14 @@ local BOTS = {
 	{
 		id = "aegis",
 		name = "Aegis",
-		elo = 1950,
+		elo = 2100,
 		preset = "expert",
 		weights = "balanced",
 		gambitBook = false,
 		badge = "Ω",
 		color = { 208, 72, 82 },
 		title = "Grandmaster Engine",
-		bio = "Maximum-depth (~1950+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
+		bio = "Maximum-depth (~2100+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
 		lines = LINE_BANK.aegis,
 	},
 }
@@ -3166,10 +3207,10 @@ function M.build()
 	-- 1. COACH SUNNY (Encouraging Mentor — warm, uplifting, plain-English)
 	-- =========================================================================
 	add(bank, "sunny", "greeting", {
-		"Hi! I'm Coach {name} (~1950+ Expert brain). Playing {vs} — let's build strong habits together!",
+		"Hi! I'm Coach {name} (~2100+ Expert brain). Playing {vs} — let's build strong habits together!",
 		"Coach {name} in your corner! Whatever {vs} throws at you, we'll read the board calmly.",
 		"Good to see you back on the 64 squares! Remember: king safety first, then active pieces.",
-		"Hey! I'm {name}, running our top engine brain (~1950+). Take your time and trust your instincts!",
+		"Hey! I'm {name}, running our top engine brain (~2100+). Take your time and trust your instincts!",
 		"Welcome! Today's simple checklist vs {vs}: control the center, castle early, keep pawns healthy.",
 		"Ready for a great session! No stress about mistakes — every game teaches us something new.",
 		"Coach {name} online! I'll quietly grade each move with our strongest model and cheer you on.",
@@ -3202,7 +3243,7 @@ function M.build()
 		"★ Spot on with {played}! {pv} keeps every piece working together.",
 		"★ Engine #1 choice: {played}! You're making strong moves look effortless{reason}.",
 		"★ Textbook {played}! Clean, harmonious, and zero weaknesses left behind.",
-		"★ Nailed it — {played} matches the top ~1950+ move ({pv})!",
+		"★ Nailed it — {played} matches the top ~2100+ move ({pv})!",
 		"★ Love {played} here! Your pieces are pointing right at the important squares.",
 		"★ First-choice {played}! Keep stacking disciplined moves like that.",
 		"★ That's the exact move a master reaches for: {played}{reason}.",
@@ -3310,10 +3351,10 @@ function M.build()
 		"If you're stuck, {best} ({eval}) is a wonderful anchor move ({pv}). {tip}",
 	})
 	add(bank, "sunny", "why_none", {
-		"Play your first move against {vs} and I'll grade it right away with our ~1950+ engine!",
+		"Play your first move against {vs} and I'll grade it right away with our ~2100+ engine!",
 		"Nothing graded yet! Push a piece and click 'Why?' anytime for the full breakdown.",
 		"Make a move on the board first — then I'll walk you through every detail!",
-		"Once you play your move, ask 'Why?' and I'll compare it to our ~1950+ Grandmaster line!",
+		"Once you play your move, ask 'Why?' and I'll compare it to our ~2100+ Grandmaster line!",
 	})
 	add(bank, "sunny", "oops", {
 		"No stress at all! Even world champions slip — keep looking for active counterplay!",
@@ -3373,12 +3414,12 @@ function M.build()
 	-- 2. COACH MARCO (Tactical Drillmaster — fiery, checks/captures/tactics)
 	-- =========================================================================
 	add(bank, "marco", "greeting", {
-		"Coach {name} ready (~1950+ Tactical Brain)! Scan checks, captures, and threats vs {vs}!",
+		"Coach {name} ready (~2100+ Tactical Brain)! Scan checks, captures, and threats vs {vs}!",
 		"Let's roll! No sleepy moves vs {vs} — look for loose pieces, pins, and forks every turn!",
 		"Coach {name} online! My golden rule: NEVER skip checking moves before deciding!",
-		"Hey! {vs} thinks they're safe — let's hunt every tactical target with our ~1950+ engine!",
+		"Hey! {vs} thinks they're safe — let's hunt every tactical target with our ~2100+ engine!",
 		"Drills mode ON! Watch undefended Bishops, back-rank weaknesses, and Knight fork squares!",
-		"Tactical radar booted up (~1950+ AI)! Stay sharp on diagonals and open files vs {vs}.",
+		"Tactical radar booted up (~2100+ AI)! Stay sharp on diagonals and open files vs {vs}.",
 		"Coach {name} here! Remember: every pawn move leaves a square behind it — spot and punish!",
 		"Energy up! Put your pieces on active squares and make {vs} solve hard problems every move.",
 		"Look sharp! Checks, captures, threats — run that three-step scan before every click!",
@@ -3518,7 +3559,7 @@ function M.build()
 	})
 	add(bank, "marco", "why_none", {
 		"Make a move first — then hit 'Why?' anytime for the full tactical breakdown!",
-		"Board's untouched! Play a move and I'll run it through the ~1950+ tactical microscope!",
+		"Board's untouched! Play a move and I'll run it through the ~2100+ tactical microscope!",
 		"Zero moves to grade yet — unleash your first strike!",
 		"Push a piece first, then ask 'Why?' to see every hidden tactic!",
 	})
@@ -3580,16 +3621,16 @@ function M.build()
 	-- 3. COACH NADIA (GM Strategist — calm, positional, prophylaxis, structure)
 	-- =========================================================================
 	add(bank, "nadia", "greeting", {
-		"Hello, I'm Coach {name} (~1950+ Expert model). Focus on piece harmony and king safety vs {vs}.",
+		"Hello, I'm Coach {name} (~2100+ Expert model). Focus on piece harmony and king safety vs {vs}.",
 		"Coach {name} here. Good pawn structure and quiet prophylaxis defeat flashy tricks every time.",
 		"Welcome back. Today's focus against {vs}: improve your worst-placed piece each move.",
-		"I'll evaluate every move using our strongest ~1950+ engine. Prioritize central squares!",
+		"I'll evaluate every move using our strongest ~2100+ engine. Prioritize central squares!",
 		"Calm mind, clear plans. Ask 'what is my opponent threatening?' before looking for your own attack.",
 		"Coach {name} ready. Notice how weak color complexes and outposts shape the whole middlegame.",
 		"Let's play refined, principled chess against {vs}. No premature pawn pushes without a reason!",
 		"Good luck. Keep your Bishops open, your Rooks on open files, and your King sheltered.",
 		"Remember: chess is often decided by small positional edges accumulated patiently.",
-		"Whenever you want the objective ~1950+ plan, click 'Plan?' or 'Why?' anytime.",
+		"Whenever you want the objective ~2100+ plan, click 'Plan?' or 'Why?' anytime.",
 	})
 	add(bank, "nadia", "brilliant", {
 		"!! Masterpiece {played}! Concrete tactical timing built cleanly atop strong positional harmony ({pv}).",
@@ -3718,13 +3759,13 @@ function M.build()
 		"Grandmaster choice here is {best} ({eval}) -> {pv}. {tip}",
 		"Consider {best} ({eval}) to harmonize your pieces ({pv}). {tip}",
 		"Optimal continuation: {best} ({eval}), followed by {pv}. {tip}",
-		"From a ~1950+ perspective, {best} ({eval}) stands clear ({pv}). {tip}",
+		"From a ~2100+ perspective, {best} ({eval}) stands clear ({pv}). {tip}",
 		"Quiet strength lies in {best} ({eval}) -> {pv}. {tip}",
 		"Let's prioritize {best} ({eval}) for superior square control ({pv}). {tip}",
 		"Cleanest Grandmaster path: {best} ({eval}) ({pv}). {tip}",
 	})
 	add(bank, "nadia", "why_none", {
-		"Play a move first and I'll provide an objective ~1950+ Grandmaster evaluation.",
+		"Play a move first and I'll provide an objective ~2100+ Grandmaster evaluation.",
 		"No moves analyzed yet — begin play and ask 'Why?' anytime for positional context.",
 		"Once you play your move, I will evaluate both its strategic merit and tactical safety.",
 		"Make your move when ready; the evaluation bar and Coach notes update immediately.",
@@ -3787,9 +3828,9 @@ function M.build()
 	-- 4. COACH REX (Blunt Grandmaster — witty, dry humor, tough-love clarity)
 	-- =========================================================================
 	add(bank, "rex", "greeting", {
-		"Coach {name} (~1950+ brain) watching closely. Try not to hang anything silly vs {vs}!",
+		"Coach {name} (~2100+ brain) watching closely. Try not to hang anything silly vs {vs}!",
 		"I'm Coach {name}. I don't sugarcoat blunders — earn my compliments!",
-		"Let's see what you've got against {vs}. Impress a ~1950+ engine, and maybe I'll actually smile.",
+		"Let's see what you've got against {vs}. Impress a ~2100+ engine, and maybe I'll actually smile.",
 		"Coach {name} clocked in! Remember: hope chess doesn't work when I'm grading every ply.",
 		"Alright, {vs} is across the board. Play real moves, check for forks, and NO lazy pawn pushes!",
 		"Welcome to the hot seat! Ask 'Plan?' if you're lost — I won't judge... much.",
@@ -3822,7 +3863,7 @@ function M.build()
 		"★ Top engine move ({played})! Look at you playing like a Master{reason}.",
 		"★ Textbook {played} ({pv}). Hard to roast perfection!",
 		"★ Spot on: {played}! Literally the #1 computer move — keep going!",
-		"★ Clean {played}. My ~1950+ engine approves wholeheartedly{reason}.",
+		"★ Clean {played}. My ~2100+ engine approves wholeheartedly{reason}.",
 		"★ Boom, {played}! Zero complaints from the grumpy GM corner.",
 		"★ Efficient, sharp, accurate — {played} ({pv}). Now don't blunder the next move!",
 		"★ Best move ({played})! You're making this look suspiciously easy.",
@@ -3895,7 +3936,7 @@ function M.build()
 	add(bank, "rex", "blunder", {
 		"?? WHOA — {played}?! (-{cpLoss} cp!) Even a beginner bot smells blood! {best} saved it!",
 		"?? NOOO, NOT {played}!! (-{cpLoss} cp!!) Did that piece owe you money?! {best} ({pv}) was clean!!",
-		"?? Wait... {played}?! (-{cpLoss} cp!) My ~1950+ circuits just sighed loudly! {best} held everything!",
+		"?? Wait... {played}?! (-{cpLoss} cp!) My ~2100+ circuits just sighed loudly! {best} held everything!",
 		"?? Blunder of the hour: {played} (-{cpLoss} cp)!! Check what's hanging BEFORE clicking!!",
 		"?? YIKES, {played} (-{cpLoss} cp)!! Okay, pray {bot} misses it or set a sneaky trap ASAP!",
 		"?? Dropped -{cpLoss} cp on {played}!! Take your hands off the mouse for 5 seconds next turn!",
@@ -3924,7 +3965,7 @@ function M.build()
 		"Play {best} ({eval}). Line: {pv}. {tip}",
 		"Obviously {best} ({eval}) -> {pv}. {tip}",
 		"Put the piece on the square: {best} ({eval})! Continuation {pv}. {tip}",
-		"My ~1950+ brain demands {best} ({eval}) -> {pv}. {tip}",
+		"My ~2100+ brain demands {best} ({eval}) -> {pv}. {tip}",
 		"Stop overthinking and calculate {best} ({eval}) ({pv}). {tip}",
 		"Easy recommendation: {best} ({eval}) -> {pv}. {tip}",
 		"Want to win? Start with {best} ({eval}) ({pv}). {tip}",
@@ -3970,7 +4011,7 @@ function M.build()
 		"BOOM — {result} victory!! Not bad at all — step up to a tougher bot next!",
 		"CHECKMATE ({result})!! Even a tough critic like me gives that a standing ovation!",
 		"Winner ({result})!! Go check your Accuracy % in Review — I bet it's spicy!",
-		"GG ({result})!! Crushed them cleanly — ready for Aegis (~1950+) yet?!",
+		"GG ({result})!! Crushed them cleanly — ready for Aegis (~2100+) yet?!",
 		"Victory ({result})!! That finish didn't even need my help!",
 		"Clean {result} dub!! Enjoy it before jumping back into puzzles!",
 	})
@@ -4072,7 +4113,7 @@ function M.build()
 		"Uh-huh, cool story — now check if your Rook is hanging before replying to me!!",
 		"Wait, are we playing chess or hosting a podcast?! Make a sharp move!",
 		"Haha okay, that actually earned a smirk — don't let it go to your head!",
-		"I'm listening, though my ~1950+ eval bar strictly cares about whether you protect d4!",
+		"I'm listening, though my ~2100+ eval bar strictly cares about whether you protect d4!",
 		"Fair enough! Fun fact: complaining about time trouble burns more seconds than moving!",
 		"Wait — why are we chatting when there's a perfectly good Queen side-eyeing your King?!",
 		"Okay, you're funny — now prove you can spot a 2-move fork too!",
@@ -4107,7 +4148,7 @@ end
 __CHESS_MODULES["src.core.coach_lines_extra"] = function(require)
 --!optimize 2
 -- src/core/coach_lines_extra.lua
--- Coach Luna (~1950+ Creative Attacking Architect) + shared situational Coach buckets
+-- Coach Luna (~2100+ Creative Attacking Architect) + shared situational Coach buckets
 -- (joke, endgame_reached, variant_start, comeback) across all 5 Expert Coaches.
 local M = {}
 
@@ -4204,12 +4245,12 @@ function M.extend(bank)
 	})
 
 	-- =========================================================================
-	-- 5. COACH LUNA (Creative Attacking Architect — 1950+ poetic & bold)
+	-- 5. COACH LUNA (Creative Attacking Architect — 2100+ poetic & bold)
 	-- =========================================================================
 	add(bank, "luna", "greeting", {
-		"Hello, starlight tactician! Coach {name} (~1950+) here — let's paint bold geometry against {vs}!",
+		"Hello, starlight tactician! Coach {name} (~2100+) here — let's paint bold geometry against {vs}!",
 		"What a radiant day for chess! I'm {name} — ready to help you weave attacks and spot quiet gems vs {vs}.",
-		"Coach {name} online (~1950+ engine brain)! Look for diagonals singing together and pawns bursting forward.",
+		"Coach {name} online (~2100+ engine brain)! Look for diagonals singing together and pawns bursting forward.",
 		"Welcome back! Against {vs}, let's treat the 64 squares like a canvas — harmony first, then lightning!",
 		"Hey there! {name} in your corner. Every game vs {vs} is a chance to craft an unforgettable combination.",
 		"Let's play inspiring chess today! Keep your pieces conversing across files and diagonals.",
@@ -4239,7 +4280,7 @@ function M.extend(bank)
 	add(bank, "luna", "best", {
 		"★ Pure engine harmony on {played}! {pv} keeps every diagonal glowing{reason}.",
 		"★ First-chair precision: {played}! Smooth, energetic, and zero wasted motion.",
-		"★ Top ~1950+ stroke: {played}! Look how effortlessly your pieces flow into {pv}.",
+		"★ Top ~2100+ stroke: {played}! Look how effortlessly your pieces flow into {pv}.",
 		"★ Clean aesthetic {played}{reason} — balanced, active, and purposeful!",
 		"★ Exact calculation ({played})! Keeps full initiative with {pv}.",
 		"★ Love the rhythm of {played}! Your pieces communicate so cleanly now.",
@@ -4321,7 +4362,7 @@ function M.extend(bank)
 	add(bank, "luna", "advice", {
 		"Moonbeam plan ({eval}): unleash {best} ({pv})! {tip}",
 		"Creative compass reads {eval}: play {best} to spark {pv} — {tip}",
-		"Highest ~1950+ harmony ({eval}): {best}, aiming for {pv}. {tip}",
+		"Highest ~2100+ harmony ({eval}): {best}, aiming for {pv}. {tip}",
 		"Look closely at {best} ({eval}): it weaves into {pv} seamlessly. {tip}",
 		"Brightest move on the board ({eval}) is {best} — follow through with {pv}!",
 		"Star map points straight to {best} ({eval}) -> {pv}. {tip}",
@@ -4329,7 +4370,7 @@ function M.extend(bank)
 		"Inspiration meets calculation ({eval}): {best} ({pv}). {tip}",
 	})
 	add(bank, "luna", "why_none", {
-		"No graded moves yet! Play your opening stroke vs {vs}, and I'll illuminate every move (~1950+).",
+		"No graded moves yet! Play your opening stroke vs {vs}, and I'll illuminate every move (~2100+).",
 		"Once you play a move on the canvas, ask 'Why?' anytime for a complete breakdown!",
 	})
 	add(bank, "luna", "oops", {
@@ -4374,7 +4415,7 @@ function M.extend(bank)
 		"What a lovely session! Even the quietest pawn break can turn into a constellation of tactics!",
 		"Haha agreed! Remember: bold piece activity makes even tough endgames feel effortless!",
 		"Good energy fuels great calculation! Let's spot where {vs}'s next move wants to land.",
-		"Always here with ~1950+ vision whenever you want a hint, joke, or strategic checkup!",
+		"Always here with ~2100+ vision whenever you want a hint, joke, or strategic checkup!",
 	})
 	add(bank, "luna", "wildcard", {
 		"Cosmic chess truth: Bishops are telescopes across the night sky — keep their diagonals unblocked!",
@@ -4512,7 +4553,7 @@ local CoachLines = require("src.core.coach_lines")
 local M = {}
 
 M.MODEL_PRESET = "expert"
-M.MODEL_ELO = 1950
+M.MODEL_ELO = 2100
 
 M.QUICK_CHATS = {
 	{ id = "ask_plan", short = "Plan?", text = "What's the best plan here?" },
@@ -4530,7 +4571,7 @@ local COACHES = {
 		badge = "S",
 		color = { 88, 179, 104 },
 		title = "Encouraging Mentor",
-		bio = "Warm, plain-English Grandmaster coach (~1950+ model) who explains ideas clearly while you play any opponent.",
+		bio = "Warm, plain-English Grandmaster coach (~2100+ model) who explains ideas clearly while you play any opponent.",
 		lines = LINE_BANK.sunny,
 	},
 	{
@@ -4539,7 +4580,7 @@ local COACHES = {
 		badge = "M",
 		color = { 229, 134, 52 },
 		title = "Tactical Drillmaster",
-		bio = "Sharp tactical coach (~1950+ model) obsessed with checks, captures, forks, and punishing hanging pieces.",
+		bio = "Sharp tactical coach (~2100+ model) obsessed with checks, captures, forks, and punishing hanging pieces.",
 		lines = LINE_BANK.marco,
 	},
 	{
@@ -4548,7 +4589,7 @@ local COACHES = {
 		badge = "N",
 		color = { 168, 126, 224 },
 		title = "GM Strategist",
-		bio = "Calm Grandmaster positional coach (~1950+ model) focused on piece harmony, pawn breaks, and prophylaxis.",
+		bio = "Calm Grandmaster positional coach (~2100+ model) focused on piece harmony, pawn breaks, and prophylaxis.",
 		lines = LINE_BANK.nadia,
 	},
 	{
@@ -4557,7 +4598,7 @@ local COACHES = {
 		badge = "R",
 		color = { 208, 72, 82 },
 		title = "Blunt Challenger",
-		bio = "Witty, brutally honest Grandmaster coach (~1950+ model) who calls out blunders with humor and exact fixes.",
+		bio = "Witty, brutally honest Grandmaster coach (~2100+ model) who calls out blunders with humor and exact fixes.",
 		lines = LINE_BANK.rex,
 	},
 	{
@@ -4566,7 +4607,7 @@ local COACHES = {
 		badge = "L",
 		color = { 139, 92, 246 },
 		title = "Attacking Architect",
-		bio = "Creative Grandmaster coach (~1950+ model) who celebrates bold initiative, diagonals, and inspiring comebacks.",
+		bio = "Creative Grandmaster coach (~2100+ model) who celebrates bold initiative, diagonals, and inspiring comebacks.",
 		lines = LINE_BANK.luna,
 	},
 }
@@ -4935,11 +4976,11 @@ M.CLASSIFICATIONS = {
 }
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~850)",      depth = 2, time = 0.35, noise = 125, maxDrop = 260, multiPv = 5, bookMaxMoves = 2 },
-	{ id = "casual",       label = "Casual (~1200)",       depth = 3, time = 0.65, noise = 82,  maxDrop = 175, multiPv = 4, bookMaxMoves = 5 },
-	{ id = "intermediate", label = "Intermediate (~1550)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "strong",       label = "Strong (~1750)",       depth = 6, time = 2.20, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "expert",       label = "Expert (~1900+)",      depth = 8, time = 3.50, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "beginner",     label = "Beginner (~950)",      depth = 2, time = 0.35, noise = 130, maxDrop = 270, multiPv = 5, bookMaxMoves = 2 },
+	{ id = "casual",       label = "Casual (~1350)",       depth = 3, time = 0.65, noise = 95,  maxDrop = 195, multiPv = 4, bookMaxMoves = 5 },
+	{ id = "intermediate", label = "Intermediate (~1650)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "strong",       label = "Strong (~1850)",       depth = 5, time = 1.60, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "expert",       label = "Expert (~2100+)",      depth = 9, time = 4.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
 }
 M.DEFAULT_PRESET = "intermediate"
 
@@ -5691,18 +5732,18 @@ local DEFAULT = {
 	passedPawn = PASSED_PAWN,
 	doubledPawn = 20,
 	isolatedPawn = 15,
-	bishopPair = 30,
+	bishopPair = 32,
 	rookOpenFile = 26,
-	rookSemiOpen = 13,
+	rookSemiOpen = 14,
 	rookSeventh = 22,
-	knightOutpost = 18,
-	kingShield = 14,
+	knightOutpost = 19,
+	kingShield = 15,
 	mobilityKnight = 4,
 	mobilityBishop = 4,
 	mobilityRook = 3,
 	mobilityQueen = 2,
-	devPenalty = 14,
-	tempo = 0,
+	devPenalty = 15,
+	tempo = 8,
 }
 
 local KNIGHT_D = B.KNIGHT_D
@@ -6671,13 +6712,13 @@ __CHESS_MODULES["src.core.gauntlet"] = function(require)
 local M = {}
 
 M.STAGES = {
-	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~850)",         medal = "Bronze" },
-	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1200)",       medal = "Bronze+" },
-	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1550)",       medal = "Silver" },
-	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1750)",        medal = "Gold" },
-	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1850)",      medal = "Platinum" },
-	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~1950+)",     medal = "Diamond" },
-	{ order = 7, kind = "coach", id = "rex",   name = "Final Boss: Coach Rex (1950+)", medal = "Grandmaster Crown" },
+	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~950)",         medal = "Bronze" },
+	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1350)",       medal = "Bronze+" },
+	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1650)",       medal = "Silver" },
+	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1850)",        medal = "Gold" },
+	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1900)",      medal = "Platinum" },
+	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~2100+)",     medal = "Diamond" },
+	{ order = 7, kind = "coach", id = "rex",   name = "Final Boss: Coach Rex (2100+)", medal = "Grandmaster Crown" },
 }
 
 function M.defaultData()
@@ -8246,9 +8287,9 @@ local TITLES = {
 M.ACHIEVEMENTS = {
 	{ id = "first_win",      name = "First Victory",     desc = "Win a game against any opponent Bot" },
 	{ id = "streak_3",       name = "Hot Streak",        desc = "Win 3 games in a row against Bots or Coaches" },
-	{ id = "giant_slayer",   name = "Giant Slayer",      desc = "Defeat a 1750+ Bot (Vex, Atlas, or Aegis)" },
-	{ id = "aegis_breaker",  name = "Engine Crusher",    desc = "Defeat Aegis (~1950+)" },
-	{ id = "coach_slayer",   name = "Teacher Surpassed", desc = "Beat an Expert Coach (~1950+) in Boss Mode" },
+	{ id = "giant_slayer",   name = "Giant Slayer",      desc = "Defeat an 1850+ Bot (Vex, Atlas, or Aegis)" },
+	{ id = "aegis_breaker",  name = "Engine Crusher",    desc = "Defeat Aegis (~2100+)" },
+	{ id = "coach_slayer",   name = "Teacher Surpassed", desc = "Beat an Expert Coach (~2100+) in Boss Mode" },
 	{ id = "brilliant_mind", name = "Spark of Genius",   desc = "Play a !! Brilliant sacrifice move" },
 	{ id = "sharpshooter",   name = "Sharpshooter",      desc = "Finish a reviewed game with 90%+ accuracy" },
 	{ id = "clean_sweep",    name = "Blunder-Free",      desc = "Win a 10+ ply reviewed game with 0 blunders" },
@@ -8403,7 +8444,7 @@ function M.evaluateAchievements(profile, ctx)
 
 	try("first_win", (p.wins or 0) >= 1 or (ctx.outcome == "win"))
 	try("streak_3", (p.winStreak or 0) >= 3 or (p.bestStreak or 0) >= 3)
-	try("giant_slayer", ctx.outcome == "win" and (tonumber(ctx.oppElo) or 0) >= 1750)
+	try("giant_slayer", ctx.outcome == "win" and (tonumber(ctx.oppElo) or 0) >= 1850)
 	try("aegis_breaker", ctx.outcome == "win" and ctx.botId == "aegis")
 	try("coach_slayer", ctx.outcome == "win" and ctx.vsCoach == true)
 	try("brilliant_mind", ctx.brilliant == true)
@@ -12964,10 +13005,10 @@ local MAT_VALUES = {
 }
 
 local PRESET_SHORTS = {
-	beginner = "Pip 850",
-	casual = "Milo 1200",
-	intermediate = "Sora 1550",
-	strong = "Vex 1750",
+	beginner = "Pip 950",
+	casual = "Milo 1350",
+	intermediate = "Sora 1650",
+	strong = "Vex 1850",
 	expert = "Aegis+",
 }
 
@@ -13859,7 +13900,7 @@ function M.mount(context)
 		botNameLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
 		botNameLbl.TextXAlignment = Enum.TextXAlignment.Left
 		botNameLbl.TextColor3 = Win.color3(currentTheme.accent)
-		botNameLbl.Text = string.format("Coach %s (1950+ AI) · %s", Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), botPrefs.coach.title)
+		botNameLbl.Text = string.format("Coach %s (2100+ AI) · %s", Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), botPrefs.coach.title)
 		botNameLbl.Parent = botCard
 		regAccent(botNameLbl)
 
@@ -14194,11 +14235,11 @@ function M.mount(context)
 		if botPrefs.nameLbl then
 			if botPrefs.vsCoach then
 				local cs = vault.getCoachStats(c.id)
-				botPrefs.nameLbl.Text = string.format("VS Coach %s (1950+ Boss) · Beat %dx (%d-%d-%d)", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0)
+				botPrefs.nameLbl.Text = string.format("VS Coach %s (2100+ Boss) · Beat %dx (%d-%d-%d)", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0)
 			else
 				local bm = vault.getBotMatchup(botPrefs.bot.id)
 				local bName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
-				botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s %d-%d-%d", cName, bName, bm.wins or 0, bm.losses or 0, bm.draws or 0)
+				botPrefs.nameLbl.Text = string.format("Coach %s (2100+ AI) · %s %d-%d-%d", cName, bName, bm.wins or 0, bm.losses or 0, bm.draws or 0)
 			end
 		end
 		if botPrefs.switchBtn then
@@ -14352,7 +14393,7 @@ function M.mount(context)
 			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
 			if botPrefs.vsCoach then
 				local cs = vault.getCoachStats(botPrefs.coach.id)
-				modeLabel = string.format("%s You: %s | VS Coach %s (~1950+) · Beat %dx", pTag, youColor, coachDisplay, cs.vsWins or 0)
+				modeLabel = string.format("%s You: %s | VS Coach %s (~2100+) · Beat %dx", pTag, youColor, coachDisplay, cs.vsWins or 0)
 			else
 				local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
 				local bm = vault.getBotMatchup(botPrefs.bot.id)
@@ -17311,7 +17352,7 @@ function M.mount(context)
 			syncBoard()
 		end
 		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
-		notify(string.format("Challenge Mode: Playing directly vs Coach %s (~1950+)", cName))
+		notify(string.format("Challenge Mode: Playing directly vs Coach %s (~2100+)", cName))
 		return botPrefs.coach
 	end
 
@@ -17341,7 +17382,7 @@ function M.mount(context)
 		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
 		updateSidebar(pos)
 		local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
-		notify(string.format("Coach: %s (1950+ Expert · %s)", cName, c.title))
+		notify(string.format("Coach: %s (2100+ Expert · %s)", cName, c.title))
 		return c
 	end
 
@@ -18487,7 +18528,7 @@ function M.mount(context)
 			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
 			local cs = vault.getCoachStats(c.id)
 			sub[#sub + 1] = {
-				category = "1950+ AI",
+				category = "2100+ AI",
 				label = string.format("Coach %s — %s · Beat %dx (%d-%d-%d)%s", cName, c.title, cs.vsWins or 0, cs.wins or 0, cs.losses or 0, cs.draws or 0, curTag),
 				keywords = "coach personality mentor expert sunny marco nadia rex " .. c.id .. " " .. c.name .. " " .. cName,
 				run = function() app.setCoach(c.id) end,
@@ -18801,11 +18842,11 @@ function M.mount(context)
 				end
 				return out
 			end },
-			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex, Luna)...", keywords = "coach mentor personality sunny marco nadia rex luna expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Choose Coach Personality (2100+ Expert AI: Sunny, Marco, Nadia, Rex, Luna)...", keywords = "coach mentor personality sunny marco nadia rex luna expert 2100", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
 			{ category = "Coaches", label = "Cycle Next Coach (Sunny / Marco / Nadia / Rex / Luna)", keywords = "next coach switch mentor luna", run = function() app.cycleCoach(1) end },
-			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (1950+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 1950", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
+			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (2100+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 2100", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
 			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
-			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
+			{ category = "Coaches", label = "Ask Coach: Best Plan Here (2100+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
 			{ category = "Vault", label = "Stats: Bot Matchups, Beat-Coach & Graded Moves (Vault)...", keywords = "stats career matchups beat coach wins losses vault writefile readfile", placeholder = "Inspect persisted bot & coach stats...", submenu = buildStatsSubmenu },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
 			{ category = "Bots", label = "Choose Opponent Bot (Pip, Nova, Milo, Sora, Kairo, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip nova milo sora kairo vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },

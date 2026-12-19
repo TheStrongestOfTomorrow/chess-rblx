@@ -20,7 +20,7 @@ local BOTS = {
 	{
 		id = "pip",
 		name = "Pip",
-		elo = 850,
+		elo = 950,
 		preset = "beginner",
 		weights = "balanced",
 		gambitBook = false,
@@ -33,7 +33,7 @@ local BOTS = {
 	{
 		id = "nova",
 		name = "Nova",
-		elo = 1050,
+		elo = 1250,
 		preset = "casual",
 		weights = "aggressive",
 		gambitBook = true,
@@ -46,7 +46,7 @@ local BOTS = {
 	{
 		id = "milo",
 		name = "Milo",
-		elo = 1200,
+		elo = 1350,
 		preset = "casual",
 		weights = "balanced",
 		gambitBook = false,
@@ -59,7 +59,7 @@ local BOTS = {
 	{
 		id = "sora",
 		name = "Sora",
-		elo = 1550,
+		elo = 1650,
 		preset = "intermediate",
 		weights = "positional",
 		gambitBook = false,
@@ -72,9 +72,9 @@ local BOTS = {
 	{
 		id = "kairo",
 		name = "Kairo",
-		elo = 1650,
+		elo = 1725,
 		preset = "intermediate",
-		weights = "positional",
+		weights = "petrosian_fortress",
 		gambitBook = false,
 		badge = "K",
 		color = { 45, 212, 191 },
@@ -85,7 +85,7 @@ local BOTS = {
 	{
 		id = "vex",
 		name = "Vex",
-		elo = 1750,
+		elo = 1850,
 		preset = "strong",
 		weights = "aggressive",
 		gambitBook = true,
@@ -98,7 +98,7 @@ local BOTS = {
 	{
 		id = "atlas",
 		name = "Atlas",
-		elo = 1800,
+		elo = 1900,
 		preset = "strong",
 		weights = "endgame",
 		gambitBook = false,
@@ -111,14 +111,14 @@ local BOTS = {
 	{
 		id = "aegis",
 		name = "Aegis",
-		elo = 1950,
+		elo = 2100,
 		preset = "expert",
 		weights = "balanced",
 		gambitBook = false,
 		badge = "Ω",
 		color = { 208, 72, 82 },
 		title = "Grandmaster Engine",
-		bio = "Maximum-depth (~1950+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
+		bio = "Maximum-depth (~2100+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
 		lines = LINE_BANK.aegis,
 	},
 }

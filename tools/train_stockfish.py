@@ -1029,7 +1029,7 @@ def calibrate_presets(
     concurrency: int = 2,
 ) -> Tuple[str, Dict[str, object]]:
     # 1. Internal ladder across Engine.PRESETS (beginner -> casual -> intermediate -> strong -> expert)
-    ladder_cap_ms = min(850, movetime_ms)
+    ladder_cap_ms = min(1400, max(850, int(movetime_ms * 1.4)))
     preset_pairs = [
         ("casual", "beginner"),
         ("intermediate", "casual"),
@@ -1093,9 +1093,9 @@ def calibrate_presets(
     tiers = [
         ("beginner",     1000, 200,  min(movetime_ms, 350)),
         ("casual",       1320, None, min(movetime_ms, 500)),
-        ("intermediate", 1500, None, min(movetime_ms, 700)),
-        ("strong",       1650, None, min(int(movetime_ms * 1.2), 1000)),
-        ("expert",       1800, None, min(int(movetime_ms * 1.6), 1400)),
+        ("intermediate", 1600, None, min(movetime_ms, 700)),
+        ("strong",       1800, None, min(int(movetime_ms * 1.2), 1000)),
+        ("expert",       2000, None, min(int(movetime_ms * 1.6), 1400)),
     ]
 
     sf_rows = []

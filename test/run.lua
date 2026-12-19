@@ -881,12 +881,12 @@ do
 	end
 	check("Ctrl+K unfiltered list shows all commands (>28) including AI ELO, Bots & Coaches", #palItems > 28 and hasBotDifficulty and hasBotCategory and hasCoachCategory)
 
-	-- Named AI Bots (Opponent ELOs) + Expert-Model Coaches (1950+ Personalities)
+	-- Named AI Bots (Opponent ELOs) + Expert-Model Coaches (2100+ Personalities)
 	check("Engine.Bots exposes 8 opponent personalities mapped across presets",
 		Engine.Bots ~= nil and #Engine.Bots.list() == 8 and Engine.Bots.forPreset("intermediate").id == "sora" and Engine.Bots.forPreset("expert").id == "aegis"
-		and Engine.Bots.get("nova").elo == 1050 and Engine.Bots.get("kairo").elo == 1650)
-	check("Engine.Coaches exposes 5 personalities strictly backed by highest-rated expert (~1950+) model",
-		Engine.Coaches ~= nil and #Engine.Coaches.list() == 5 and Engine.Coaches.MODEL_PRESET == "expert" and Engine.Coaches.MODEL_ELO >= 1900
+		and Engine.Bots.get("nova").elo == 1250 and Engine.Bots.get("kairo").elo == 1725)
+	check("Engine.Coaches exposes 5 personalities strictly backed by highest-rated expert (~2100+) model",
+		Engine.Coaches ~= nil and #Engine.Coaches.list() == 5 and Engine.Coaches.MODEL_PRESET == "expert" and Engine.Coaches.MODEL_ELO >= 2000
 		and Engine.Coaches.get("luna").name == "Luna")
 	local scholarPre = Engine.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 *")
 	local blunderPos = Engine.initialPosition()
@@ -898,7 +898,7 @@ do
 	check("Expert Coach detects 3...Nf6?? blunder even when opponent bot is Beginner",
 		expertVerdict ~= nil and expertVerdict.modelPreset == "expert" and expertVerdict.classId == "blunder" and (expertVerdict.bestSAN == "Qe7" or expertVerdict.bestSAN == "g6"))
 	check("Engine.Coaches.comment formats tailored personality advice for move_eval/advice/chat/gameover",
-		#Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 850 }) > 5
+		#Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 950 }) > 5
 		and Engine.Coaches.comment("rex", "move_eval", { evalRes = expertVerdict, botName = "Pip" }):find("Nf6", 1, true) ~= nil
 		and #Engine.Coaches.comment("marco", "advice", { bestSAN = "Nf3", evalText = "+0.35", pvText = "Nf3 Nc6" }) > 5
 		and #Engine.Coaches.comment("nadia", "gameover", { playerWon = true, result = "1-0" }) > 5)
@@ -971,7 +971,7 @@ do
 
 		local greetSeen, greetUniq = {}, 0
 		for _ = 1, 10 do
-			local msg = Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 850 })
+			local msg = Engine.Coaches.comment("sunny", "greeting", { botName = "Pip", botElo = 950 })
 			if not greetSeen[msg] then greetSeen[msg] = true; greetUniq = greetUniq + 1 end
 		end
 		checkEq("Non-repeating rolling cursor yields 10 distinct Sunny greetings in a row", greetUniq, 10)
@@ -996,8 +996,8 @@ do
 	check("App mounts Coach Card with initial expert-model greeting",
 		app.getState().coach ~= nil and app.getState().coach.id == "sunny" and app.getState().coach.modelPreset == "expert" and #app.getState().coach.lastMessage > 5)
 	app.setBot("vex")
-	check("app.setBot('vex') updates opponent bot ELO (~1750) while keeping Coach brain expert",
-		app.getState().bot.id == "vex" and app.getState().bot.elo == 1750 and app.getState().coach.modelPreset == "expert")
+	check("app.setBot('vex') updates opponent bot ELO (~1850) while keeping Coach brain expert",
+		app.getState().bot.id == "vex" and app.getState().bot.elo == 1850 and app.getState().coach.modelPreset == "expert")
 	app.setCoach("marco")
 	checkEq("app.setCoach('marco') switches Coach personality to Tactical Drillmaster", app.getState().coach.id, "marco")
 	app.setCoachName("Sensei Marco")
@@ -1013,8 +1013,8 @@ do
 		return nil
 	end
 	local coachNameLabel = findByName(guiContainer, "BotNameLabel")
-	check("Coach Card BotNameLabel displays custom Coach name & 1950+ AI label",
-		coachNameLabel ~= nil and coachNameLabel.Text:find("Sensei Marco", 1, true) ~= nil and coachNameLabel.Text:find("1950+", 1, true) ~= nil)
+	check("Coach Card BotNameLabel displays custom Coach name & 2100+ AI label",
+		coachNameLabel ~= nil and coachNameLabel.Text:find("Sensei Marco", 1, true) ~= nil and coachNameLabel.Text:find("2100+", 1, true) ~= nil)
 	app.toggleBotChat(true)
 	checkEq("app.toggleBotChat(true) mutes Coach/Chat Card display", app.getState().coach.chatMuted, true)
 	app.toggleBotChat(false)
@@ -1029,7 +1029,7 @@ do
 		e2Btn.MouseButton1Click:Fire()
 		e4Btn.MouseButton1Click:Fire()
 	end
-	check("Playing 1. e4 against Pip (~850) grades move on Expert Coach (1950+) AND lets Pip reply with banter",
+	check("Playing 1. e4 against Pip (~950) grades move on Expert Coach (2100+) AND lets Pip reply with banter",
 		app.getState().moveCount >= 2 and app.getState().coach.lastEval ~= nil and app.getState().coach.lastEval.modelPreset == "expert"
 		and app.getState().coach.lastMessage ~= prePlayMsg and #tostring(app.getState().bot.lastBotLine or "") > 5)
 	local planBtn = findByName(gridPlay, "QuickChat_1")
@@ -1039,7 +1039,7 @@ do
 		planBtn ~= nil and whyBtn ~= nil and jokeBtn ~= nil and findByName(gridPlay, "QuickChat_Say") ~= nil)
 	local prePlanMsg = app.getState().coach.lastMessage
 	planBtn.MouseButton1Click:Fire()
-	check("Clicking Plan? asks Expert Coach for concrete ~1950+ plan & PV line",
+	check("Clicking Plan? asks Expert Coach for concrete ~2100+ plan & PV line",
 		app.getState().coach.lastMessage ~= prePlanMsg and #app.getChatHistory() >= 2)
 	whyBtn.MouseButton1Click:Fire()
 	check("Clicking Why? gets Coach explanation for last rated move",
@@ -1085,9 +1085,9 @@ do
 		and #Mods.listThemes() >= 12 and Mods.getTheme("neon").id == "neon" and Mods.getTheme("terracotta").id == "terracotta"
 		and #Mods.listWeights() >= 8 and Mods.getWeights("morphy_romantic").id == "morphy_romantic" and Mods.getWeights("iron_endgame").id == "iron_endgame")
 
-	-- Challenge Coach (~1950+ Boss Match) & win by checkmate -> tracks how many times you beat Coach!
+	-- Challenge Coach (~2100+ Boss Match) & win by checkmate -> tracks how many times you beat Coach!
 	app.challengeCoach("rex")
-	checkEq("app.challengeCoach switches into 1950+ VS Coach Boss Match mode", app.getState().vsCoach, true)
+	checkEq("app.challengeCoach switches into 2100+ VS Coach Boss Match mode", app.getState().vsCoach, true)
 	app.importPGN("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 *")
 	findByName(gridPlay, "h5").MouseButton1Click:Fire()
 	findByName(gridPlay, "f7").MouseButton1Click:Fire()

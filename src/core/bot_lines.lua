@@ -25,10 +25,10 @@ function M.build()
 	local bank = {}
 
 	-- =========================================================================
-	-- 1. PIP (~850 Club Beginner — cheerful, goofy, relatable learner)
+	-- 1. PIP (~950 Club Beginner — cheerful, goofy, relatable learner)
 	-- =========================================================================
 	add(bank, "pip", "greeting", {
-		"Hey! I'm Pip (~850). Let's have a fun, friendly game!",
+		"Hey! I'm Pip (~950). Let's have a fun, friendly game!",
 		"Ready whenever you are — try not to trap my Queen too early!",
 		"Hi!! Pip checking in — I just learned how en passant works yesterday!",
 		"Let's play! Fair warning: sometimes I push flank pawns just for vibes.",
@@ -188,10 +188,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 2. MILO (~1200 Blitz Tactician — brisk, energetic, fork-loving)
+	-- 2. MILO (~1350 Blitz Tactician — brisk, energetic, fork-loving)
 	-- =========================================================================
 	add(bank, "milo", "greeting", {
-		"Yo, I'm Milo (~1200). Hope you checked for Knight forks today!",
+		"Yo, I'm Milo (~1350). Hope you checked for Knight forks today!",
 		"Milo here — let's keep the pace brisk and tactical!",
 		"Blitz energy online! Watch your back rank and loose Knights!",
 		"Ready to trade blows! No slow 60-move rook endgames if I can help it!",
@@ -334,10 +334,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 3. SORA (~1550 Positional Strategist — calm, thoughtful, refined)
+	-- 3. SORA (~1650 Positional Strategist — calm, thoughtful, refined)
 	-- =========================================================================
 	add(bank, "sora", "greeting", {
-		"Hello, I'm Sora (~1550). Let's play a clean, strategic game.",
+		"Hello, I'm Sora (~1650). Let's play a clean, strategic game.",
 		"Sora ready. Good piece placement will decide this middlegame.",
 		"Greetings! Let's contest the center and outposts calmly.",
 		"Welcome to the board. Watch those weak squares and bishop pairs.",
@@ -456,10 +456,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 4. VEX (~1750 Gambit Hunter — fearless, chaotic, sacrifice-happy)
+	-- 4. VEX (~1850 Gambit Hunter — fearless, chaotic, sacrifice-happy)
 	-- =========================================================================
 	add(bank, "vex", "greeting", {
-		"I'm Vex (~1750). Expect gambits, sacrifices, and zero dull draws!",
+		"I'm Vex (~1850). Expect gambits, sacrifices, and zero dull draws!",
 		"Vex on the board — keep your King away from open files!",
 		"Boring positional grinds? No thanks — let's ignite the kingside!",
 		"Vex locked in! If there's a sacrifice, I'm calculating it first!",
@@ -576,10 +576,10 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 5. ATLAS (~1800 Endgame Grinder — clinical, Rook-endgame specialist)
+	-- 5. ATLAS (~1900 Endgame Grinder — clinical, Rook-endgame specialist)
 	-- =========================================================================
 	add(bank, "atlas", "greeting", {
-		"Atlas (~1800) online. Let's see how sharp your endgame technique is.",
+		"Atlas (~1900) online. Let's see how sharp your endgame technique is.",
 		"I'm Atlas. Survive the opening and I'll test you in the endgame!",
 		"Atlas ready. Happy to trade Queens and squeeze out a 60-move grind.",
 		"Passed pawns, opposition, active Rooks — my favorite tools.",
@@ -686,7 +686,7 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 6. AEGIS (~1950+ Master Automaton — crisp, clinical, deep PVS)
+	-- 6. AEGIS (~2100+ Master Automaton — crisp, clinical, deep PVS)
 	-- =========================================================================
 	add(bank, "aegis", "greeting", {
 		"Aegis (~1900+ Master Bot) ready. Show me your sharpest prep.",
@@ -948,7 +948,7 @@ function M.build()
 		"Game concluded. Precision remained decisive.",
 	})
 	add(bank, "aegis", "lose", {
-		"Exceptional play — defeating Aegis (~1950+) requires serious accuracy. GG!",
+		"Exceptional play — defeating Aegis (~2100+) requires serious accuracy. GG!",
 		"GG! Cleanly solved every deep calculation test.",
 	})
 
@@ -1138,7 +1138,7 @@ function M.build()
 		"Outside passed pawns act like decoys, pulling the enemy King far from the winning action!",
 	})
 	add(bank, "aegis", "greeting", {
-		"Search buffers initialized (~1950+). Demonstrate your cleanest preparation.",
+		"Search buffers initialized (~2100+). Demonstrate your cleanest preparation.",
 		"Aegis online. High tactical precision calibrated across all board phases.",
 	})
 	add(bank, "aegis", "normal", {
@@ -1206,15 +1206,15 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 7. NOVA (~1050 Coffeehouse Romantic — cheerful chaos, gambits & drama)
+	-- 7. NOVA (~1250 Coffeehouse Romantic — cheerful chaos, gambits & drama)
 	-- =========================================================================
 	add(bank, "nova", "greeting", {
-		"Hey!! Nova (~1050) pouring espresso and ready for fireworks!!",
+		"Hey!! Nova (~1250) pouring espresso and ready for fireworks!!",
 		"Coffeehouse chess time! Who cares about +0.2 when we can play for style?!",
 		"Sup!! Nova here — warning: I physically cannot decline an exciting pawn sacrifice!",
 		"What a nice day for wild diagonals and brave Knight leaps!! Ready?!",
 		"Hello friend!! Let's make this game unforgettable — zero boring trades allowed!",
-		"Nova (~1050) reporting in! Let's turn this board into an action movie!",
+		"Nova (~1250) reporting in! Let's turn this board into an action movie!",
 	})
 	add(bank, "nova", "opening_gambit", {
 		"Ooh, {opening}?! A romantic player after my own heart!!",
@@ -1357,12 +1357,12 @@ function M.build()
 	})
 
 	-- =========================================================================
-	-- 8. KAIRO (~1650 Zen Strategist — calm wisdom, koans & dry wit)
+	-- 8. KAIRO (~1725 Zen Strategist — calm wisdom, koans & dry wit)
 	-- =========================================================================
 	add(bank, "kairo", "greeting", {
-		"Peace to you across the 64 squares. I am Kairo (~1650). Play calmly.",
+		"Peace to you across the 64 squares. I am Kairo (~1725). Play calmly.",
 		"A fresh board is an uncluttered mind. Shall we begin?",
-		"Greetings, traveler. Kairo (~1650) awaits — hurry leads to hanging Knights.",
+		"Greetings, traveler. Kairo (~1725) awaits — hurry leads to hanging Knights.",
 		"Such a calm day for clean diagonals and patient maneuvers. Your move.",
 		"Balance first, tactics second — though Tactics often arrive uninvited. Hello!",
 		"Welcome. Listen to what your least active piece wishes to say.",

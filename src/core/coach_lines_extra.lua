@@ -1,6 +1,6 @@
 --!optimize 2
 -- src/core/coach_lines_extra.lua
--- Coach Luna (~1950+ Creative Attacking Architect) + shared situational Coach buckets
+-- Coach Luna (~2100+ Creative Attacking Architect) + shared situational Coach buckets
 -- (joke, endgame_reached, variant_start, comeback) across all 5 Expert Coaches.
 local M = {}
 
@@ -97,12 +97,12 @@ function M.extend(bank)
 	})
 
 	-- =========================================================================
-	-- 5. COACH LUNA (Creative Attacking Architect — 1950+ poetic & bold)
+	-- 5. COACH LUNA (Creative Attacking Architect — 2100+ poetic & bold)
 	-- =========================================================================
 	add(bank, "luna", "greeting", {
-		"Hello, starlight tactician! Coach {name} (~1950+) here — let's paint bold geometry against {vs}!",
+		"Hello, starlight tactician! Coach {name} (~2100+) here — let's paint bold geometry against {vs}!",
 		"What a radiant day for chess! I'm {name} — ready to help you weave attacks and spot quiet gems vs {vs}.",
-		"Coach {name} online (~1950+ engine brain)! Look for diagonals singing together and pawns bursting forward.",
+		"Coach {name} online (~2100+ engine brain)! Look for diagonals singing together and pawns bursting forward.",
 		"Welcome back! Against {vs}, let's treat the 64 squares like a canvas — harmony first, then lightning!",
 		"Hey there! {name} in your corner. Every game vs {vs} is a chance to craft an unforgettable combination.",
 		"Let's play inspiring chess today! Keep your pieces conversing across files and diagonals.",
@@ -132,7 +132,7 @@ function M.extend(bank)
 	add(bank, "luna", "best", {
 		"★ Pure engine harmony on {played}! {pv} keeps every diagonal glowing{reason}.",
 		"★ First-chair precision: {played}! Smooth, energetic, and zero wasted motion.",
-		"★ Top ~1950+ stroke: {played}! Look how effortlessly your pieces flow into {pv}.",
+		"★ Top ~2100+ stroke: {played}! Look how effortlessly your pieces flow into {pv}.",
 		"★ Clean aesthetic {played}{reason} — balanced, active, and purposeful!",
 		"★ Exact calculation ({played})! Keeps full initiative with {pv}.",
 		"★ Love the rhythm of {played}! Your pieces communicate so cleanly now.",
@@ -214,7 +214,7 @@ function M.extend(bank)
 	add(bank, "luna", "advice", {
 		"Moonbeam plan ({eval}): unleash {best} ({pv})! {tip}",
 		"Creative compass reads {eval}: play {best} to spark {pv} — {tip}",
-		"Highest ~1950+ harmony ({eval}): {best}, aiming for {pv}. {tip}",
+		"Highest ~2100+ harmony ({eval}): {best}, aiming for {pv}. {tip}",
 		"Look closely at {best} ({eval}): it weaves into {pv} seamlessly. {tip}",
 		"Brightest move on the board ({eval}) is {best} — follow through with {pv}!",
 		"Star map points straight to {best} ({eval}) -> {pv}. {tip}",
@@ -222,7 +222,7 @@ function M.extend(bank)
 		"Inspiration meets calculation ({eval}): {best} ({pv}). {tip}",
 	})
 	add(bank, "luna", "why_none", {
-		"No graded moves yet! Play your opening stroke vs {vs}, and I'll illuminate every move (~1950+).",
+		"No graded moves yet! Play your opening stroke vs {vs}, and I'll illuminate every move (~2100+).",
 		"Once you play a move on the canvas, ask 'Why?' anytime for a complete breakdown!",
 	})
 	add(bank, "luna", "oops", {
@@ -267,7 +267,7 @@ function M.extend(bank)
 		"What a lovely session! Even the quietest pawn break can turn into a constellation of tactics!",
 		"Haha agreed! Remember: bold piece activity makes even tough endgames feel effortless!",
 		"Good energy fuels great calculation! Let's spot where {vs}'s next move wants to land.",
-		"Always here with ~1950+ vision whenever you want a hint, joke, or strategic checkup!",
+		"Always here with ~2100+ vision whenever you want a hint, joke, or strategic checkup!",
 	})
 	add(bank, "luna", "wildcard", {
 		"Cosmic chess truth: Bishops are telescopes across the night sky — keep their diagonals unblocked!",

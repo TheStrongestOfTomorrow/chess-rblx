@@ -46,10 +46,10 @@ local MAT_VALUES = {
 }
 
 local PRESET_SHORTS = {
-	beginner = "Pip 850",
-	casual = "Milo 1200",
-	intermediate = "Sora 1550",
-	strong = "Vex 1750",
+	beginner = "Pip 950",
+	casual = "Milo 1350",
+	intermediate = "Sora 1650",
+	strong = "Vex 1850",
 	expert = "Aegis+",
 }
 
@@ -941,7 +941,7 @@ function M.mount(context)
 		botNameLbl.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
 		botNameLbl.TextXAlignment = Enum.TextXAlignment.Left
 		botNameLbl.TextColor3 = Win.color3(currentTheme.accent)
-		botNameLbl.Text = string.format("Coach %s (1950+ AI) · %s", Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), botPrefs.coach.title)
+		botNameLbl.Text = string.format("Coach %s (2100+ AI) · %s", Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), botPrefs.coach.title)
 		botNameLbl.Parent = botCard
 		regAccent(botNameLbl)
 
@@ -1276,11 +1276,11 @@ function M.mount(context)
 		if botPrefs.nameLbl then
 			if botPrefs.vsCoach then
 				local cs = vault.getCoachStats(c.id)
-				botPrefs.nameLbl.Text = string.format("VS Coach %s (1950+ Boss) · Beat %dx (%d-%d-%d)", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0)
+				botPrefs.nameLbl.Text = string.format("VS Coach %s (2100+ Boss) · Beat %dx (%d-%d-%d)", cName, cs.vsWins or 0, cs.vsWins or 0, cs.vsLosses or 0, cs.vsDraws or 0)
 			else
 				local bm = vault.getBotMatchup(botPrefs.bot.id)
 				local bName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
-				botPrefs.nameLbl.Text = string.format("Coach %s (1950+ AI) · %s %d-%d-%d", cName, bName, bm.wins or 0, bm.losses or 0, bm.draws or 0)
+				botPrefs.nameLbl.Text = string.format("Coach %s (2100+ AI) · %s %d-%d-%d", cName, bName, bm.wins or 0, bm.losses or 0, bm.draws or 0)
 			end
 		end
 		if botPrefs.switchBtn then
@@ -1434,7 +1434,7 @@ function M.mount(context)
 			local coachDisplay = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
 			if botPrefs.vsCoach then
 				local cs = vault.getCoachStats(botPrefs.coach.id)
-				modeLabel = string.format("%s You: %s | VS Coach %s (~1950+) · Beat %dx", pTag, youColor, coachDisplay, cs.vsWins or 0)
+				modeLabel = string.format("%s You: %s | VS Coach %s (~2100+) · Beat %dx", pTag, youColor, coachDisplay, cs.vsWins or 0)
 			else
 				local botDisplay = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
 				local bm = vault.getBotMatchup(botPrefs.bot.id)
@@ -4393,7 +4393,7 @@ function M.mount(context)
 			syncBoard()
 		end
 		local cName = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id])
-		notify(string.format("Challenge Mode: Playing directly vs Coach %s (~1950+)", cName))
+		notify(string.format("Challenge Mode: Playing directly vs Coach %s (~2100+)", cName))
 		return botPrefs.coach
 	end
 
@@ -4423,7 +4423,7 @@ function M.mount(context)
 		emitCoachReaction("greeting", { ply = #historyMoves + 1 })
 		updateSidebar(pos)
 		local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
-		notify(string.format("Coach: %s (1950+ Expert · %s)", cName, c.title))
+		notify(string.format("Coach: %s (2100+ Expert · %s)", cName, c.title))
 		return c
 	end
 
@@ -5569,7 +5569,7 @@ function M.mount(context)
 			local cName = Engine.Coaches.displayName(c, botPrefs.customCoachNames[c.id])
 			local cs = vault.getCoachStats(c.id)
 			sub[#sub + 1] = {
-				category = "1950+ AI",
+				category = "2100+ AI",
 				label = string.format("Coach %s — %s · Beat %dx (%d-%d-%d)%s", cName, c.title, cs.vsWins or 0, cs.wins or 0, cs.losses or 0, cs.draws or 0, curTag),
 				keywords = "coach personality mentor expert sunny marco nadia rex " .. c.id .. " " .. c.name .. " " .. cName,
 				run = function() app.setCoach(c.id) end,
@@ -5883,11 +5883,11 @@ function M.mount(context)
 				end
 				return out
 			end },
-			{ category = "Coaches", label = "Choose Coach Personality (1950+ Expert AI: Sunny, Marco, Nadia, Rex, Luna)...", keywords = "coach mentor personality sunny marco nadia rex luna expert 1950", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
+			{ category = "Coaches", label = "Choose Coach Personality (2100+ Expert AI: Sunny, Marco, Nadia, Rex, Luna)...", keywords = "coach mentor personality sunny marco nadia rex luna expert 2100", placeholder = "Select chess coach...", submenu = buildCoachSubmenu },
 			{ category = "Coaches", label = "Cycle Next Coach (Sunny / Marco / Nadia / Rex / Luna)", keywords = "next coach switch mentor luna", run = function() app.cycleCoach(1) end },
-			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (1950+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 1950", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
+			{ category = "Coaches", label = botPrefs.vsCoach and ("Coach: Switch Back to Opponent Bot (" .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]) .. ")") or ("Coach: Challenge " .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. " Directly (2100+ Boss Match)" .. lockTag), keywords = "challenge beat coach boss match 2100", run = function() if botPrefs.vsCoach then app.setBot(botPrefs.bot.id) else app.challengeCoach(botPrefs.coach.id) end end },
 			{ category = "Coaches", label = "Rename Active Coach (" .. Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]) .. ")...", keywords = "rename coach custom name", prompt = { title = "Enter custom name for Coach " .. botPrefs.coach.name .. " (blank resets)", initial = Engine.Coaches.displayName(botPrefs.coach, botPrefs.customCoachNames[botPrefs.coach.id]), placeholder = botPrefs.coach.name, submit = app.setCoachName } },
-			{ category = "Coaches", label = "Ask Coach: Best Plan Here (1950+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
+			{ category = "Coaches", label = "Ask Coach: Best Plan Here (2100+ Expert)..." .. lockTag, keywords = "ask coach plan hint advice expert best move", run = function() app.askCoach() end },
 			{ category = "Vault", label = "Stats: Bot Matchups, Beat-Coach & Graded Moves (Vault)...", keywords = "stats career matchups beat coach wins losses vault writefile readfile", placeholder = "Inspect persisted bot & coach stats...", submenu = buildStatsSubmenu },
 			{ category = "AI ELO", label = "Change Bot Difficulty / Level...", keywords = "bot ai elo level strength depth difficulty", placeholder = "Choose bot ELO preset...", submenu = buildLevelSubmenu },
 			{ category = "Bots", label = "Choose Opponent Bot (Pip, Nova, Milo, Sora, Kairo, Vex, Atlas, Aegis)...", keywords = "bot opponent name personality pip nova milo sora kairo vex atlas aegis", placeholder = "Select bot opponent...", submenu = buildBotSubmenu },

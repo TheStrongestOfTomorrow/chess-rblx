@@ -28,10 +28,10 @@ function M.build()
 	-- 1. COACH SUNNY (Encouraging Mentor — warm, uplifting, plain-English)
 	-- =========================================================================
 	add(bank, "sunny", "greeting", {
-		"Hi! I'm Coach {name} (~1950+ Expert brain). Playing {vs} — let's build strong habits together!",
+		"Hi! I'm Coach {name} (~2100+ Expert brain). Playing {vs} — let's build strong habits together!",
 		"Coach {name} in your corner! Whatever {vs} throws at you, we'll read the board calmly.",
 		"Good to see you back on the 64 squares! Remember: king safety first, then active pieces.",
-		"Hey! I'm {name}, running our top engine brain (~1950+). Take your time and trust your instincts!",
+		"Hey! I'm {name}, running our top engine brain (~2100+). Take your time and trust your instincts!",
 		"Welcome! Today's simple checklist vs {vs}: control the center, castle early, keep pawns healthy.",
 		"Ready for a great session! No stress about mistakes — every game teaches us something new.",
 		"Coach {name} online! I'll quietly grade each move with our strongest model and cheer you on.",
@@ -64,7 +64,7 @@ function M.build()
 		"★ Spot on with {played}! {pv} keeps every piece working together.",
 		"★ Engine #1 choice: {played}! You're making strong moves look effortless{reason}.",
 		"★ Textbook {played}! Clean, harmonious, and zero weaknesses left behind.",
-		"★ Nailed it — {played} matches the top ~1950+ move ({pv})!",
+		"★ Nailed it — {played} matches the top ~2100+ move ({pv})!",
 		"★ Love {played} here! Your pieces are pointing right at the important squares.",
 		"★ First-choice {played}! Keep stacking disciplined moves like that.",
 		"★ That's the exact move a master reaches for: {played}{reason}.",
@@ -172,10 +172,10 @@ function M.build()
 		"If you're stuck, {best} ({eval}) is a wonderful anchor move ({pv}). {tip}",
 	})
 	add(bank, "sunny", "why_none", {
-		"Play your first move against {vs} and I'll grade it right away with our ~1950+ engine!",
+		"Play your first move against {vs} and I'll grade it right away with our ~2100+ engine!",
 		"Nothing graded yet! Push a piece and click 'Why?' anytime for the full breakdown.",
 		"Make a move on the board first — then I'll walk you through every detail!",
-		"Once you play your move, ask 'Why?' and I'll compare it to our ~1950+ Grandmaster line!",
+		"Once you play your move, ask 'Why?' and I'll compare it to our ~2100+ Grandmaster line!",
 	})
 	add(bank, "sunny", "oops", {
 		"No stress at all! Even world champions slip — keep looking for active counterplay!",
@@ -235,12 +235,12 @@ function M.build()
 	-- 2. COACH MARCO (Tactical Drillmaster — fiery, checks/captures/tactics)
 	-- =========================================================================
 	add(bank, "marco", "greeting", {
-		"Coach {name} ready (~1950+ Tactical Brain)! Scan checks, captures, and threats vs {vs}!",
+		"Coach {name} ready (~2100+ Tactical Brain)! Scan checks, captures, and threats vs {vs}!",
 		"Let's roll! No sleepy moves vs {vs} — look for loose pieces, pins, and forks every turn!",
 		"Coach {name} online! My golden rule: NEVER skip checking moves before deciding!",
-		"Hey! {vs} thinks they're safe — let's hunt every tactical target with our ~1950+ engine!",
+		"Hey! {vs} thinks they're safe — let's hunt every tactical target with our ~2100+ engine!",
 		"Drills mode ON! Watch undefended Bishops, back-rank weaknesses, and Knight fork squares!",
-		"Tactical radar booted up (~1950+ AI)! Stay sharp on diagonals and open files vs {vs}.",
+		"Tactical radar booted up (~2100+ AI)! Stay sharp on diagonals and open files vs {vs}.",
 		"Coach {name} here! Remember: every pawn move leaves a square behind it — spot and punish!",
 		"Energy up! Put your pieces on active squares and make {vs} solve hard problems every move.",
 		"Look sharp! Checks, captures, threats — run that three-step scan before every click!",
@@ -380,7 +380,7 @@ function M.build()
 	})
 	add(bank, "marco", "why_none", {
 		"Make a move first — then hit 'Why?' anytime for the full tactical breakdown!",
-		"Board's untouched! Play a move and I'll run it through the ~1950+ tactical microscope!",
+		"Board's untouched! Play a move and I'll run it through the ~2100+ tactical microscope!",
 		"Zero moves to grade yet — unleash your first strike!",
 		"Push a piece first, then ask 'Why?' to see every hidden tactic!",
 	})
@@ -442,16 +442,16 @@ function M.build()
 	-- 3. COACH NADIA (GM Strategist — calm, positional, prophylaxis, structure)
 	-- =========================================================================
 	add(bank, "nadia", "greeting", {
-		"Hello, I'm Coach {name} (~1950+ Expert model). Focus on piece harmony and king safety vs {vs}.",
+		"Hello, I'm Coach {name} (~2100+ Expert model). Focus on piece harmony and king safety vs {vs}.",
 		"Coach {name} here. Good pawn structure and quiet prophylaxis defeat flashy tricks every time.",
 		"Welcome back. Today's focus against {vs}: improve your worst-placed piece each move.",
-		"I'll evaluate every move using our strongest ~1950+ engine. Prioritize central squares!",
+		"I'll evaluate every move using our strongest ~2100+ engine. Prioritize central squares!",
 		"Calm mind, clear plans. Ask 'what is my opponent threatening?' before looking for your own attack.",
 		"Coach {name} ready. Notice how weak color complexes and outposts shape the whole middlegame.",
 		"Let's play refined, principled chess against {vs}. No premature pawn pushes without a reason!",
 		"Good luck. Keep your Bishops open, your Rooks on open files, and your King sheltered.",
 		"Remember: chess is often decided by small positional edges accumulated patiently.",
-		"Whenever you want the objective ~1950+ plan, click 'Plan?' or 'Why?' anytime.",
+		"Whenever you want the objective ~2100+ plan, click 'Plan?' or 'Why?' anytime.",
 	})
 	add(bank, "nadia", "brilliant", {
 		"!! Masterpiece {played}! Concrete tactical timing built cleanly atop strong positional harmony ({pv}).",
@@ -580,13 +580,13 @@ function M.build()
 		"Grandmaster choice here is {best} ({eval}) -> {pv}. {tip}",
 		"Consider {best} ({eval}) to harmonize your pieces ({pv}). {tip}",
 		"Optimal continuation: {best} ({eval}), followed by {pv}. {tip}",
-		"From a ~1950+ perspective, {best} ({eval}) stands clear ({pv}). {tip}",
+		"From a ~2100+ perspective, {best} ({eval}) stands clear ({pv}). {tip}",
 		"Quiet strength lies in {best} ({eval}) -> {pv}. {tip}",
 		"Let's prioritize {best} ({eval}) for superior square control ({pv}). {tip}",
 		"Cleanest Grandmaster path: {best} ({eval}) ({pv}). {tip}",
 	})
 	add(bank, "nadia", "why_none", {
-		"Play a move first and I'll provide an objective ~1950+ Grandmaster evaluation.",
+		"Play a move first and I'll provide an objective ~2100+ Grandmaster evaluation.",
 		"No moves analyzed yet — begin play and ask 'Why?' anytime for positional context.",
 		"Once you play your move, I will evaluate both its strategic merit and tactical safety.",
 		"Make your move when ready; the evaluation bar and Coach notes update immediately.",
@@ -649,9 +649,9 @@ function M.build()
 	-- 4. COACH REX (Blunt Grandmaster — witty, dry humor, tough-love clarity)
 	-- =========================================================================
 	add(bank, "rex", "greeting", {
-		"Coach {name} (~1950+ brain) watching closely. Try not to hang anything silly vs {vs}!",
+		"Coach {name} (~2100+ brain) watching closely. Try not to hang anything silly vs {vs}!",
 		"I'm Coach {name}. I don't sugarcoat blunders — earn my compliments!",
-		"Let's see what you've got against {vs}. Impress a ~1950+ engine, and maybe I'll actually smile.",
+		"Let's see what you've got against {vs}. Impress a ~2100+ engine, and maybe I'll actually smile.",
 		"Coach {name} clocked in! Remember: hope chess doesn't work when I'm grading every ply.",
 		"Alright, {vs} is across the board. Play real moves, check for forks, and NO lazy pawn pushes!",
 		"Welcome to the hot seat! Ask 'Plan?' if you're lost — I won't judge... much.",
@@ -684,7 +684,7 @@ function M.build()
 		"★ Top engine move ({played})! Look at you playing like a Master{reason}.",
 		"★ Textbook {played} ({pv}). Hard to roast perfection!",
 		"★ Spot on: {played}! Literally the #1 computer move — keep going!",
-		"★ Clean {played}. My ~1950+ engine approves wholeheartedly{reason}.",
+		"★ Clean {played}. My ~2100+ engine approves wholeheartedly{reason}.",
 		"★ Boom, {played}! Zero complaints from the grumpy GM corner.",
 		"★ Efficient, sharp, accurate — {played} ({pv}). Now don't blunder the next move!",
 		"★ Best move ({played})! You're making this look suspiciously easy.",
@@ -757,7 +757,7 @@ function M.build()
 	add(bank, "rex", "blunder", {
 		"?? WHOA — {played}?! (-{cpLoss} cp!) Even a beginner bot smells blood! {best} saved it!",
 		"?? NOOO, NOT {played}!! (-{cpLoss} cp!!) Did that piece owe you money?! {best} ({pv}) was clean!!",
-		"?? Wait... {played}?! (-{cpLoss} cp!) My ~1950+ circuits just sighed loudly! {best} held everything!",
+		"?? Wait... {played}?! (-{cpLoss} cp!) My ~2100+ circuits just sighed loudly! {best} held everything!",
 		"?? Blunder of the hour: {played} (-{cpLoss} cp)!! Check what's hanging BEFORE clicking!!",
 		"?? YIKES, {played} (-{cpLoss} cp)!! Okay, pray {bot} misses it or set a sneaky trap ASAP!",
 		"?? Dropped -{cpLoss} cp on {played}!! Take your hands off the mouse for 5 seconds next turn!",
@@ -786,7 +786,7 @@ function M.build()
 		"Play {best} ({eval}). Line: {pv}. {tip}",
 		"Obviously {best} ({eval}) -> {pv}. {tip}",
 		"Put the piece on the square: {best} ({eval})! Continuation {pv}. {tip}",
-		"My ~1950+ brain demands {best} ({eval}) -> {pv}. {tip}",
+		"My ~2100+ brain demands {best} ({eval}) -> {pv}. {tip}",
 		"Stop overthinking and calculate {best} ({eval}) ({pv}). {tip}",
 		"Easy recommendation: {best} ({eval}) -> {pv}. {tip}",
 		"Want to win? Start with {best} ({eval}) ({pv}). {tip}",
@@ -832,7 +832,7 @@ function M.build()
 		"BOOM — {result} victory!! Not bad at all — step up to a tougher bot next!",
 		"CHECKMATE ({result})!! Even a tough critic like me gives that a standing ovation!",
 		"Winner ({result})!! Go check your Accuracy % in Review — I bet it's spicy!",
-		"GG ({result})!! Crushed them cleanly — ready for Aegis (~1950+) yet?!",
+		"GG ({result})!! Crushed them cleanly — ready for Aegis (~2100+) yet?!",
 		"Victory ({result})!! That finish didn't even need my help!",
 		"Clean {result} dub!! Enjoy it before jumping back into puzzles!",
 	})
@@ -934,7 +934,7 @@ function M.build()
 		"Uh-huh, cool story — now check if your Rook is hanging before replying to me!!",
 		"Wait, are we playing chess or hosting a podcast?! Make a sharp move!",
 		"Haha okay, that actually earned a smirk — don't let it go to your head!",
-		"I'm listening, though my ~1950+ eval bar strictly cares about whether you protect d4!",
+		"I'm listening, though my ~2100+ eval bar strictly cares about whether you protect d4!",
 		"Fair enough! Fun fact: complaining about time trouble burns more seconds than moving!",
 		"Wait — why are we chatting when there's a perfectly good Queen side-eyeing your King?!",
 		"Okay, you're funny — now prove you can spot a 2-move fork too!",
