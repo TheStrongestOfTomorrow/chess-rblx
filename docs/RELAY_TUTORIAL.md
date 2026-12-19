@@ -1,10 +1,23 @@
-# Chess.rblx 2-Player Relay Tutorial
+# Chess.rblx Online Matchmaking & 2-Player Relay Guide
 
-Play 2-player matches across different devices in **Chess.rblx** using the built-in relay adapter (`src/net/relay.lua`), or test on one PC without any server using the local `writefile`/`readfile` relay.
+Play 2-player matches across different devices in **Chess.rblx** using **zero-setup Global Auto-Matchmaking** or private room relays (`src/net/relay.lua`), or test on one PC without any server using the local `writefile`/`readfile` relay.
 
 ---
 
-## Option 1 (Most Recommended): Free Cloudflare Quick Tunnel (`cloudflared`)
+## Option 0 (Default · Zero Setup): Built-In Global Auto-Matchmaking Queue
+
+Out of the box, **Chess.rblx** connects silently to its permanent free Cloudflare Worker + D1 matchmaking relay (`https://chess-rblx.tazgamerz7867.workers.dev`):
+
+1. Pick your mode (**`White`** / **`Black`** for Standard Chess, or **`Fischer 960`** for randomized Chess960 back-rank chess) and clock (**`3+2`**, **`5+0`**, **`5+3`**, **`10+0`**, **`10+5`**, **`15+10`**).
+2. Click **`Online`** in the Play sidebar (or press **`Ctrl+K` → `Find Online Match`**).
+3. As soon as another player joins the matching `(variant, timeControl)` pool, both players are automatically paired into a shared room, randomly assigned **White vs. Black**, flipped accordingly, and given the identical **Chess960 Scharnagl seed** (`0–959`).
+4. **Strict Fair-Play Anti-Cheat Lock:** The moment you enter the queue or a 2P Relay match, **Eval Bar**, **Hint**, **Analyze**, **Undo**, Coach tools, and non-Play tabs are **hidden (`Visible = false`) and locked**. On Checkmate, Draw, Flag, or Resign, Fair Play automatically unlocks and **`Analyze Game`** becomes available for post-game review.
+
+> Want to run your **own** always-online free Cloudflare Worker + D1 backend? Follow **[examples/cloudflare_worker/README.md](../examples/cloudflare_worker/README.md)** (takes ~2 minutes in the Cloudflare Dashboard, zero terminal or server fees required).
+
+---
+
+## Option 1 (Self-Hosted Terminal): Free Cloudflare Quick Tunnel (`cloudflared`)
 
 **Cloudflare Quick Tunnels** give you a free public `https://*.trycloudflare.com` HTTPS URL straight from your terminal — **no Cloudflare account, no domain, and no router port-forwarding required**.
 
@@ -125,8 +138,15 @@ Moves are exchanged locally via `chess-rblx/relay/<roomId>.json` using `writefil
 
 ## Custom HTTP Server API Contract
 
-If you prefer hosting on a VPS, Fly.io, Railway, or Render, implement these two JSON routes:
+If you prefer hosting on a VPS, Fly.io, Railway, Render, or custom Cloudflare Worker, implement these JSON routes:
 
+- **`GET /health`** → `200 OK` (`{"ok":true,"queue":0,"rooms":0}`)
+- **`POST /queue/join`**
+  Request body: `{ "playerId": "p-...", "variant": "standard" | "chess960", "timeControl": "5+3", "seed": 42 }`
+  Response when waiting: `200 OK` (`{"ok":true,"status":"waiting","waiting":1}`)
+  Response when paired: `200 OK` (`{"ok":true,"status":"matched","roomId":"qm-...","side":1|-1,"opponentId":"p-...","variant":"chess960","timeControl":"5+3","seed":42}`)
+- **`GET /queue/poll?player={playerId}`** → same `waiting` / `matched` / `idle` JSON payload
+- **`POST /queue/cancel`** (`{"playerId":"p-..."}`) → `200 OK` (`{"ok":true,"status":"cancelled"}`)
 - **`POST /rooms/{roomId}/moves`**
   Request body:
   ```json
@@ -140,6 +160,8 @@ If you prefer hosting on a VPS, Fly.io, Railway, or Render, implement these two 
   { "ply": 2, "playerId": "black", "uci": "e7e5", "san": "e5" }
   ```
   Response when waiting: `200 OK` with `{}`.
+
+- **`POST /rooms/{roomId}/chat`** / **`GET /rooms/{roomId}/chat?after={id}&player={playerId}`** → two-way room chat (plus `__RESIGN__:<result>` end-of-game broadcast).
 
 ---
 

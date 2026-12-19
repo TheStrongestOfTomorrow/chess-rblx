@@ -43,6 +43,13 @@ function M.parseSquare(name)
 end
 
 function M.toUCI(move)
+	if move.flag == "c" and move.rfrom ~= nil then
+		local stdFrom = (move.piece > 0) and 4 or 60
+		local stdRook = (move.to == 6 and 7) or (move.to == 2 and 0) or (move.to == 62 and 63) or 56
+		if move.from ~= stdFrom or move.rfrom ~= stdRook then
+			return squareName(move.from) .. squareName(move.rfrom)
+		end
+	end
 	local out = squareName(move.from) .. squareName(move.to)
 	if move.promo ~= 0 then
 		out = out .. (PROMO_CHAR[B.typeOf(move.promo)] or "q")
@@ -59,7 +66,7 @@ function M.matchUCI(pos, uci)
 	local legal = Mv.legal(pos)
 	for i = 1, #legal do
 		local m = legal[i]
-		if m.from == fromSq and m.to == toSq then
+		if m.from == fromSq and (m.to == toSq or (m.flag == "c" and m.rfrom == toSq)) then
 			if promoCh then
 				if m.promo ~= 0 and PROMO_CHAR[B.typeOf(m.promo)] == promoCh then
 					return m

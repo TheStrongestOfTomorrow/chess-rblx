@@ -152,6 +152,25 @@ ironEndgame.passedPawn = { 0, 18, 28, 48, 78, 120, 175, 0 }
 ironEndgame.tempo = 10
 ironEndgame.kingEndgamePst = endgame.kingEndgamePst
 
+-- Bobby Fischer Classical: treasures bishop pair, central initiative, mobility & crisp endgame technique.
+local fischerClassical = cloneTable(EV.DEFAULT)
+fischerClassical.id = "fischer_classical"
+fischerClassical.name = "Bobby Fischer Classical"
+fischerClassical.values[P_PAWN] = 102
+fischerClassical.values[P_KNIGHT] = 325
+fischerClassical.values[P_BISHOP] = 348
+fischerClassical.values[P_ROOK] = 510
+fischerClassical.doubledPawn = 22
+fischerClassical.isolatedPawn = 18
+fischerClassical.bishopPair = 44
+fischerClassical.knightOutpost = 24
+fischerClassical.rookOpenFile = 30
+fischerClassical.rookSeventh = 28
+fischerClassical.mobilityKnight = 5
+fischerClassical.mobilityBishop = 5
+fischerClassical.devPenalty = 20
+fischerClassical.tempo = 12
+
 return {
 	EV.DEFAULT,
 	aggressive,
@@ -161,4 +180,5 @@ return {
 	petrosian,
 	romantic,
 	ironEndgame,
+	fischerClassical,
 }

@@ -629,12 +629,22 @@ function M.create(parent, opts)
 		if targets then
 			for i = 1, #targets do
 				local m = targets[i]
-				local list = targetMap[m.to]
-				if not list then
-					list = {}
-					targetMap[m.to] = list
+				if m.to ~= m.from then
+					local list = targetMap[m.to]
+					if not list then
+						list = {}
+						targetMap[m.to] = list
+					end
+					list[#list + 1] = m
 				end
-				list[#list + 1] = m
+				if m.flag == "c" and m.rfrom ~= nil then
+					local rlist = targetMap[m.rfrom]
+					if not rlist then
+						rlist = {}
+						targetMap[m.rfrom] = rlist
+					end
+					rlist[#rlist + 1] = m
+				end
 			end
 		end
 
@@ -690,7 +700,7 @@ function M.create(parent, opts)
 
 			local tm = (not blindfold) and targetMap[s] or nil
 			if tm then
-				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
+				local isCapture = (b[s] ~= 0 and Engine.colorOf(b[s]) ~= currentPos.side) or (tm[1] and tm[1].flag == "e")
 				local isHoveredTarget = (hoverSq == s)
 				cell.dot.Visible = not isCapture
 				cell.ring.Visible = isCapture
@@ -754,8 +764,15 @@ function M.create(parent, opts)
 		if not list then return false end
 		local matches = {}
 		for i = 1, #list do
-			if list[i].to == toSq then
+			if list[i].to == toSq and list[i].to ~= list[i].from then
 				matches[#matches + 1] = list[i]
+			end
+		end
+		if #matches == 0 then
+			for i = 1, #list do
+				if list[i].flag == "c" and list[i].rfrom == toSq then
+					matches[#matches + 1] = list[i]
+				end
 			end
 		end
 		if #matches == 1 then

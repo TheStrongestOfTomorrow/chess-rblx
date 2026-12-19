@@ -74,7 +74,7 @@ function M.chess960FEN(id)
 	local chosen = (id ~= nil) and tonumber(id) or math.random(0, 959)
 	local whiteRank = M.chess960Rank(chosen)
 	local blackRank = string.lower(whiteRank)
-	return string.format("%s/pppppppp/8/8/8/8/PPPPPPPP/%s w - - 0 1", blackRank, whiteRank), (chosen % 960)
+	return string.format("%s/pppppppp/8/8/8/8/PPPPPPPP/%s w KQkq - 0 1", blackRank, whiteRank), (chosen % 960)
 end
 
 M.VARIANTS = {
@@ -86,8 +86,8 @@ M.VARIANTS = {
 	},
 	{
 		id = "chess960",
-		name = "Chess960 (Fischer Random)",
-		desc = "Randomized back-rank pieces (960 setups) to eliminate opening memorization.",
+		name = "Chess960 (Bobby Fischer Random)",
+		desc = "Bobby Fischer's randomized back-rank chess (960 setups) behind pawns, with full Chess960 castling!",
 		fen = function(seed) return M.chess960FEN(seed) end,
 	},
 	{

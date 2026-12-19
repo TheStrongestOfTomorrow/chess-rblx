@@ -1,14 +1,14 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-bd414740016e
+-- Build: 1.0.0-f4bb99a0c096
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 34 modules, 823067 bytes of source.
+-- 34 modules, 853291 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    9999 bytes  1771ffc00929f940
---   mods.weights                   4821 bytes  d63f3408d9773020
+--   mods.weights                   5584 bytes  87bd412cd5aea680
 --   src.core.bit32                 1554 bytes  5fa1c8c07f256400
---   src.core.board                10480 bytes  596dc390c00f1600
+--   src.core.board                13636 bytes  597e6998bbd99000
 --   src.core.book                  6148 bytes  2a8d29e0afded400
 --   src.core.bot_lines            66733 bytes  0b40cc40ae84f800
 --   src.core.bots                  9967 bytes  431f59380819d000
@@ -18,28 +18,28 @@
 --   src.core.engine               22661 bytes  7cb15cd9f8716c00
 --   src.core.evaluate             18176 bytes  554ceda89011ec00
 --   src.core.explorer              4669 bytes  a90aad37f6b09a00
---   src.core.fen                   7345 bytes  528ddbe0169e0c00
+--   src.core.fen                   7701 bytes  9037c1b883ce7c00
 --   src.core.gauntlet              4028 bytes  fe3b8ea0c2120800
 --   src.core.lessons              27805 bytes  ae76760883f34c00
---   src.core.moves                 5604 bytes  15541a77ced84b80
+--   src.core.moves                 5756 bytes  79b393005c434000
 --   src.core.openings             27943 bytes  a969dee8032b1c00
 --   src.core.profile               7295 bytes  75a8a5b86e569400
 --   src.core.puzzles              14540 bytes  2bf97907657d3a00
 --   src.core.repertoire           67537 bytes  712111c0f3c8e800
 --   src.core.search               25098 bytes  31b590f81bf63100
---   src.core.studies              12554 bytes  3d5535002c9b7000
+--   src.core.studies              13568 bytes  d0ceb938a3b63400
 --   src.core.trainer               7351 bytes  7eede3b888e0ac00
---   src.core.variants              6260 bytes  c115cc78d255b000
+--   src.core.variants              6292 bytes  c299e0c8c2b5c6c0
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
---   src.net.relay                 11497 bytes  9cedf388689b7000
+--   src.net.relay                 19045 bytes  f47beb8854138480
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   247413 bytes  6c86d1b8e00cd600
+--   src.ui.app                   264137 bytes  299b8cc099dd9c00
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  39486 bytes  03e998b0389d9e00
+--   src.ui.board                  39965 bytes  d62b34a85450b800
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-bd414740016e"
+local __CHESS_BUILD = "1.0.0-f4bb99a0c096"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -645,6 +645,25 @@ ironEndgame.passedPawn = { 0, 18, 28, 48, 78, 120, 175, 0 }
 ironEndgame.tempo = 10
 ironEndgame.kingEndgamePst = endgame.kingEndgamePst
 
+-- Bobby Fischer Classical: treasures bishop pair, central initiative, mobility & crisp endgame technique.
+local fischerClassical = cloneTable(EV.DEFAULT)
+fischerClassical.id = "fischer_classical"
+fischerClassical.name = "Bobby Fischer Classical"
+fischerClassical.values[P_PAWN] = 102
+fischerClassical.values[P_KNIGHT] = 325
+fischerClassical.values[P_BISHOP] = 348
+fischerClassical.values[P_ROOK] = 510
+fischerClassical.doubledPawn = 22
+fischerClassical.isolatedPawn = 18
+fischerClassical.bishopPair = 44
+fischerClassical.knightOutpost = 24
+fischerClassical.rookOpenFile = 30
+fischerClassical.rookSeventh = 28
+fischerClassical.mobilityKnight = 5
+fischerClassical.mobilityBishop = 5
+fischerClassical.devPenalty = 20
+fischerClassical.tempo = 12
+
 return {
 	EV.DEFAULT,
 	aggressive,
@@ -654,6 +673,7 @@ return {
 	petrosian,
 	romantic,
 	ironEndgame,
+	fischerClassical,
 }
 end
 
@@ -847,6 +867,7 @@ function C.initialPosition()
 		board = board,
 		side = 1,
 		castling = 15,
+		castleRooks = { wk = 7, wq = 0, bk = 63, bq = 56 },
 		ep = -1,
 		halfmove = 0,
 		fullmove = 1,
@@ -857,10 +878,12 @@ end
 function C.clone(pos)
 	local board = tableCreate(64, 0)
 	for i = 0, 63 do board[i] = pos.board[i] end
+	local cr = pos.castleRooks
 	return {
 		board = board,
 		side = pos.side,
 		castling = pos.castling,
+		castleRooks = cr and { wk = cr.wk, wq = cr.wq, bk = cr.bk, bq = cr.bq } or { wk = 7, wq = 0, bk = 63, bq = 56 },
 		ep = pos.ep,
 		halfmove = pos.halfmove,
 		fullmove = pos.fullmove,
@@ -904,12 +927,55 @@ function C.fromFEN(fen)
 	end
 
 	local side = (parts[2] == "b") and -1 or 1
+
+	-- Locate Kings & back-rank Rooks to support both Standard and Chess960 / X-FEN castling.
+	local wK, bK = 4, 60
+	for f = 0, 7 do
+		if board[f] == P_KING then wK = f end
+		if board[56 + f] == -P_KING then bK = 56 + f end
+	end
+	local wkRook, wqRook, bkRook, bqRook = 7, 0, 63, 56
+	for f = 7, 0, -1 do
+		if board[f] == P_ROOK and f > wK then wkRook = f; break end
+	end
+	for f = 0, 7 do
+		if board[f] == P_ROOK and f < wK then wqRook = f; break end
+	end
+	for f = 7, 0, -1 do
+		if board[56 + f] == -P_ROOK and (56 + f) > bK then bkRook = 56 + f; break end
+	end
+	for f = 0, 7 do
+		if board[56 + f] == -P_ROOK and (56 + f) < bK then bqRook = 56 + f; break end
+	end
+
 	local cast = 0
 	if parts[3] and parts[3] ~= "-" then
-		if parts[3]:find("K", 1, true) then cast = cast + 1 end
-		if parts[3]:find("Q", 1, true) then cast = cast + 2 end
-		if parts[3]:find("k", 1, true) then cast = cast + 4 end
-		if parts[3]:find("q", 1, true) then cast = cast + 8 end
+		for ch in parts[3]:gmatch(".") do
+			local byte = string.byte(ch)
+			if ch == "K" then
+				cast = bit.bor(cast, 1)
+			elseif ch == "Q" then
+				cast = bit.bor(cast, 2)
+			elseif ch == "k" then
+				cast = bit.bor(cast, 4)
+			elseif ch == "q" then
+				cast = bit.bor(cast, 8)
+			elseif byte >= 65 and byte <= 72 then
+				local rf = byte - 65
+				if rf > wK then
+					cast = bit.bor(cast, 1); wkRook = rf
+				elseif rf < wK then
+					cast = bit.bor(cast, 2); wqRook = rf
+				end
+			elseif byte >= 97 and byte <= 104 then
+				local rf = byte - 97
+				if (56 + rf) > bK then
+					cast = bit.bor(cast, 4); bkRook = 56 + rf
+				elseif (56 + rf) < bK then
+					cast = bit.bor(cast, 8); bqRook = 56 + rf
+				end
+			end
+		end
 	end
 	local ep = -1
 	if parts[4] and parts[4] ~= "-" then
@@ -925,6 +991,7 @@ function C.fromFEN(fen)
 		board = board,
 		side = side,
 		castling = cast,
+		castleRooks = { wk = wkRook, wq = wqRook, bk = bkRook, bq = bqRook },
 		ep = ep,
 		halfmove = half,
 		fullmove = full,
@@ -957,11 +1024,25 @@ function C.toFEN(pos)
 		rankStrs[#rankStrs + 1] = table.concat(parts)
 	end
 	local side = pos.side == 1 and "w" or "b"
+	local cr = pos.castleRooks
+	local is960 = cr and (
+		(bit.band(pos.castling, 1) ~= 0 and (cr.wk ~= 7 or b[4] ~= P_KING))
+		or (bit.band(pos.castling, 2) ~= 0 and (cr.wq ~= 0 or b[4] ~= P_KING))
+		or (bit.band(pos.castling, 4) ~= 0 and (cr.bk ~= 63 or b[60] ~= -P_KING))
+		or (bit.band(pos.castling, 8) ~= 0 and (cr.bq ~= 56 or b[60] ~= -P_KING))
+	)
 	local castParts = tableCreate(4)
-	if bit.band(pos.castling, 1) ~= 0 then castParts[#castParts + 1] = "K" end
-	if bit.band(pos.castling, 2) ~= 0 then castParts[#castParts + 1] = "Q" end
-	if bit.band(pos.castling, 4) ~= 0 then castParts[#castParts + 1] = "k" end
-	if bit.band(pos.castling, 8) ~= 0 then castParts[#castParts + 1] = "q" end
+	if is960 then
+		if bit.band(pos.castling, 1) ~= 0 then castParts[#castParts + 1] = string.char(65 + (cr.wk % 8)) end
+		if bit.band(pos.castling, 2) ~= 0 then castParts[#castParts + 1] = string.char(65 + (cr.wq % 8)) end
+		if bit.band(pos.castling, 4) ~= 0 then castParts[#castParts + 1] = string.char(97 + (cr.bk % 8)) end
+		if bit.band(pos.castling, 8) ~= 0 then castParts[#castParts + 1] = string.char(97 + (cr.bq % 8)) end
+	else
+		if bit.band(pos.castling, 1) ~= 0 then castParts[#castParts + 1] = "K" end
+		if bit.band(pos.castling, 2) ~= 0 then castParts[#castParts + 1] = "Q" end
+		if bit.band(pos.castling, 4) ~= 0 then castParts[#castParts + 1] = "k" end
+		if bit.band(pos.castling, 8) ~= 0 then castParts[#castParts + 1] = "q" end
+	end
 	local cast = (#castParts > 0) and table.concat(castParts) or "-"
 	local ep = "-"
 	if pos.ep ~= -1 then
@@ -981,45 +1062,62 @@ end
 function C.make(pos, m)
 	local b, enemy = pos.board, -pos.side
 	local pt = typeOf(m.piece)
-	Zob.xorPiece(pos.key, m.piece, m.from)
-	if m.flag == "e" then
-		Zob.xorPiece(pos.key, m.cap, m.capSq)
-		b[m.capSq] = 0
-	elseif m.cap ~= 0 then
-		Zob.xorPiece(pos.key, m.cap, m.to)
-	end
-	b[m.from] = 0
-	if m.promo ~= 0 then
-		b[m.to] = m.promo
-		Zob.xorPiece(pos.key, m.promo, m.to)
-	else
+	local cr = pos.castleRooks
+	if m.flag == "c" then
+		local rfrom, rto = m.rfrom, m.rto
+		if not rfrom or not rto then
+			if m.to == 6 then rfrom, rto = cr and cr.wk or 7, 5
+			elseif m.to == 2 then rfrom, rto = cr and cr.wq or 0, 3
+			elseif m.to == 62 then rfrom, rto = cr and cr.bk or 63, 61
+			else rfrom, rto = cr and cr.bq or 56, 59 end
+		end
+		local rook = b[rfrom]
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		b[m.from] = 0
+		Zob.xorPiece(pos.key, rook, rfrom)
+		b[rfrom] = 0
 		b[m.to] = m.piece
 		Zob.xorPiece(pos.key, m.piece, m.to)
-	end
-	if m.flag == "c" then
-		local rfrom, rto
-		if m.to == 6 then rfrom, rto = 7, 5
-		elseif m.to == 2 then rfrom, rto = 0, 3
-		elseif m.to == 62 then rfrom, rto = 63, 61
-		else rfrom, rto = 56, 59 end
-		local rook = b[rfrom]
-		b[rfrom] = 0
 		b[rto] = rook
-		Zob.xorPiece(pos.key, rook, rfrom)
 		Zob.xorPiece(pos.key, rook, rto)
-	end
-	local oc, nc = pos.castling, pos.castling
-	if pt == P_KING then
-		if pos.side == 1 then
-			nc = bit.band(nc, bit.bnot(3))
+	else
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		if m.flag == "e" then
+			Zob.xorPiece(pos.key, m.cap, m.capSq)
+			b[m.capSq] = 0
+		elseif m.cap ~= 0 then
+			Zob.xorPiece(pos.key, m.cap, m.to)
+		end
+		b[m.from] = 0
+		if m.promo ~= 0 then
+			b[m.to] = m.promo
+			Zob.xorPiece(pos.key, m.promo, m.to)
 		else
-			nc = bit.band(nc, bit.bnot(12))
+			b[m.to] = m.piece
+			Zob.xorPiece(pos.key, m.piece, m.to)
 		end
 	end
-	local mFrom = ROOK_CASTLE_MASK[m.from]
-	if mFrom then nc = bit.band(nc, bit.bnot(mFrom)) end
-	local mTo = ROOK_CASTLE_MASK[m.to]
-	if mTo then nc = bit.band(nc, bit.bnot(mTo)) end
+	local oc, nc = pos.castling, pos.castling
+	if oc ~= 0 then
+		if pt == P_KING then
+			if pos.side == 1 then
+				nc = bit.band(nc, bit.bnot(3))
+			else
+				nc = bit.band(nc, bit.bnot(12))
+			end
+		end
+		if cr then
+			if m.from == cr.wk or m.to == cr.wk then nc = bit.band(nc, bit.bnot(1)) end
+			if m.from == cr.wq or m.to == cr.wq then nc = bit.band(nc, bit.bnot(2)) end
+			if m.from == cr.bk or m.to == cr.bk then nc = bit.band(nc, bit.bnot(4)) end
+			if m.from == cr.bq or m.to == cr.bq then nc = bit.band(nc, bit.bnot(8)) end
+		else
+			local mFrom = ROOK_CASTLE_MASK[m.from]
+			if mFrom then nc = bit.band(nc, bit.bnot(mFrom)) end
+			local mTo = ROOK_CASTLE_MASK[m.to]
+			if mTo then nc = bit.band(nc, bit.bnot(mTo)) end
+		end
+	end
 	if oc ~= nc then
 		local diff = bit.bxor(oc, nc)
 		for i = 0, 3 do
@@ -1064,26 +1162,34 @@ function C.unmake(pos, m, prev)
 		end
 		pos.castling = prev.c
 	end
-	local moved = (m.promo ~= 0) and m.promo or m.piece
-	Zob.xorPiece(pos.key, moved, m.to)
-	b[m.to] = 0
-	b[m.from] = m.piece
-	Zob.xorPiece(pos.key, m.piece, m.from)
-	if m.cap ~= 0 then
-		Zob.xorPiece(pos.key, m.cap, m.capSq)
-		b[m.capSq] = m.cap
-	end
 	if m.flag == "c" then
-		local rfrom, rto
-		if m.to == 6 then rfrom, rto = 7, 5
-		elseif m.to == 2 then rfrom, rto = 0, 3
-		elseif m.to == 62 then rfrom, rto = 63, 61
-		else rfrom, rto = 56, 59 end
+		local cr = pos.castleRooks
+		local rfrom, rto = m.rfrom, m.rto
+		if not rfrom or not rto then
+			if m.to == 6 then rfrom, rto = cr and cr.wk or 7, 5
+			elseif m.to == 2 then rfrom, rto = cr and cr.wq or 0, 3
+			elseif m.to == 62 then rfrom, rto = cr and cr.bk or 63, 61
+			else rfrom, rto = cr and cr.bq or 56, 59 end
+		end
 		local rook = b[rto]
-		b[rto] = 0
-		b[rfrom] = rook
+		Zob.xorPiece(pos.key, m.piece, m.to)
+		b[m.to] = 0
 		Zob.xorPiece(pos.key, rook, rto)
+		b[rto] = 0
+		b[m.from] = m.piece
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		b[rfrom] = rook
 		Zob.xorPiece(pos.key, rook, rfrom)
+	else
+		local moved = (m.promo ~= 0) and m.promo or m.piece
+		Zob.xorPiece(pos.key, moved, m.to)
+		b[m.to] = 0
+		b[m.from] = m.piece
+		Zob.xorPiece(pos.key, m.piece, m.from)
+		if m.cap ~= 0 then
+			Zob.xorPiece(pos.key, m.cap, m.capSq)
+			b[m.capSq] = m.cap
+		end
 	end
 end
 
@@ -6469,6 +6575,13 @@ function M.parseSquare(name)
 end
 
 function M.toUCI(move)
+	if move.flag == "c" and move.rfrom ~= nil then
+		local stdFrom = (move.piece > 0) and 4 or 60
+		local stdRook = (move.to == 6 and 7) or (move.to == 2 and 0) or (move.to == 62 and 63) or 56
+		if move.from ~= stdFrom or move.rfrom ~= stdRook then
+			return squareName(move.from) .. squareName(move.rfrom)
+		end
+	end
 	local out = squareName(move.from) .. squareName(move.to)
 	if move.promo ~= 0 then
 		out = out .. (PROMO_CHAR[B.typeOf(move.promo)] or "q")
@@ -6485,7 +6598,7 @@ function M.matchUCI(pos, uci)
 	local legal = Mv.legal(pos)
 	for i = 1, #legal do
 		local m = legal[i]
-		if m.from == fromSq and m.to == toSq then
+		if m.from == fromSq and (m.to == toSq or (m.flag == "c" and m.rfrom == toSq)) then
 			if promoCh then
 				if m.promo ~= 0 and PROMO_CHAR[B.typeOf(m.promo)] == promoCh then
 					return m
@@ -7738,27 +7851,44 @@ local function pseudo(pos, side)
 		end
 	end
 
-	-- Castling (king must not be in check, nor pass through or land on an attacked square).
-	if side == 1 then
-		if bit.band(pos.castling, 1) ~= 0 and b[4] == P_KING and b[5] == 0 and b[6] == 0 and b[7] == P_ROOK then
-			if not B.isSquareAttacked(b, 4, -1) and not B.isSquareAttacked(b, 5, -1) and not B.isSquareAttacked(b, 6, -1) then
-				moves[#moves + 1] = { from = 4, to = 6, piece = P_KING, cap = 0, capSq = 6, promo = 0, flag = "c" }
+	-- Castling (supports both Standard Chess and FIDE Chess960 / Fischer Random).
+	if pos.castling ~= 0 then
+		local cr = pos.castleRooks
+		local function tryCastle(kFrom, kTo, rFrom, rTo)
+			local kingP = side * P_KING
+			local rookP = side * P_ROOK
+			if b[kFrom] ~= kingP or b[rFrom] ~= rookP then return end
+			local loK = (kFrom < kTo) and kFrom or kTo
+			local hiK = (kFrom > kTo) and kFrom or kTo
+			for sq = loK, hiK do
+				if sq ~= kFrom and sq ~= rFrom and b[sq] ~= 0 then return end
 			end
-		end
-		if bit.band(pos.castling, 2) ~= 0 and b[4] == P_KING and b[3] == 0 and b[2] == 0 and b[1] == 0 and b[0] == P_ROOK then
-			if not B.isSquareAttacked(b, 4, -1) and not B.isSquareAttacked(b, 3, -1) and not B.isSquareAttacked(b, 2, -1) then
-				moves[#moves + 1] = { from = 4, to = 2, piece = P_KING, cap = 0, capSq = 2, promo = 0, flag = "c" }
+			local loR = (rFrom < rTo) and rFrom or rTo
+			local hiR = (rFrom > rTo) and rFrom or rTo
+			for sq = loR, hiR do
+				if sq ~= kFrom and sq ~= rFrom and b[sq] ~= 0 then return end
 			end
-		end
-	else
-		if bit.band(pos.castling, 4) ~= 0 and b[60] == -P_KING and b[61] == 0 and b[62] == 0 and b[63] == -P_ROOK then
-			if not B.isSquareAttacked(b, 60, 1) and not B.isSquareAttacked(b, 61, 1) and not B.isSquareAttacked(b, 62, 1) then
-				moves[#moves + 1] = { from = 60, to = 62, piece = -P_KING, cap = 0, capSq = 62, promo = 0, flag = "c" }
+			for sq = loK, hiK do
+				if B.isSquareAttacked(b, sq, enemy) then return end
 			end
+			moves[#moves + 1] = { from = kFrom, to = kTo, piece = kingP, cap = 0, capSq = kTo, promo = 0, flag = "c", rfrom = rFrom, rto = rTo }
 		end
-		if bit.band(pos.castling, 8) ~= 0 and b[60] == -P_KING and b[59] == 0 and b[58] == 0 and b[57] == 0 and b[56] == -P_ROOK then
-			if not B.isSquareAttacked(b, 60, 1) and not B.isSquareAttacked(b, 59, 1) and not B.isSquareAttacked(b, 58, 1) then
-				moves[#moves + 1] = { from = 60, to = 58, piece = -P_KING, cap = 0, capSq = 58, promo = 0, flag = "c" }
+
+		if side == 1 and bit.band(pos.castling, 3) ~= 0 then
+			local wk = cr and cr.wk or 7
+			local wq = cr and cr.wq or 0
+			local kFrom = (b[4] == P_KING) and 4 or B.findKing(b, 1)
+			if kFrom >= 0 and kFrom <= 7 then
+				if bit.band(pos.castling, 1) ~= 0 then tryCastle(kFrom, 6, wk, 5) end
+				if bit.band(pos.castling, 2) ~= 0 then tryCastle(kFrom, 2, wq, 3) end
+			end
+		elseif side == -1 and bit.band(pos.castling, 12) ~= 0 then
+			local bk = cr and cr.bk or 63
+			local bq = cr and cr.bq or 56
+			local kFrom = (b[60] == -P_KING) and 60 or B.findKing(b, -1)
+			if kFrom >= 56 and kFrom <= 63 then
+				if bit.band(pos.castling, 4) ~= 0 then tryCastle(kFrom, 62, bk, 61) end
+				if bit.band(pos.castling, 8) ~= 0 then tryCastle(kFrom, 58, bq, 59) end
 			end
 		end
 	end
@@ -11166,6 +11296,18 @@ M.MASTER_STUDIES = {
 			[5] = "3. Nf7# — Pure Smothered Checkmate!",
 		},
 	},
+	{
+		id = "byrne_fischer_1956",
+		title = "Game of the Century (Byrne vs Bobby Fischer, 1956)",
+		subtitle = "13-year-old Bobby Fischer's immortal Queen sacrifice & windmill finish",
+		uciLine = "g1f3 g8f6 c2c4 g7g6 b1c3 f8g7 d2d4 e8g8 c1f4 d7d5 d1b3 d5c4 b3c4 c7c6 e2e4 b8d7 a1d1 d7b6 c4c5 c8g4 f4g5 b6a4 c5a3 a4c3 b2c3 f6e4 g5e7 d8b6 f1c4 e4c3 e7c5 f8e8 e1f1 g4e6 c5b6 e6c4 f1g1 c3e2 g1f1 e2d4 f1g1 d4e2 g1f1 e2c3 f1g1 a7b6 a3b4 a8a4 b4b6 c3d1 h2h3 a4a2 g1h2 d1f2 h1e1 e8e1 b6d8 g7f8 f3e1 c4d5 e1f3 f2e4 d8b8 b7b5 h3h4 h7h5 f3e5 g8g7 h2g1 f8c5 g1f1 e4g3 f1e1 c5b4 e1d1 d5b3 d1c1 g3e2 c1b1 e2c3 b1c1 a2c2",
+		notes = {
+			[22] = "11...Na4!! Fischer sacrifices a pawn and opens the center against White's uncastled King.",
+			[34] = "17...Be6!! The immortal Queen sacrifice! If 18. Bxb6 Bxc4+ unleashes a devastating windmill.",
+			[36] = "18...Bxc4+! The windmill begins: Fischer scoops material with discovered checks.",
+			[82] = "41...Rc2# — Pure checkmate with coordinated minor pieces and Rook!",
+		},
+	},
 }
 
 function M.listStudies()
@@ -11634,7 +11776,7 @@ function M.chess960FEN(id)
 	local chosen = (id ~= nil) and tonumber(id) or math.random(0, 959)
 	local whiteRank = M.chess960Rank(chosen)
 	local blackRank = string.lower(whiteRank)
-	return string.format("%s/pppppppp/8/8/8/8/PPPPPPPP/%s w - - 0 1", blackRank, whiteRank), (chosen % 960)
+	return string.format("%s/pppppppp/8/8/8/8/PPPPPPPP/%s w KQkq - 0 1", blackRank, whiteRank), (chosen % 960)
 end
 
 M.VARIANTS = {
@@ -11646,8 +11788,8 @@ M.VARIANTS = {
 	},
 	{
 		id = "chess960",
-		name = "Chess960 (Fischer Random)",
-		desc = "Randomized back-rank pieces (960 setups) to eliminate opening memorization.",
+		name = "Chess960 (Bobby Fischer Random)",
+		desc = "Bobby Fischer's randomized back-rank chess (960 setups) behind pawns, with full Chess960 castling!",
 		fen = function(seed) return M.chess960FEN(seed) end,
 	},
 	{
@@ -11888,10 +12030,38 @@ local Storage = require("src.storage.storage")
 
 local M = {}
 
+M.DEFAULT_URL = "https://chess-rblx.tazgamerz7867.workers.dev"
+
+local idSeq = 0
+
+function M.generatePlayerId()
+	idSeq = idSeq + 1
+	local rnd = math.random(0x1000, 0xffff)
+	if type(game) == "userdata" or type(game) == "table" then
+		local ok, players = pcall(function() return game:GetService("Players") end)
+		if ok and players and players.LocalPlayer then
+			local lp = players.LocalPlayer
+			local tag = tostring(lp.Name or "plr"):gsub("[^%w_]", ""):sub(1, 14)
+			local uid = tostring(lp.UserId or 0)
+			if tag ~= "" then
+				return string.format("%s_%s_%04x", tag, uid, rnd)
+			end
+		end
+	end
+	local tPart = math.floor(((os and os.clock and os.clock() or 0) * 1000) % 65536)
+	return string.format("p_%04x%04x_%d", tPart, rnd, idSeq)
+end
+
 local function sanitizeName(s, fallback)
 	local clean = tostring(s or ""):gsub("[^%w%-%_]", "")
 	if clean == "" then return fallback or "default" end
 	return clean
+end
+
+local function urlEncode(s)
+	return tostring(s or ""):gsub("([^%w%-%._~])", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end)
 end
 
 local function resolveHttpTransport(customHttp)
@@ -11951,7 +12121,7 @@ function M.create(opts)
 	opts = opts or {}
 	local baseUrl = (opts.baseUrl or ""):gsub("/+$", "")
 	local roomId = sanitizeName(opts.roomId, "default")
-	local playerId = tostring(opts.playerId or "player1")
+	local playerId = (opts.playerId and tostring(opts.playerId) ~= "") and tostring(opts.playerId) or M.generatePlayerId()
 	local fileDir = (opts.fileDir or "chess-rblx/relay"):gsub("/+$", "")
 	local fs = opts.fs or Storage.createFS({ env = opts.env, useLuaIO = opts.useLuaIO, memoryStore = opts.memoryStore })
 	local customTransport = (type(opts.transport) == "function") and opts.transport or nil
@@ -11992,10 +12162,26 @@ function M.create(opts)
 		return fileDir .. "/" .. sanitizeName(roomId, "default") .. ".json"
 	end
 
+	local function queueFilePath(variant, timeControl)
+		return fileDir .. "/_queue_" .. sanitizeName(variant, "standard") .. "_" .. sanitizeName(timeControl, "5+0") .. ".json"
+	end
+
+	local function ensureDefaultHttp()
+		if adapter.mode == "none" and baseUrl == "" and httpTransport ~= nil then
+			baseUrl = M.DEFAULT_URL
+			adapter.baseUrl = baseUrl
+			refreshMode()
+		end
+	end
+
+	function adapter.hasHttpTransport()
+		return httpTransport ~= nil
+	end
+
 	function adapter.configure(cfg)
 		if cfg.baseUrl ~= nil then baseUrl = (cfg.baseUrl):gsub("/+$", ""); adapter.baseUrl = baseUrl end
 		if cfg.roomId ~= nil then roomId = sanitizeName(cfg.roomId, "default"); adapter.roomId = roomId end
-		if cfg.playerId ~= nil then playerId = tostring(cfg.playerId); adapter.playerId = playerId end
+		if cfg.playerId ~= nil and tostring(cfg.playerId) ~= "" then playerId = tostring(cfg.playerId); adapter.playerId = playerId end
 		if cfg.transport ~= nil then
 			opts.transport = cfg.transport
 			if type(cfg.transport) == "function" then
@@ -12014,7 +12200,198 @@ function M.create(opts)
 		if adapter.mode == "file" then
 			return fs.writeText(roomFilePath(), Storage.encodeJSON({ roomId = roomId, moves = {}, chats = {} }))
 		end
-		return true
+		local ok = httpTransport({
+			url = baseUrl .. "/rooms/" .. urlEncode(roomId) .. "/reset",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = "{}",
+		})
+		return ok == true
+	end
+
+	function adapter.health()
+		ensureDefaultHttp()
+		if adapter.mode == "file" then
+			return true, { ok = true, mode = "file" }
+		end
+		if not adapter.enabled then
+			return false, "no HTTP transport"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/health",
+			method = "GET",
+			headers = { ["Accept"] = "application/json" },
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		return true, Storage.decodeJSON(resBody) or { ok = true }
+	end
+
+	local lastQueueVariant = "standard"
+	local lastQueueTC = "5+0"
+
+	function adapter.joinQueue(qOpts)
+		qOpts = qOpts or {}
+		ensureDefaultHttp()
+		local variant = sanitizeName(qOpts.variant or "standard", "standard")
+		local tc = tostring(qOpts.timeControl or "5+0"):gsub("[^%w%+%-_]", "")
+		if tc == "" then tc = "5+0" end
+		lastQueueVariant = variant
+		lastQueueTC = tc
+
+		if adapter.mode == "file" then
+			local qPath = queueFilePath(variant, tc)
+			local state = { waiting = nil, matches = {} }
+			local existing = fs.readText(qPath)
+			if existing then
+				local parsed = Storage.decodeJSON(existing)
+				if type(parsed) == "table" then
+					state.waiting = parsed.waiting
+					state.matches = (type(parsed.matches) == "table") and parsed.matches or {}
+				end
+			end
+			state.matches[playerId] = nil
+			if type(state.waiting) == "table" and state.waiting.playerId and state.waiting.playerId ~= playerId then
+				local opp = tostring(state.waiting.playerId)
+				local seed = tonumber(state.waiting.seed) or tonumber(qOpts.seed) or math.random(0, 959)
+				local rId = sanitizeName("m_" .. opp:sub(1, 6) .. "_" .. playerId:sub(1, 6) .. "_" .. tostring(math.random(1000, 9999)), "match")
+				local oppSide = (math.random(0, 1) == 0) and 1 or -1
+				if qOpts.forceHostSide == 1 or qOpts.forceHostSide == -1 then
+					oppSide = qOpts.forceHostSide
+				end
+				local mySide = -oppSide
+				state.matches[opp] = {
+					roomId = rId,
+					side = oppSide,
+					opponentId = playerId,
+					variant = variant,
+					timeControl = tc,
+					seed = seed,
+				}
+				state.waiting = nil
+				fs.writeText(qPath, Storage.encodeJSON(state))
+				return true, {
+					ok = true,
+					status = "matched",
+					roomId = rId,
+					side = mySide,
+					opponentId = opp,
+					variant = variant,
+					timeControl = tc,
+					seed = seed,
+				}
+			end
+			state.waiting = {
+				playerId = playerId,
+				variant = variant,
+				timeControl = tc,
+				seed = tonumber(qOpts.seed) or math.random(0, 959),
+			}
+			fs.writeText(qPath, Storage.encodeJSON(state))
+			return true, {
+				ok = true,
+				status = "waiting",
+				playerId = playerId,
+				variant = variant,
+				timeControl = tc,
+				waiting = 1,
+			}
+		end
+
+		if adapter.mode ~= "http" then
+			return false, "HTTP relay unavailable (executor request() or HttpService required)"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/queue/join",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = Storage.encodeJSON({
+				playerId = playerId,
+				variant = variant,
+				timeControl = tc,
+			}),
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local decoded, err = Storage.decodeJSON(resBody)
+		if not decoded then
+			return false, err or "invalid queue JSON"
+		end
+		return true, decoded
+	end
+
+	function adapter.pollQueue()
+		ensureDefaultHttp()
+		if adapter.mode == "file" then
+			local qPath = queueFilePath(lastQueueVariant, lastQueueTC)
+			local raw = fs.readText(qPath)
+			if not raw then return true, { ok = true, status = "idle" } end
+			local state = Storage.decodeJSON(raw)
+			if type(state) ~= "table" then return true, { ok = true, status = "idle" } end
+			if type(state.matches) == "table" and type(state.matches[playerId]) == "table" then
+				local match = state.matches[playerId]
+				state.matches[playerId] = nil
+				fs.writeText(qPath, Storage.encodeJSON(state))
+				match.ok = true
+				match.status = "matched"
+				return true, match
+			end
+			if type(state.waiting) == "table" and state.waiting.playerId == playerId then
+				return true, { ok = true, status = "waiting", waiting = 1 }
+			end
+			return true, { ok = true, status = "idle" }
+		end
+		if adapter.mode ~= "http" then
+			return false, "HTTP relay unavailable"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/queue/poll?player=" .. urlEncode(playerId),
+			method = "GET",
+			headers = { ["Accept"] = "application/json" },
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		local decoded, err = Storage.decodeJSON(resBody)
+		if not decoded then
+			return false, err or "invalid queue poll JSON"
+		end
+		return true, decoded
+	end
+
+	function adapter.cancelQueue()
+		if adapter.mode == "file" then
+			local qPath = queueFilePath(lastQueueVariant, lastQueueTC)
+			local raw = fs.readText(qPath)
+			if raw then
+				local state = Storage.decodeJSON(raw)
+				if type(state) == "table" then
+					if type(state.waiting) == "table" and state.waiting.playerId == playerId then
+						state.waiting = nil
+					end
+					if type(state.matches) == "table" then
+						state.matches[playerId] = nil
+					end
+					fs.writeText(qPath, Storage.encodeJSON(state))
+				end
+			end
+			return true, { ok = true, status = "cancelled" }
+		end
+		if adapter.mode ~= "http" then
+			return false, "not connected"
+		end
+		local ok, status, resBody = httpTransport({
+			url = baseUrl .. "/queue/cancel",
+			method = "POST",
+			headers = { ["Content-Type"] = "application/json" },
+			body = Storage.encodeJSON({ playerId = playerId }),
+		})
+		if not ok then
+			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
+		end
+		return true, Storage.decodeJSON(resBody) or { ok = true, status = "cancelled" }
 	end
 
 	function adapter.sendMove(payload)
@@ -12096,7 +12473,7 @@ function M.create(opts)
 			return nil
 		end
 
-		local url = string.format("%s/rooms/%s/moves?after=%d&player=%s", baseUrl, roomId, since, playerId)
+		local url = string.format("%s/rooms/%s/moves?after=%d&player=%s", baseUrl, urlEncode(roomId), since, urlEncode(playerId))
 		local ok, status, resBody = httpTransport({
 			url = url,
 			method = "GET",
@@ -12180,7 +12557,7 @@ function M.create(opts)
 			quickId = extra.quickId or "",
 		})
 		local ok, status, resBody = httpTransport({
-			url = baseUrl .. "/rooms/" .. roomId .. "/chat",
+			url = baseUrl .. "/rooms/" .. urlEncode(roomId) .. "/chat",
 			method = "POST",
 			headers = { ["Content-Type"] = "application/json" },
 			body = body,
@@ -12189,8 +12566,9 @@ function M.create(opts)
 			return false, "HTTP " .. tostring(status) .. ": " .. tostring(resBody)
 		end
 		local decoded = Storage.decodeJSON(resBody)
-		if type(decoded) == "table" and tonumber(decoded.id) and tonumber(decoded.id) > adapter.lastChatId then
-			adapter.lastChatId = tonumber(decoded.id)
+		local cid = type(decoded) == "table" and (tonumber(decoded.id) or tonumber(decoded.seq)) or nil
+		if cid and cid > adapter.lastChatId then
+			adapter.lastChatId = cid
 		end
 		return true, decoded or resBody
 	end
@@ -12209,7 +12587,7 @@ function M.create(opts)
 			local out = {}
 			for i = 1, #data.chats do
 				local msg = data.chats[i]
-				local mid = tonumber(msg.id) or 0
+				local mid = tonumber(msg.id) or tonumber(msg.seq) or 0
 				if mid > since then
 					if mid > adapter.lastChatId then adapter.lastChatId = mid end
 					if not msg.playerId or msg.playerId ~= playerId then
@@ -12220,7 +12598,7 @@ function M.create(opts)
 			return out
 		end
 
-		local url = string.format("%s/rooms/%s/chat?after=%d&player=%s", baseUrl, roomId, since, playerId)
+		local url = string.format("%s/rooms/%s/chat?after=%d&player=%s", baseUrl, urlEncode(roomId), since, urlEncode(playerId))
 		local ok, status, resBody = httpTransport({
 			url = url,
 			method = "GET",
@@ -12238,7 +12616,7 @@ function M.create(opts)
 		for i = 1, #list do
 			local msg = list[i]
 			if type(msg) == "table" and msg.text then
-				local mid = tonumber(msg.id) or 0
+				local mid = tonumber(msg.id) or tonumber(msg.seq) or 0
 				if mid > adapter.lastChatId then adapter.lastChatId = mid end
 				if (not msg.playerId or msg.playerId ~= playerId) and mid > since then
 					out[#out + 1] = msg
@@ -12979,11 +13357,14 @@ local Relay = require("src.net.relay")
 local M = {}
 
 local TIME_CONTROLS = {
-	{ id = "untimed", label = "Untimed",    short = "Free", base = 0,   inc = 0 },
-	{ id = "1+0",     label = "1+0 Bullet", short = "1+0",  base = 60,  inc = 0 },
-	{ id = "3+2",     label = "3+2 Blitz",  short = "3+2",  base = 180, inc = 2 },
-	{ id = "5+0",     label = "5+0 Blitz",  short = "5+0",  base = 300, inc = 0 },
-	{ id = "10+0",    label = "10+0 Rapid", short = "10m",  base = 600, inc = 0 },
+	{ id = "untimed", label = "Untimed",             short = "Free",  base = 0,   inc = 0 },
+	{ id = "1+0",     label = "1+0 Bullet",          short = "1+0",   base = 60,  inc = 0 },
+	{ id = "3+2",     label = "3+2 Blitz",           short = "3+2",   base = 180, inc = 2 },
+	{ id = "5+0",     label = "5+0 Blitz",           short = "5+0",   base = 300, inc = 0 },
+	{ id = "5+3",     label = "5+3 Fischer Blitz",   short = "5+3",   base = 300, inc = 3 },
+	{ id = "10+5",    label = "10+5 Fischer Rapid",  short = "10+5",  base = 600, inc = 5 },
+	{ id = "10+0",    label = "10+0 Rapid",          short = "10m",   base = 600, inc = 0, hiddenPill = true },
+	{ id = "15+10",   label = "15+10 Fischer Class", short = "15+10", base = 900, inc = 10, hiddenPill = true },
 }
 
 local SOUND_IDS = {
@@ -13096,10 +13477,15 @@ function M.mount(context)
 	pcall(vault.load)
 
 	local relayCfg = context.relayConfig or {}
+	local savedPid = relayCfg.playerId or vault.getSetting("relayPlayer", "")
+	if savedPid == "" or savedPid == "player1" then
+		savedPid = Relay.generatePlayerId()
+		pcall(vault.setSetting, "relayPlayer", savedPid)
+	end
 	local relay = context.relay or Relay.create({
 		baseUrl = relayCfg.baseUrl or vault.getSetting("relayUrl", ""),
 		roomId = relayCfg.roomId or vault.getSetting("relayRoom", "default"),
-		playerId = relayCfg.playerId or vault.getSetting("relayPlayer", "player1"),
+		playerId = savedPid,
 		transport = relayCfg.transport,
 	})
 
@@ -13143,6 +13529,8 @@ function M.mount(context)
 		prevPlayerEval = nil,
 		jokeBtn = nil,
 		botBtn = nil,
+		onlineQueue = nil,
+		onlineMatch = nil,
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
@@ -13571,6 +13959,7 @@ function M.mount(context)
 	local searchToken = 0
 	local analysisToken = 0
 	local relayToken = 0
+	local queueToken = 0
 	local clockToken = 0
 	local botThinking = false
 	local reviewIdx = nil
@@ -13590,6 +13979,9 @@ function M.mount(context)
 	local boardView
 	local analyzeBtn
 	local hintBtn
+	local undoBtn
+	local rematchBtn
+	local newGameBtn
 	local welcomeVisible = false
 
 	local app = {
@@ -13610,6 +14002,9 @@ function M.mount(context)
 	end
 
 	local function isRelayFairPlayLocked()
+		if botPrefs and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			return true
+		end
 		if not twoPlayerMode or not relay.enabled then
 			return false
 		end
@@ -13735,9 +14130,16 @@ function M.mount(context)
 	end
 
 	local function refreshTabStyles()
+		local locked = isRelayFairPlayLocked()
+		if locked and activeTab ~= "play" then
+			activeTab = "play"
+		end
 		for _, t in ipairs(TABS) do
 			local tb = tabButtons[t.id]
 			if tb then
+				if t.id ~= "play" then
+					tb.btn.Visible = not locked
+				end
 				local on = (t.id == activeTab)
 				tb.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
 				tb.btn.TextColor3 = Win.color3(currentTheme.text)
@@ -13756,6 +14158,10 @@ function M.mount(context)
 			if t.id == tabId then valid = true break end
 		end
 		if not valid then return false end
+		if tabId ~= "play" and isRelayFairPlayLocked() then
+			notify("Fair Play: Practice & Analysis tabs unlock after the match finishes")
+			return false
+		end
 		activeTab = tabId
 		refreshTabStyles()
 		if tabId == "play" and refreshPlayPills then refreshPlayPills()
@@ -13800,24 +14206,44 @@ function M.mount(context)
 		playModeRow.BackgroundTransparency = 1
 		playModeRow.Parent = playPanel
 		local playModeGrid = Instance.new("UIGridLayout")
-		playModeGrid.CellSize = UDim2.new(0.32, 0, 1, 0)
-		playModeGrid.CellPadding = UDim2.new(0.02, 0, 0, 0)
+		playModeGrid.CellSize = UDim2.new(0.238, 0, 1, 0)
+		playModeGrid.CellPadding = UDim2.new(0.016, 0, 0, 0)
 		playModeGrid.Parent = playModeRow
 
-		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "Play White", UDim2.fromScale(1, 1), nil, function()
+		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "White", UDim2.fromScale(1, 1), nil, function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue(true) end
 			if twoPlayerMode then app.setTwoPlayerMode(false) end
 			if humanSide ~= Engine.WHITE then app.swapSide() else notify("Playing as White") end
 			refreshPlayPills()
 		end)
-		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Play Black", UDim2.fromScale(1, 1), nil, function()
+		playWhiteBtn.Name = "ModeWhiteBtn"
+		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Black", UDim2.fromScale(1, 1), nil, function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue(true) end
 			if twoPlayerMode then app.setTwoPlayerMode(false) end
 			if humanSide ~= Engine.BLACK then app.swapSide() else notify("Playing as Black") end
 			refreshPlayPills()
 		end)
-		local playRelayBtn, playRelayStroke = makeRoundButton(playModeRow, "2P Relay", UDim2.fromScale(1, 1), nil, function()
-			app.setTwoPlayerMode(not twoPlayerMode)
+		playBlackBtn.Name = "ModeBlackBtn"
+		local playFischerBtn, playFischerStroke = makeRoundButton(playModeRow, "Fischer 960", UDim2.fromScale(1, 1), nil, function()
+			app.toggleBobbyFischerMode()
 			refreshPlayPills()
 		end)
+		playFischerBtn.Name = "ModeFischerBtn"
+		local playOnlineBtn, playOnlineStroke = makeRoundButton(playModeRow, "Online", UDim2.fromScale(1, 1), nil, function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+				app.cancelOnlineQueue()
+			elseif twoPlayerMode then
+				if isRelayFairPlayLocked() then
+					notify("Resign or finish your active live game before leaving Relay")
+				else
+					app.setTwoPlayerMode(false)
+				end
+			else
+				app.joinOnlineQueue()
+			end
+			refreshPlayPills()
+		end)
+		playOnlineBtn.Name = "ModeOnlineBtn"
 
 		local eloRow = Instance.new("Frame")
 		eloRow.Size = UDim2.new(1, 0, 0, 22)
@@ -13845,18 +14271,20 @@ function M.mount(context)
 		tcRow.BackgroundTransparency = 1
 		tcRow.Parent = playPanel
 		local tcGrid = Instance.new("UIGridLayout")
-		tcGrid.CellSize = UDim2.new(0.188, 0, 1, 0)
-		tcGrid.CellPadding = UDim2.new(0.015, 0, 0, 0)
+		tcGrid.CellSize = UDim2.new(0.155, 0, 1, 0)
+		tcGrid.CellPadding = UDim2.new(0.014, 0, 0, 0)
 		tcGrid.Parent = tcRow
 
 		local tcPills = {}
 		for _, tcItem in ipairs(TIME_CONTROLS) do
-			local b, st = makeRoundButton(tcRow, tcItem.short, UDim2.fromScale(1, 1), nil, function()
-				app.setTimeControl(tcItem.id)
-				refreshPlayPills()
-			end)
-			b.TextSize = 10
-			tcPills[tcItem.id] = { btn = b, stroke = st }
+			if not tcItem.hiddenPill then
+				local b, st = makeRoundButton(tcRow, tcItem.short, UDim2.fromScale(1, 1), nil, function()
+					app.setTimeControl(tcItem.id)
+					refreshPlayPills()
+				end)
+				b.TextSize = 10
+				tcPills[tcItem.id] = { btn = b, stroke = st }
+			end
 		end
 
 		local botCard = Instance.new("Frame")
@@ -13919,6 +14347,10 @@ function M.mount(context)
 		switchCoachBtn.TextSize = 9
 
 		local renameBtn = makeRoundButton(botCard, "Rename", UDim2.fromOffset(46, 15), UDim2.new(1, -93, 0, 2), function()
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+				app.cancelOnlineQueue()
+				return
+			end
 			if not app.palette then return end
 			if twoPlayerMode then
 				app.palette.openPrompt("Set Relay Room ID (talk & play with friend):", function(rm)
@@ -14072,8 +14504,9 @@ function M.mount(context)
 		tabButtons._layout.btnLayout = btnLayout
 		tabButtons._layout.eloPills = eloPills
 		tabButtons._layout.tcPills = tcPills
-		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playRelayBtn }
+		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playFischerBtn, playOnlineBtn }
 		tabButtons._layout.sayBtn = sayBtn
+		tabButtons._layout.quickChatRow = quickChatRow
 
 		makeStyledButton = function(parentFrame, label, onClick)
 			local b = makeRoundButton(parentFrame, label, UDim2.fromScale(1, 1), nil, onClick, true)
@@ -14085,9 +14518,13 @@ function M.mount(context)
 				btn.BackgroundColor3 = Win.color3(active and currentTheme.accent or currentTheme.surfaceBg)
 				st.Color = Win.color3(active and currentTheme.accent or currentTheme.border)
 			end
-			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and humanSide == Engine.WHITE)
-			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and humanSide == Engine.BLACK)
-			markPill(playRelayBtn, playRelayStroke, twoPlayerMode)
+			local queueing = (botPrefs.onlineQueue ~= nil and botPrefs.onlineQueue.active == true)
+			local isFischer = (botPrefs.variant and botPrefs.variant.id == "chess960")
+			playOnlineBtn.Text = queueing and "Queueing..." or (twoPlayerMode and "Live 2P" or "Online")
+			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and (not queueing) and humanSide == Engine.WHITE)
+			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and (not queueing) and humanSide == Engine.BLACK)
+			markPill(playFischerBtn, playFischerStroke, isFischer)
+			markPill(playOnlineBtn, playOnlineStroke, queueing or twoPlayerMode)
 			for id, entry in pairs(eloPills) do
 				markPill(entry.btn, entry.stroke, id == currentPreset)
 			end
@@ -14131,12 +14568,25 @@ function M.mount(context)
 	local function refreshAnalyzeButtonStyle()
 		local locked = isRelayFairPlayLocked()
 		local over = isGameEnded()
+		if tabButtons._layout and tabButtons._layout.evalBarBg then
+			tabButtons._layout.evalBarBg.Visible = not locked
+		end
+		if undoBtn then
+			undoBtn.Visible = not locked
+		end
+		if rematchBtn then
+			rematchBtn.Visible = (not locked) or over
+		end
+		if newGameBtn then
+			local inLiveMatch = (botPrefs and ((botPrefs.onlineQueue and botPrefs.onlineQueue.active) or (botPrefs.onlineMatch ~= nil and not over)))
+			newGameBtn.Visible = not inLiveMatch
+		end
+		if botPrefs and botPrefs.botBtn then
+			botPrefs.botBtn.Visible = not locked
+		end
 		if analyzeBtn then
-			if locked then
-				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-				analyzeBtn.TextColor3 = Win.color3(currentTheme.mutedText)
-				analyzeBtn.Text = "Analyze [Lock]"
-			elseif analysisMode then
+			analyzeBtn.Visible = not locked
+			if analysisMode then
 				analyzeBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
 				analyzeBtn.TextColor3 = Win.color3(currentTheme.text)
 				analyzeBtn.Text = "Analyze: ON"
@@ -14147,11 +14597,8 @@ function M.mount(context)
 			end
 		end
 		if hintBtn then
-			if locked then
-				hintBtn.BackgroundColor3 = Win.color3(currentTheme.surfaceBg)
-				hintBtn.TextColor3 = Win.color3(currentTheme.mutedText)
-				hintBtn.Text = "Hint [Lock]"
-			elseif over and #historyMoves > 0 then
+			hintBtn.Visible = not locked
+			if over and #historyMoves > 0 then
 				hintBtn.BackgroundColor3 = Win.color3(currentTheme.accent)
 				hintBtn.TextColor3 = Win.color3(currentTheme.text)
 				hintBtn.Text = "Analyze Game"
@@ -14193,6 +14640,32 @@ function M.mount(context)
 			end
 		end
 
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			if botPrefs.avatar then
+				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
+				botPrefs.avatar.Text = "Q"
+			end
+			if botPrefs.nameLbl then
+				local vTag = (botPrefs.onlineQueue.variant == "chess960") and "Fischer 960" or "Standard"
+				botPrefs.nameLbl.Text = string.format("Online Queue · %s · %s", vTag, tostring(botPrefs.onlineQueue.timeControl or "5+0"))
+			end
+			if botPrefs.switchBtn then botPrefs.switchBtn.Visible = false end
+			if botPrefs.renameBtn then botPrefs.renameBtn.Visible = true; botPrefs.renameBtn.Text = "Cancel" end
+			if botPrefs.muteBtn then botPrefs.muteBtn.Visible = false end
+			if botPrefs.msgLbl then
+				botPrefs.msgLbl.Text = string.format("Searching global opponent (%d waiting)... Hints & Analysis hidden until match ends.", botPrefs.onlineQueue.waiting or 1)
+			end
+			if tabButtons._layout and tabButtons._layout.quickChatRow then
+				tabButtons._layout.quickChatRow.Visible = false
+			end
+			return
+		end
+		if botPrefs.renameBtn then botPrefs.renameBtn.Visible = true end
+		if botPrefs.muteBtn then botPrefs.muteBtn.Visible = true end
+		if tabButtons._layout and tabButtons._layout.quickChatRow then
+			tabButtons._layout.quickChatRow.Visible = true
+		end
+
 		if twoPlayerMode then
 			if botPrefs.avatar then
 				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
@@ -14200,7 +14673,8 @@ function M.mount(context)
 			end
 			if botPrefs.nameLbl then
 				local modeTag = relay.enabled and (relay.mode == "file" and "Local 2P" or "Live Relay") or "Offline 2P"
-				botPrefs.nameLbl.Text = string.format("Room: %s · %s Chat", tostring(relay.roomId or "default"), modeTag)
+				local oppTag = (botPrefs.onlineMatch and botPrefs.onlineMatch.opponentId) and (" vs " .. tostring(botPrefs.onlineMatch.opponentId)) or ""
+				botPrefs.nameLbl.Text = string.format("Room: %s%s · %s", tostring(relay.roomId or "default"), oppTag, modeTag)
 			end
 			if botPrefs.switchBtn then
 				botPrefs.switchBtn.Visible = false
@@ -14298,14 +14772,26 @@ function M.mount(context)
 	end
 
 	local function enforceRelayFairPlay(quiet)
-		if isRelayFairPlayLocked() and analysisMode then
-			analysisMode = false
-			analysisToken = analysisToken + 1
-			analysisLineText = ""
-			lastTelemetry = { score = 0, depth = 0, nodes = 0 }
-			if boardView then boardView.clearArrow() end
-			if not quiet then
-				notify("Fair Play: Live Analysis disabled during live 2P Relay")
+		if isRelayFairPlayLocked() then
+			local cleared = false
+			if analysisMode then
+				analysisMode = false
+				analysisToken = analysisToken + 1
+				analysisLineText = ""
+				lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+				cleared = true
+			end
+			if botPrefs and botPrefs.threatsOn then
+				botPrefs.threatsOn = false
+				cleared = true
+			end
+			if boardView then
+				boardView.clearArrow()
+				boardView.clearCueSquares()
+				boardView.clearHintHighlight()
+			end
+			if cleared and not quiet then
+				notify("Fair Play Lock ON — Hints & Analysis hidden until Game Over")
 			end
 		end
 		refreshAnalyzeButtonStyle()
@@ -14409,10 +14895,9 @@ function M.mount(context)
 		updateEvalBar(whiteEval, locked)
 
 		if locked then
-			metaLabel.Text = string.format(
-				"%s · Fair Play Lock\nEval & Hints unlock at Game Over",
-				modeLabel
-			)
+			metaLabel.Text = (botPrefs.onlineQueue and botPrefs.onlineQueue.active)
+				and string.format("Online Queue (%s · %s)\nFair Play Lock · Hints hidden", tostring(botPrefs.onlineQueue.variant), tostring(botPrefs.onlineQueue.timeControl))
+				or string.format("%s · Fair Play Lock\nEval & Hints unlock at Game Over", modeLabel)
 		else
 			local evalStr
 			if math.abs(whiteEval) >= 900000 then
@@ -14458,6 +14943,15 @@ function M.mount(context)
 			openingLabel.Text = string.format("Puzzle %s (%d) · %s | Streak %d", p.title, puzzleRating, p.theme, puzzleStreak)
 		elseif endgameDrill and endgameDrill.active then
 			openingLabel.Text = string.format("Endgame: %s · %s", endgameDrill.item.title, endgameDrill.item.goal)
+		elseif locked then
+			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+				openingLabel.Text = "Online Queue · Fair Play ON"
+			elseif botPrefs.variant and botPrefs.variant.id ~= "standard" then
+				local seedTxt = botPrefs.variant.seed and (" #" .. tostring(botPrefs.variant.seed)) or ""
+				openingLabel.Text = "Fair Play: " .. botPrefs.variant.name .. seedTxt
+			else
+				openingLabel.Text = "Fair Play: Live Match (Book Hidden)"
+			end
 		elseif botPrefs.variant and botPrefs.variant.id ~= "standard" then
 			local extraTxt = (botPrefs.variant.id == "threecheck")
 				and string.format(" · Checks W:%d/3 B:%d/3", botPrefs.variant.checksByWhite or 0, botPrefs.variant.checksByBlack or 0)
@@ -14639,6 +15133,7 @@ function M.mount(context)
 		end
 		applyReviewBoardOverlay(#historyMoves)
 		updateSidebar(pos)
+		refreshTabStyles()
 		if refreshPlayPills then refreshPlayPills() end
 		if refreshLearnUI then refreshLearnUI() end
 		if refreshOpeningsUI then refreshOpeningsUI() end
@@ -14834,7 +15329,7 @@ function M.mount(context)
 			playSound("gameover")
 		elseif status == "check" then
 			playSound("check")
-		elseif move.flag == "k" or move.flag == "q" then
+		elseif move.flag == "c" then
 			playSound("castle")
 		elseif move.cap ~= 0 or move.flag == "e" then
 			playSound("capture")
@@ -16056,7 +16551,7 @@ function M.mount(context)
 	-- =========================================================================
 	-- REVIEW TAB UI (Live Multi-PV, Analyze Game, Mistakes, Vault & Themes)
 	-- =========================================================================
-	local revLiveBtn, revInfoLabel
+	local revLiveBtn, revAnalyzeBtn, revMistakeBtn, revBlunderBtn, revInfoLabel
 	local revThemeBtns = {}
 	do
 		local revBtnGrid = Instance.new("Frame")
@@ -16069,16 +16564,16 @@ function M.mount(context)
 		revGrid.Parent = revBtnGrid
 
 		revLiveBtn = makeRoundButton(revBtnGrid, "Live Multi-PV: OFF", UDim2.fromScale(1, 1), nil, function() app.toggleAnalysis() end)
-		makeRoundButton(revBtnGrid, "Analyze Game", UDim2.fromScale(1, 1), nil, function() app.reviewGame() end)
+		revAnalyzeBtn = makeRoundButton(revBtnGrid, "Analyze Game", UDim2.fromScale(1, 1), nil, function() app.reviewGame() end)
 		makeRoundButton(revBtnGrid, "<- Prev Key Move", UDim2.fromScale(1, 1), nil, function() app.stepError(-1) end)
 		makeRoundButton(revBtnGrid, "Next Key Move ->", UDim2.fromScale(1, 1), nil, function() app.stepError(1) end)
-		makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
+		revMistakeBtn = makeRoundButton(revBtnGrid, "Fix Mistakes Drill", UDim2.fromScale(1, 1), nil, function() app.startMistakeDrills() end)
 		makeRoundButton(revBtnGrid, "Annotated PGN", UDim2.fromScale(1, 1), nil, function()
 			local apgn = app.exportAnnotatedPGN()
 			notify("Exported Annotated PGN (" .. tostring(#apgn) .. " chars)")
 			if refreshReviewTabUI then refreshReviewTabUI() end
 		end)
-		makeRoundButton(revBtnGrid, "Blunder Guard", UDim2.fromScale(1, 1), nil, function() app.toggleBlunderGuard() end)
+		revBlunderBtn = makeRoundButton(revBtnGrid, "Blunder Guard", UDim2.fromScale(1, 1), nil, function() app.toggleBlunderGuard() end)
 		makeRoundButton(revBtnGrid, "Save Game to Vault", UDim2.fromScale(1, 1), nil, function()
 			local _, res = Engine.gameStatus(pos, repCounts)
 			local ok = vault.recordGame({
@@ -16140,11 +16635,20 @@ function M.mount(context)
 	end
 
 	refreshReviewTabUI = function()
-		revLiveBtn.Text = isRelayFairPlayLocked() and "Multi-PV [Lock]" or (analysisMode and "Multi-PV: ON" or "Multi-PV: OFF")
+		local locked = isRelayFairPlayLocked()
+		revLiveBtn.Visible = not locked
+		revAnalyzeBtn.Visible = not locked
+		revMistakeBtn.Visible = not locked
+		revBlunderBtn.Visible = not locked
+		revLiveBtn.Text = locked and "Multi-PV [Lock]" or (analysisMode and "Multi-PV: ON" or "Multi-PV: OFF")
 		for id, entry in pairs(revThemeBtns) do
 			local on = (id == currentTheme.id)
 			entry.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
 			entry.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
+		end
+		if locked then
+			revInfoLabel.Text = "FAIR PLAY LOCK ACTIVE: Hints, Live Multi-PV, Eval Bar & Analyze Game are hidden and locked until your live match finishes!"
+			return
 		end
 		local parts = {}
 		local pRank = Engine.Profile.getTitle(botPrefs.profile.elo)
@@ -16256,7 +16760,7 @@ function M.mount(context)
 		local matched = nil
 		for i = 1, #legal do
 			local m = legal[i]
-			if m.from == pm.from and m.to == pm.to then
+			if m.from == pm.from and (m.to == pm.to or (m.flag == "c" and m.rfrom == pm.to)) then
 				if not matched or m.promo == (pm.promo or Engine.P_QUEEN) then
 					matched = m
 				end
@@ -16303,7 +16807,7 @@ function M.mount(context)
 			if best then
 				local botCap = best.cap or 0
 				local botPromo = (best.promo and best.promo ~= 0)
-				local botCastle = (best.flag == "k" or best.flag == "q")
+				local botCastle = (best.flag == "c")
 				local san = commitMove(best)
 				local stAfter = Engine.gameStatus(pos, repCounts)
 				local dName = Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])
@@ -16343,6 +16847,10 @@ function M.mount(context)
 	end
 
 	showHintArrow = function()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Hints are hidden & locked until the match finishes")
+			return false
+		end
 		if lessonState and lessonState.active then
 			return app.showLessonHint()
 		end
@@ -16375,10 +16883,6 @@ function M.mount(context)
 				end
 				return true
 			end
-		end
-		if isRelayFairPlayLocked() then
-			notify("Fair Play: Hints are locked during an active 2P Relay game")
-			return false
 		end
 		if isGameEnded() and #historyMoves > 0 then
 			return app.reviewGame()
@@ -16415,6 +16919,66 @@ function M.mount(context)
 		return true
 	end
 
+	local function applyRemoteResign(resignRes)
+		if isGameEnded() then return false end
+		manualGameResult = resignRes
+		playSound("gameover")
+		finalizeGameRecord(manualGameResult)
+		syncBoard()
+		notify(string.format("Opponent resigned (%s) — Fair Play unlocked! Click Analyze Game", tostring(manualGameResult)))
+		if context.hooks and type(context.hooks.onGameOver) == "function" then
+			pcall(context.hooks.onGameOver, manualGameResult)
+		end
+		return true
+	end
+
+	function app.pollRelayOnce()
+		if not twoPlayerMode or not relay.enabled then return false end
+		local appliedMove = false
+		local _, ended = Engine.gameStatus(pos, repCounts)
+		if not ended and not clockExpiredResult and not manualGameResult and (humanSide == 0 or pos.side ~= humanSide) then
+			local mv = relay.pollMove(#historyMoves)
+			if not app.alive then return false end
+			if mv and mv.uci then
+				local matched = Engine.matchUCI(pos, mv.uci)
+				if matched then
+					local san = commitMove(matched)
+					notify("Opponent played " .. san)
+					executeQueuedPremove()
+					appliedMove = true
+				end
+			end
+		end
+		if type(relay.pollChat) == "function" then
+			local incoming = relay.pollChat()
+			if not app.alive then return appliedMove end
+			if type(incoming) == "table" and #incoming > 0 then
+				local gotVisible = false
+				for i = 1, #incoming do
+					local m = incoming[i]
+					local txt = tostring(m.text or "")
+					local resCode = txt:match("^__RESIGN__:(.+)$")
+					if resCode then
+						applyRemoteResign(resCode)
+					else
+						gotVisible = true
+						local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+						local line = string.format("%s: %s", sender, txt)
+						pushChatLog(sender, txt, "opponent")
+						botPrefs.relayChatText = line
+					end
+				end
+				if gotVisible then
+					refreshBotCard()
+					if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+						notify(botPrefs.relayChatText)
+					end
+				end
+			end
+		end
+		return appliedMove
+	end
+
 	startRelayPoller = function()
 		relayToken = relayToken + 1
 		local myRelay = relayToken
@@ -16424,36 +16988,8 @@ function M.mount(context)
 		end
 		spawnTask(function()
 			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
-				local _, ended = Engine.gameStatus(pos, repCounts)
-				if not ended and not clockExpiredResult and (humanSide == 0 or pos.side ~= humanSide) then
-					local mv = relay.pollMove(#historyMoves)
-					if not app.alive or myRelay ~= relayToken then break end
-					if mv and mv.uci then
-						local matched = Engine.matchUCI(pos, mv.uci)
-						if matched then
-							local san = commitMove(matched)
-							notify("Opponent played " .. san)
-							executeQueuedPremove()
-						end
-					end
-				end
-				if type(relay.pollChat) == "function" then
-					local incoming = relay.pollChat()
-					if not app.alive or myRelay ~= relayToken then break end
-					if type(incoming) == "table" and #incoming > 0 then
-						for i = 1, #incoming do
-							local m = incoming[i]
-							local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
-							local line = string.format("%s: %s", sender, tostring(m.text or ""))
-							pushChatLog(sender, m.text, "opponent")
-							botPrefs.relayChatText = line
-						end
-						refreshBotCard()
-						if not botPrefs.muted and botPrefs.relayChatText ~= "" then
-							notify(botPrefs.relayChatText)
-						end
-					end
-				end
+				app.pollRelayOnce()
+				if not app.alive or myRelay ~= relayToken then break end
 				waitFrame(1.2)
 			end
 		end)
@@ -16887,7 +17423,7 @@ function M.mount(context)
 		-- 5. Normal / Analysis / Endgame / 2P Relay move handler
 		local userCap = move.cap or 0
 		local userPromo = (move.promo and move.promo ~= 0)
-		local userCastle = (move.flag == "k" or move.flag == "q")
+		local userCastle = (move.flag == "c")
 		if botPrefs.blunderGuard and (not analysisMode) and (not twoPlayerMode) and (not isRelayFairPlayLocked()) then
 			local uciCand = Engine.toUCI(move)
 			local fenPre = Engine.toFEN(pos)
@@ -17040,6 +17576,10 @@ function M.mount(context)
 	-- PUBLIC APP METHODS (Backward-Compatible + New Tabs/Courses)
 	-- =========================================================================
 	function app.newGame()
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			app.cancelOnlineQueue(true)
+		end
+		botPrefs.onlineMatch = nil
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		botThinking = false
@@ -17084,6 +17624,10 @@ function M.mount(context)
 	end
 
 	function app.undo()
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Undo is hidden & disabled during live Online/Relay play")
+			return false
+		end
 		if botThinking then
 			searchToken = searchToken + 1
 			botThinking = false
@@ -17092,7 +17636,7 @@ function M.mount(context)
 			or (coordState and coordState.active) or (lessonState and lessonState.active)
 			or (repState and repState.active) then
 			notify("Use Reset Step / Restart inside active drill or start a New Game")
-			return
+			return false
 		end
 		reviewIdx = nil
 		reviewData = nil
@@ -17104,25 +17648,43 @@ function M.mount(context)
 		local steps = (not analysisMode and not twoPlayerMode and pos.side == humanSide and #historyMoves >= 2) and 2 or 1
 		if #historyMoves == 0 then
 			notify("Nothing to undo")
-			return
+			return false
 		end
 		for _ = 1, math.min(steps, #historyMoves) do
 			revertLastSingleMove()
 		end
 		syncBoard()
 		notify("Undid move")
+		return true
 	end
 
 	function app.resign()
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			app.cancelOnlineQueue()
+			return true
+		end
 		local over = isGameEnded()
 		if over then
 			notify("Game is already finished")
 			return false
 		end
-		local losingSide = twoPlayerMode and pos.side or humanSide
+		local losingSide
+		if botPrefs.onlineMatch or (twoPlayerMode and relay.enabled and (relay.playerId == "white" or relay.playerId == "black")) then
+			losingSide = (humanSide ~= 0) and humanSide or ((relay.playerId == "black") and Engine.BLACK or Engine.WHITE)
+		elseif twoPlayerMode then
+			losingSide = pos.side
+		else
+			losingSide = humanSide
+		end
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
 		finalizeGameRecord(manualGameResult)
+		if twoPlayerMode and relay.enabled and type(relay.sendChat) == "function" then
+			local resOut = manualGameResult
+			spawnTask(function()
+				pcall(relay.sendChat, "__RESIGN__:" .. tostring(resOut), { quickId = "sys_resign" })
+			end)
+		end
 		if not twoPlayerMode then
 			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
 		end
@@ -17138,9 +17700,14 @@ function M.mount(context)
 	end
 
 	function app.setTwoPlayerMode(enabled, cfg)
+		if enabled and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			app.cancelOnlineQueue(true)
+		end
 		twoPlayerMode = (enabled == true)
 		if cfg then
 			relay.configure(cfg)
+		elseif twoPlayerMode and relay.baseUrl == "" and relay.hasHttpTransport and relay.hasHttpTransport() then
+			relay.configure({ baseUrl = Relay.DEFAULT_URL })
 		end
 		if twoPlayerMode then
 			app.dismissWelcome(false)
@@ -17150,6 +17717,7 @@ function M.mount(context)
 				and ("2P Relay Active (" .. relay.roomId .. ") — Fair Play Lock ON")
 				or ("Mode: 2-Player (" .. relay.roomId .. ")"))
 		else
+			botPrefs.onlineMatch = nil
 			relayToken = relayToken + 1
 			notify("Mode: Player vs Bot")
 		end
@@ -17436,7 +18004,7 @@ function M.mount(context)
 		local pvText = (ana.pvSAN and #ana.pvSAN > 0) and table.concat(ana.pvSAN, " ", 1, math.min(4, #ana.pvSAN)) or ana.bestSAN
 		local tip = (sc >= 900000) and "Forcing checkmate on the board!"
 			or (ana.bestMove and (ana.bestMove.cap or 0) ~= 0 and "Captures material cleanly.")
-			or (ana.bestMove and (ana.bestMove.flag == "k" or ana.bestMove.flag == "q") and "Secures King safety.")
+			or (ana.bestMove and (ana.bestMove.flag == "c") and "Secures King safety.")
 			or "Improves piece activity and central control."
 		local msg = emitCoachReaction("advice", {
 			bestSAN = ana.bestSAN,
@@ -17576,16 +18144,27 @@ function M.mount(context)
 		end
 		local incoming = relay.pollChat()
 		if type(incoming) == "table" and #incoming > 0 then
+			local visibleOut = {}
 			for i = 1, #incoming do
 				local m = incoming[i]
-				local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
-				pushChatLog(sender, m.text, "opponent")
-				botPrefs.relayChatText = string.format("%s: %s", sender, tostring(m.text or ""))
+				local txt = tostring(m.text or "")
+				local resCode = txt:match("^__RESIGN__:(.+)$")
+				if resCode then
+					applyRemoteResign(resCode)
+				else
+					visibleOut[#visibleOut + 1] = m
+					local sender = (m.playerId and m.playerId ~= "") and m.playerId or "Opponent"
+					pushChatLog(sender, txt, "opponent")
+					botPrefs.relayChatText = string.format("%s: %s", sender, txt)
+				end
 			end
-			refreshBotCard()
-			if not botPrefs.muted and botPrefs.relayChatText ~= "" then
-				notify(botPrefs.relayChatText)
+			if #visibleOut > 0 then
+				refreshBotCard()
+				if not botPrefs.muted and botPrefs.relayChatText ~= "" then
+					notify(botPrefs.relayChatText)
+				end
 			end
+			return visibleOut
 		end
 		return incoming or {}
 	end
@@ -17618,6 +18197,15 @@ function M.mount(context)
 	end
 
 	function app.setTimeControl(tcId)
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			local qv = botPrefs.onlineQueue.variant or "standard"
+			app.cancelOnlineQueue(true)
+			return app.joinOnlineQueue({ variant = qv, timeControl = tcId })
+		end
+		if isRelayFairPlayLocked() and twoPlayerMode and relay.enabled then
+			notify("Fair Play: Clock cannot be changed mid-match")
+			return false
+		end
 		tcObj = getTC(tcId)
 		timeControlId = tcObj.id
 		vault.setSetting("timeControl", timeControlId)
@@ -17626,6 +18214,7 @@ function M.mount(context)
 		startClockLoop()
 		syncBoard()
 		notify("Clock: " .. tcObj.label)
+		return true
 	end
 
 	function app.setTheme(themeId)
@@ -18115,6 +18704,244 @@ function M.mount(context)
 		return true, st
 	end
 
+	function app.startBobbyFischerMode(seed)
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Variants disabled during an active 2P Relay game")
+			return false
+		end
+		if Mods.getWeights("fischer_classical") then
+			currentWeights = Mods.getWeights("fischer_classical")
+			vault.setSetting("weights", currentWeights.id)
+		end
+		return app.startVariant("chess960", seed)
+	end
+
+	function app.toggleBobbyFischerMode()
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			local nextV = (botPrefs.onlineQueue.variant == "chess960") and "standard" or "chess960"
+			botPrefs.onlineQueue.variant = nextV
+			app.cancelOnlineQueue(true)
+			return app.joinOnlineQueue({ variant = nextV, timeControl = timeControlId })
+		end
+		if isRelayFairPlayLocked() then
+			notify("Fair Play: Variant changes locked until active match ends")
+			return false
+		end
+		local isCur = (botPrefs.variant and botPrefs.variant.id == "chess960")
+		if isCur then
+			return app.startVariant("standard")
+		end
+		return app.startBobbyFischerMode()
+	end
+
+	local function applyOnlineMatch(match)
+		queueToken = queueToken + 1
+		botPrefs.onlineQueue = nil
+		local mVar = (match.variant == "chess960") and "chess960" or "standard"
+		local mTC = match.timeControl or timeControlId
+		local mSeed = (mVar == "chess960") and (tonumber(match.seed) or 0) or nil
+		local assignedSide = (tonumber(match.side) == -1) and Engine.BLACK or Engine.WHITE
+
+		tcObj = getTC(mTC)
+		timeControlId = tcObj.id
+		vault.setSetting("timeControl", timeControlId)
+
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		botThinking = false
+		analysisMode = false
+		reviewIdx = nil
+		reviewData = nil
+		clockExpiredResult = nil
+		manualGameResult = nil
+		clearTrainingModes()
+
+		botPrefs.onlineMatch = {
+			roomId = tostring(match.roomId or "default"),
+			opponentId = tostring(match.opponentId or "Opponent"),
+			variant = mVar,
+			timeControl = timeControlId,
+			seed = mSeed,
+			side = assignedSide,
+		}
+		botPrefs.gameRecorded = false
+		botPrefs.endgameTalked = false
+		botPrefs.comebackTalked = false
+		botPrefs.prevPlayerEval = nil
+		botPrefs.relayChatText = ""
+		botPrefs.chatLog = {}
+
+		local st = Engine.Variants.createState(mVar, mSeed)
+		botPrefs.variant = st
+		if mVar == "chess960" then
+			pos = Engine.fromFEN(st.fen)
+			startFEN = st.fen
+		else
+			pos = Engine.initialPosition()
+			startFEN = nil
+		end
+		historyMoves, historyStates, sanLog, sanAnnotations = {}, {}, {}, {}
+		repCounts = { [Engine.positionKey(pos)] = 1 }
+		lastTelemetry = { score = 0, depth = 0, nodes = 0 }
+		analysisLineText = ""
+		whiteClock, blackClock = tcObj.base, tcObj.base
+
+		humanSide = assignedSide
+		flipped = (humanSide == Engine.BLACK)
+		vault.setSetting("flipped", flipped)
+
+		twoPlayerMode = true
+		relay.configure({ roomId = botPrefs.onlineMatch.roomId })
+		relay.lastPly = 0
+		relay.lastChatId = 0
+
+		boardView.clearArrow()
+		boardView.clearMoveBadge()
+		enforceRelayFairPlay(true)
+		refreshBotCard()
+		syncBoard()
+		startClockLoop()
+		startRelayPoller()
+
+		local sideStr = (humanSide == Engine.WHITE) and "White" or "Black"
+		local vStr = (mVar == "chess960") and ("Fischer 960 #" .. tostring(mSeed or 0)) or "Standard"
+		notify(string.format("MATCH FOUND vs %s! %s · %s · %s — Fair Play Lock ON", botPrefs.onlineMatch.opponentId, sideStr, vStr, tcObj.short))
+		return true
+	end
+
+	function app.pollOnlineQueueOnce()
+		if not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+			return nil
+		end
+		local ok, res = relay.pollQueue()
+		if not app.alive or not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+			return nil
+		end
+		if ok and type(res) == "table" then
+			if res.status == "matched" and res.roomId then
+				applyOnlineMatch(res)
+				return res
+			elseif res.status == "waiting" then
+				botPrefs.onlineQueue.waiting = tonumber(res.waiting) or 1
+				refreshBotCard()
+			elseif res.status == "idle" then
+				local qv = botPrefs.onlineQueue.variant
+				local qtc = botPrefs.onlineQueue.timeControl
+				local jok, jres = relay.joinQueue({ variant = qv, timeControl = qtc })
+				if jok and type(jres) == "table" and jres.status == "matched" and jres.roomId then
+					applyOnlineMatch(jres)
+					return jres
+				end
+			end
+		end
+		return res
+	end
+
+	local function startQueuePoller()
+		queueToken = queueToken + 1
+		local myQueue = queueToken
+		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
+			return
+		end
+		spawnTask(function()
+			while app.alive and myQueue == queueToken and botPrefs.onlineQueue and botPrefs.onlineQueue.active do
+				waitFrame(1.4)
+				if not app.alive or myQueue ~= queueToken or not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+					break
+				end
+				app.pollOnlineQueueOnce()
+			end
+		end)
+	end
+
+	function app.joinOnlineQueue(opts)
+		opts = opts or {}
+		if isGameEnded() == false and twoPlayerMode and relay.enabled and not (botPrefs.onlineQueue and botPrefs.onlineQueue.active) then
+			notify("Finish or Resign your active live match before queueing")
+			return false
+		end
+		app.dismissWelcome(false)
+		if relay.mode == "none" and relay.baseUrl == "" and relay.hasHttpTransport and relay.hasHttpTransport() then
+			relay.configure({ baseUrl = Relay.DEFAULT_URL })
+		end
+		local qVar = opts.variant or ((botPrefs.variant and botPrefs.variant.id == "chess960") and "chess960" or "standard")
+		local qTC = opts.timeControl or timeControlId
+		if opts.timeControl then
+			tcObj = getTC(qTC)
+			timeControlId = tcObj.id
+			vault.setSetting("timeControl", timeControlId)
+		end
+
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		relayToken = relayToken + 1
+		botThinking = false
+		twoPlayerMode = false
+		analysisMode = false
+		botPrefs.threatsOn = false
+		botPrefs.onlineMatch = nil
+		botPrefs.onlineQueue = {
+			active = true,
+			variant = qVar,
+			timeControl = qTC,
+			waiting = 1,
+		}
+		enforceRelayFairPlay(true)
+		refreshBotCard()
+		syncBoard()
+		notify(string.format("Joining Online Queue (%s · %s)... Fair Play Lock ON", qVar == "chess960" and "Fischer 960" or "Standard", tcObj.short))
+
+		local joinedSync = nil
+		spawnTask(function()
+			local ok, res = relay.joinQueue({
+				variant = qVar,
+				timeControl = qTC,
+				seed = opts.seed,
+				forceHostSide = opts.forceHostSide,
+			})
+			if not app.alive then return end
+			if not ok then
+				botPrefs.onlineQueue = nil
+				refreshBotCard()
+				syncBoard()
+				notify("Online Queue error: " .. tostring(res))
+				joinedSync = false
+				return
+			end
+			if type(res) == "table" and res.status == "matched" and res.roomId then
+				applyOnlineMatch(res)
+				joinedSync = res
+				return
+			end
+			if botPrefs.onlineQueue then
+				botPrefs.onlineQueue.waiting = (type(res) == "table" and tonumber(res.waiting)) or 1
+			end
+			refreshBotCard()
+			syncBoard()
+			startQueuePoller()
+			notify(string.format("Queueing (%s · %s)... %d waiting (click Online to cancel)", qVar == "chess960" and "Fischer 960" or "Standard", tcObj.short, botPrefs.onlineQueue and botPrefs.onlineQueue.waiting or 1))
+			joinedSync = res
+		end)
+		return joinedSync ~= false, joinedSync
+	end
+
+	function app.cancelOnlineQueue(silent)
+		queueToken = queueToken + 1
+		local wasActive = (botPrefs.onlineQueue ~= nil and botPrefs.onlineQueue.active == true)
+		botPrefs.onlineQueue = nil
+		if wasActive then
+			spawnTask(function()
+				pcall(relay.cancelQueue)
+			end)
+		end
+		refreshBotCard()
+		syncBoard()
+		if not silent and wasActive then
+			notify("Cancelled Online Queue")
+		end
+		return wasActive
+	end
+
 	function app.toggleThreatScanner(flag)
 		if isRelayFairPlayLocked() then
 			notify("Fair Play: Threat Scanner disabled during live 2P Relay")
@@ -18403,6 +19230,8 @@ function M.mount(context)
 			twoPlayerMode = twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
 			gameOver = isGameEnded(),
+			onlineQueue = botPrefs.onlineQueue,
+			onlineMatch = botPrefs.onlineMatch,
 			premovesEnabled = premovesEnabled,
 			premove = boardView and boardView.getPremove() or nil,
 			blindfold = boardView and boardView.isBlindfold() or false,
@@ -18495,7 +19324,12 @@ function M.mount(context)
 		searchToken = searchToken + 1
 		analysisToken = analysisToken + 1
 		relayToken = relayToken + 1
+		queueToken = queueToken + 1
 		clockToken = clockToken + 1
+		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
+			botPrefs.onlineQueue = nil
+			pcall(relay.cancelQueue)
+		end
 		botThinking = false
 		win.destroy()
 		if type(context.onUnload) == "function" then
@@ -18509,9 +19343,9 @@ function M.mount(context)
 	makeStyledButton(reviewBar, ">",  function() app.stepReview(1) end)
 	makeStyledButton(reviewBar, ">|", function() app.stepReview("end") end)
 
-	makeStyledButton(btnGrid, "New Game", app.newGame)
-	makeStyledButton(btnGrid, "Rematch", function() app.rematch(true) end)
-	makeStyledButton(btnGrid, "Undo", app.undo)
+	newGameBtn = makeStyledButton(btnGrid, "New Game", app.newGame)
+	rematchBtn = makeStyledButton(btnGrid, "Rematch", function() app.rematch(true) end)
+	undoBtn = makeStyledButton(btnGrid, "Undo", app.undo)
 	makeStyledButton(btnGrid, "Flip Side", app.flipBoard)
 	analyzeBtn = makeStyledButton(btnGrid, "Analyze", app.toggleAnalysis)
 	hintBtn = makeStyledButton(btnGrid, "Hint", showHintArrow)
@@ -18925,8 +19759,10 @@ function M.mount(context)
 				end
 				return sub
 			end },
+			{ category = "Variants", label = "Bobby Fischer Mode (Chess960 Randomized Back Rank)" .. lockTag, keywords = "bobby fischer chess960 random 960 castling variant", run = function() app.startBobbyFischerMode() end },
+			{ category = "Relay", label = (botPrefs.onlineQueue and botPrefs.onlineQueue.active) and "Cancel Online Matchmaking Queue" or "Find Online Match (Global Queue · Standard / Fischer 960)", keywords = "online matchmaking queue find match global player 2p cloudflare", run = function() if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue() else app.joinOnlineQueue() end end },
 			{ category = "Relay", label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode", keywords = "multiplayer http network 2p fairplay", run = function() app.setTwoPlayerMode(not twoPlayerMode) end },
-			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared tunnel", prompt = { title = "Enter Relay URL (https://...trycloudflare.com or file://room)", initial = relay.baseUrl, placeholder = "https://your-tunnel.trycloudflare.com", submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
+			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared worker tunnel", prompt = { title = "Enter Relay URL (Cloudflare Worker or file://room)", initial = (relay.baseUrl ~= "" and relay.baseUrl or Relay.DEFAULT_URL), placeholder = Relay.DEFAULT_URL, submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
 			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
 			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
 			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },
@@ -20010,12 +20846,22 @@ function M.create(parent, opts)
 		if targets then
 			for i = 1, #targets do
 				local m = targets[i]
-				local list = targetMap[m.to]
-				if not list then
-					list = {}
-					targetMap[m.to] = list
+				if m.to ~= m.from then
+					local list = targetMap[m.to]
+					if not list then
+						list = {}
+						targetMap[m.to] = list
+					end
+					list[#list + 1] = m
 				end
-				list[#list + 1] = m
+				if m.flag == "c" and m.rfrom ~= nil then
+					local rlist = targetMap[m.rfrom]
+					if not rlist then
+						rlist = {}
+						targetMap[m.rfrom] = rlist
+					end
+					rlist[#rlist + 1] = m
+				end
 			end
 		end
 
@@ -20071,7 +20917,7 @@ function M.create(parent, opts)
 
 			local tm = (not blindfold) and targetMap[s] or nil
 			if tm then
-				local isCapture = (b[s] ~= 0) or (tm[1] and tm[1].flag == "e")
+				local isCapture = (b[s] ~= 0 and Engine.colorOf(b[s]) ~= currentPos.side) or (tm[1] and tm[1].flag == "e")
 				local isHoveredTarget = (hoverSq == s)
 				cell.dot.Visible = not isCapture
 				cell.ring.Visible = isCapture
@@ -20135,8 +20981,15 @@ function M.create(parent, opts)
 		if not list then return false end
 		local matches = {}
 		for i = 1, #list do
-			if list[i].to == toSq then
+			if list[i].to == toSq and list[i].to ~= list[i].from then
 				matches[#matches + 1] = list[i]
+			end
+		end
+		if #matches == 0 then
+			for i = 1, #list do
+				if list[i].flag == "c" and list[i].rfrom == toSq then
+					matches[#matches + 1] = list[i]
+				end
 			end
 		end
 		if #matches == 1 then
@@ -22031,6 +22884,26 @@ local function boot(explicitOpts)
 	function sdk.TellJoke()
 		if app and app.tellJoke then return app.tellJoke() end
 		return nil, nil
+	end
+
+	function sdk.StartBobbyFischerMode(seed)
+		if app and app.startBobbyFischerMode then return app.startBobbyFischerMode(seed) end
+		return false
+	end
+
+	function sdk.JoinOnlineQueue(opts)
+		if app and app.joinOnlineQueue then return app.joinOnlineQueue(opts) end
+		return false
+	end
+
+	function sdk.CancelOnlineQueue()
+		if app and app.cancelOnlineQueue then return app.cancelOnlineQueue() end
+		return false
+	end
+
+	function sdk.PollOnlineQueueOnce()
+		if app and app.pollOnlineQueueOnce then return app.pollOnlineQueueOnce() end
+		return nil
 	end
 
 	function sdk.Toggle()

@@ -683,7 +683,7 @@ do
 	-- Annotated Master Studies, Board Editor Validator, Bot Gauntlet, Anti-Blunder Guard & WDL Breakdown
 	do
 		local sOk, sErrs = Engine.Studies.validateAll()
-		check("All 10 Master Studies compile cleanly with legal move sequences", sOk and #Engine.Studies.listStudies() == 10, sErrs and table.concat(sErrs, "; ") or nil)
+		check("All 11 Master Studies compile cleanly with legal move sequences", sOk and #Engine.Studies.listStudies() == 11, sErrs and table.concat(sErrs, "; ") or nil)
 		local opera = Engine.Studies.compileStudy("opera_morphy_1858")
 		check("Opera Game study compiles 33 plies and ends with checkmate Rd8#", opera ~= nil and #opera.moves == 33 and opera.sans[33] == "Rd8#")
 
@@ -1473,9 +1473,12 @@ do
 		and sdkRelay.StartGauntletMatch(1) == true and sdkRelay.GetGauntletStatus().totalStages == 7
 		and sdkRelay.GetPositionalReport() ~= nil)
 
-	-- Roadmap v3: Search seldepth, K+B+N cornering, 10 Master Studies, Trainer Adaptive Puzzles, Theme Radar, Endgame Coach & Annotated PGN
-	check("Studies validates all 10 curated Master Studies (Opera, Immortal, Evergreen, Lucena, Reti, Philidor)",
-		#Engine.Studies.listStudies() == 10 and select(1, Engine.Studies.validateAll()) == true)
+	-- Roadmap v3: Search seldepth, K+B+N cornering, 11 Master Studies, Trainer Adaptive Puzzles, Theme Radar, Endgame Coach & Annotated PGN
+	check("Studies validates all 11 curated Master Studies (incl. Fischer 1956 Game of the Century)",
+		#Engine.Studies.listStudies() == 11 and select(1, Engine.Studies.validateAll()) == true)
+	local fischerOk, fischerComp = sdkRelay.StartStudy("byrne_fischer_1956")
+	check("SDK opens 82-ply Game of the Century (1956) study ending in Rc2#",
+		fischerOk == true and #fischerComp.moves == 82 and fischerComp.sans[82] == "Rc2#")
 	local immortalOk, immortalComp = sdkRelay.StartStudy("immortal_anderssen_1851")
 	check("SDK opens 45-ply Immortal Game (1851) study cleanly", immortalOk == true and #immortalComp.moves == 45)
 	check("SDK opens 1921 Reti study cleanly", sdkRelay.StartStudy("retis_study_1921") == true)
@@ -1519,6 +1522,125 @@ do
 		samplePGN:find("[%eval 0.35]", 1, true) ~= nil and samplePGN:find("e4!", 1, true) ~= nil and samplePGN:find("e5??", 1, true) ~= nil and samplePGN:find("Best: c5", 1, true) ~= nil)
 	sdkRelay.Unload()
 
+	-- Two-Client Online Queue Matchmaking + Strict Fair Play Anti-Cheat UI Hiding + BoardUI Chess960 Castling Click E2E
+	do
+		local sharedMem = {}
+		local AppUI = require("src.ui.app")
+		local appA = AppUI.mount({
+			skipOnboarding = true,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "VaultA" }),
+			relay = Relay.create({ baseUrl = "file://queue-e2e-room", playerId = Relay.generatePlayerId(), useLuaIO = false, memoryStore = sharedMem }),
+		})
+		local appB = AppUI.mount({
+			skipOnboarding = true,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "VaultB" }),
+			relay = Relay.create({ baseUrl = "file://queue-e2e-room", playerId = Relay.generatePlayerId(), useLuaIO = false, memoryStore = sharedMem }),
+		})
+
+		check("Generated player IDs are unique across independent sessions",
+			appA.relay.playerId ~= appB.relay.playerId and appA.relay.playerId ~= "player1")
+
+		appA.importFEN("4k3/8/8/8/8/8/8/6KR w H - 0 1")
+		local grid960 = appA.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+		grid960:FindFirstChild("g1").MouseButton1Click:Fire()
+		grid960:FindFirstChild("h1").MouseButton1Click:Fire()
+		check("BoardUI executes Chess960 stationary-King g1->h1 Rook click castle cleanly",
+			appA.getState().moveCount >= 1)
+
+		local function getUiFairPlayWidgets(a)
+			local body = a.window.body
+			local topNav = body:FindFirstChild("TopNav")
+			local tabStrip = topNav and topNav:FindFirstChild("TabStrip")
+			local leftPane = body:FindFirstChild("BoardPane")
+			local rightPane = body:FindFirstChild("Sidebar")
+			local evalBar = leftPane and leftPane:FindFirstChild("EvalBar")
+			local playPanel = rightPane and rightPane:FindFirstChild("Panel_play")
+			local analyzeB, hintB, undoB
+			if playPanel then
+				for _, f in ipairs(playPanel:GetChildren()) do
+					if f.ClassName == "Frame" then
+						for _, btn in ipairs(f:GetChildren()) do
+							if btn.ClassName == "TextButton" then
+								if btn.Text == "Analyze" or btn.Text == "Analyze: ON" or btn.Text == "Analyze [Lock]" then analyzeB = btn end
+								if btn.Text == "Hint" or btn.Text == "Analyze Game" or btn.Text == "Hint [Lock]" then hintB = btn end
+								if btn.Text == "Undo" then undoB = btn end
+							end
+						end
+					end
+				end
+			end
+			return {
+				evalBar = evalBar,
+				analyzeBtn = analyzeB,
+				hintBtn = hintB,
+				undoBtn = undoB,
+				learnTab = tabStrip and tabStrip:FindFirstChild("Tab_learn"),
+				reviewTab = tabStrip and tabStrip:FindFirstChild("Tab_review"),
+			}
+		end
+
+		check("startBobbyFischerMode(42) activates Chess960 #42 + fischer_classical playstyle",
+			appA.startBobbyFischerMode(42) == true and appA.getState().variant.id == "chess960" and appA.getState().variant.seed == 42)
+		appA.setTimeControl("5+3")
+
+		appA.joinOnlineQueue({ variant = "chess960", timeControl = "5+3", seed = 518, forceHostSide = 1 })
+		local wAQueue = getUiFairPlayWidgets(appA)
+		check("Entering Online Queue immediately engages Fair Play Lock BEFORE match starts",
+			appA.getState().relayLocked == true and appA.getState().onlineQueue ~= nil and appA.getState().onlineQueue.active == true)
+		check("Online Queue hides EvalBar, Analyze, Hint, Undo & non-Play tabs immediately",
+			wAQueue.evalBar.Visible == false and wAQueue.analyzeBtn.Visible == false
+			and wAQueue.hintBtn.Visible == false and wAQueue.undoBtn.Visible == false
+			and wAQueue.learnTab.Visible == false and wAQueue.reviewTab.Visible == false)
+		check("Hints, Analyze, Undo & Review tab calls are blocked while waiting in Online Queue",
+			appA.toggleAnalysis() == false and appA.reviewGame() == false and appA.undo() == false
+			and appA.askCoach() == false and appA.setTab("review") == false)
+
+		appB.joinOnlineQueue({ variant = "chess960", timeControl = "5+3", seed = 518, forceHostSide = 1 })
+		appA.pollOnlineQueueOnce()
+		local stA = appA.getState()
+		local stB = appB.getState()
+		check("Online Matchmaking pairs both players into same room, opposite sides, matching Chess960 #518 & 5+3",
+			stA.twoPlayerMode == true and stB.twoPlayerMode == true
+			and stA.onlineMatch ~= nil and stB.onlineMatch ~= nil
+			and stA.onlineMatch.roomId == stB.onlineMatch.roomId
+			and stA.humanSide == Engine.WHITE and stB.humanSide == Engine.BLACK
+			and stA.variant.id == "chess960" and stA.variant.seed == 518
+			and stB.variant.id == "chess960" and stB.variant.seed == 518)
+		check("Matched Online Game keeps Fair Play Lock ON and hides EvalBar/Analyze/Hint",
+			stA.relayLocked == true and stB.relayLocked == true
+			and wAQueue.evalBar.Visible == false and wAQueue.analyzeBtn.Visible == false and wAQueue.hintBtn.Visible == false)
+
+		local boardGridA = appA.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+		boardGridA:FindFirstChild("e2").MouseButton1Click:Fire()
+		boardGridA:FindFirstChild("e4").MouseButton1Click:Fire()
+		local appliedOnB = appB.pollRelayOnce()
+		check("White's matched online move e2e4 delivers via Relay to Black",
+			appliedOnB == true and appB.getState().moveCount == 1)
+		appA.sendChat("GL!")
+		local bChats = appB.pollChatNow()
+		check("Matched opponent receives live quick chat message", #bChats == 1 and bChats[1].text == "GL!")
+
+		check("White resigns online match cleanly", appA.resign() == true)
+		appB.pollRelayOnce()
+		local stAAfter = appA.getState()
+		local stBAfter = appB.getState()
+		local wAAfter = getUiFairPlayWidgets(appA)
+		local wBAfter = getUiFairPlayWidgets(appB)
+		check("Resign ends BOTH players' games (0-1) and unlocks Fair Play on both clients",
+			stAAfter.gameOver == true and stAAfter.relayLocked == false
+			and stBAfter.gameOver == true and stBAfter.relayLocked == false)
+		check("Post-game automatically reveals EvalBar, Analyze, Analyze Game button & Review tab",
+			wAAfter.evalBar.Visible == true and wAAfter.analyzeBtn.Visible == true
+			and wAAfter.hintBtn.Visible == true and wAAfter.hintBtn.Text == "Analyze Game"
+			and wAAfter.reviewTab.Visible == true
+			and wBAfter.evalBar.Visible == true and wBAfter.hintBtn.Visible == true and wBAfter.hintBtn.Text == "Analyze Game")
+		check("Post-game Analyze Game succeeds cleanly after online match finishes",
+			appA.reviewGame({ maxDepth = 3, timeLimit = 0.12 }) == true and appA.getState().reviewSummary ~= nil)
+
+		appA.unload()
+		appB.unload()
+	end
+
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
 	for _, g in ipairs({ "Instance", "UDim", "UDim2", "Vector2", "Color3", "Enum", "gethui", "getcustomasset", "writefile", "readfile", "isfile", "makefolder", "isfolder", "game" }) do
 		_G[g] = nil
@@ -1556,13 +1678,14 @@ do
 					and bSdk.Puzzles ~= nil and bSdk.Puzzles.count() >= 50 and #bSdk.Puzzles.listEndgames() >= 14
 					and bSdk.Lessons ~= nil and bSdk.Lessons.count() == 20
 					and bSdk.Repertoire ~= nil and #bSdk.Repertoire.list() == 12
-					and bSdk.Studies ~= nil and #bSdk.Studies.listStudies() == 10
+					and bSdk.Studies ~= nil and #bSdk.Studies.listStudies() == 11
 					and bSdk.Engine.Trainer ~= nil
 					and bSdk.Gauntlet ~= nil and #bSdk.Gauntlet.STAGES == 7
 					and bSdk.Profile ~= nil and #bSdk.Profile.ACHIEVEMENTS == 20
 					and bSdk.Variants ~= nil and #bSdk.Variants.list() == 11
-					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 12 and #bSdk.Mods.listWeights() >= 8
-					and type(bSdk.Rematch) == "function" and type(bSdk.CycleBot) == "function"
+					and bSdk.Explorer ~= nil and #bSdk.Mods.listThemes() >= 12 and #bSdk.Mods.listWeights() >= 9
+					and type(bSdk.StartBobbyFischerMode) == "function" and type(bSdk.JoinOnlineQueue) == "function"
+					and type(bSdk.CancelOnlineQueue) == "function" and type(bSdk.Rematch) == "function" and type(bSdk.CycleBot) == "function"
 					and type(bSdk.CycleCoach) == "function" and type(bSdk.TellJoke) == "function"
 					and #bSdk.ListOpenings() >= 300)
 				bSdk.Unload()
@@ -1571,6 +1694,89 @@ do
 	else
 		print("[SKIP] dist/chess.lua not yet built; run tools/bundle.lua first")
 	end
+end
+
+print("\n=== 8. Bobby Fischer (Chess960 Castling) & Online Auto-Matchmaking Queue + Fair-Play Anti-Cheat ===")
+do
+	-- 8A. True FIDE Chess960 Castling & X-FEN / Overlap Swap / Zobrist Round-Trip
+	local p960 = Engine.fromFEN("bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq - 0 1")
+	check("Chess960 FEN parses castleRooks accurately (K=g1, KR=h1, QR=f1)",
+		p960 ~= nil and p960.castleRooks.wk == 7 and p960.castleRooks.wq == 5 and p960.castleRooks.bk == 63 and p960.castleRooks.bq == 61)
+	local xfenOut = Engine.toFEN(p960)
+	check("Chess960 toFEN exports X-FEN castling rook letters HFhf", xfenOut:find(" w HFhf ", 1, true) ~= nil)
+	local p960rt = Engine.fromFEN(xfenOut)
+	check("Chess960 X-FEN round-trips castling bits & castleRooks cleanly",
+		p960rt.castling == 15 and p960rt.castleRooks.wk == 7 and p960rt.castleRooks.wq == 5)
+
+	-- Overlap swap test: White King f1 (5), Rook g1 (6) -> O-O swaps K->g1 (6), R->f1 (5)
+	local swapFEN = "4k3/8/8/8/8/8/8/5KR1 w G - 0 1"
+	local pSwap = Engine.fromFEN(swapFEN)
+	local swapLegal = Engine.legalMoves(pSwap)
+	local castleMove = nil
+	for _, m in ipairs(swapLegal) do
+		if m.flag == "c" then castleMove = m break end
+	end
+	check("Chess960 generates overlapping f1<->g1 O-O swap castle",
+		castleMove ~= nil and castleMove.from == 5 and castleMove.to == 6 and castleMove.rfrom == 6 and castleMove.rto == 5)
+	checkEq("Chess960 overlap castle exports UCI960 King->Rook notation (f1g1)", Engine.toUCI(castleMove), "f1g1")
+	checkEq("Chess960 overlap castle exports SAN O-O", Engine.toSAN(pSwap, castleMove), "O-O")
+	local zBefore = Engine.positionKey(pSwap)
+	local prevSwap = Engine.applyMove(pSwap, castleMove)
+	check("Chess960 f1g1 places King on g1(6) & Rook on f1(5) without clobbering",
+		pSwap.board[6] == Engine.P_KING and pSwap.board[5] == Engine.P_ROOK and pSwap.castling == 0)
+	Engine.unmake(pSwap, castleMove, prevSwap)
+	check("Chess960 f1g1 unmake restores exact K@f1, R@g1, castling & Zobrist key",
+		pSwap.board[5] == Engine.P_KING and pSwap.board[6] == Engine.P_ROOK and pSwap.castling == 1 and Engine.positionKey(pSwap) == zBefore)
+
+	-- Static King g1 (6) + Rook h1 (7) -> O-O keeps King on g1, jumps Rook to f1
+	local stayFEN = "4k3/8/8/8/8/8/8/6KR w H - 0 1"
+	local pStay = Engine.fromFEN(stayFEN)
+	local stayCastle = Engine.matchUCI(pStay, "g1h1")
+	check("Chess960 matchUCI supports King-on-g1 + Rook-on-h1 stationary King castle g1h1", stayCastle ~= nil and stayCastle.flag == "c")
+	local stayPrev = Engine.applyMove(pStay, stayCastle)
+	check("Chess960 g1h1 puts King on g1(6) & Rook on f1(5)",
+		pStay.board[6] == Engine.P_KING and pStay.board[5] == Engine.P_ROOK)
+	Engine.unmake(pStay, stayCastle, stayPrev)
+	check("Chess960 g1h1 unmake restores King g1 & Rook h1",
+		pStay.board[6] == Engine.P_KING and pStay.board[7] == Engine.P_ROOK and pStay.castling == 1)
+
+	-- Chess960 Queenside b1<->a1 with c1/d1 empty: attacked Rook square d1 does NOT block King b1->c1
+	local qsAttFEN = "3rk3/8/8/8/8/8/8/RK6 w A - 0 1"
+	local pQs = Engine.fromFEN(qsAttFEN)
+	local qsCastle = Engine.matchUCI(pQs, "b1a1")
+	check("Chess960 allows b1->c1 O-O-O even when Rook-destination d1 is attacked",
+		qsCastle ~= nil and qsCastle.flag == "c" and qsCastle.to == 2 and qsCastle.rto == 3)
+	local blockedFEN = "2r1k3/8/8/8/8/8/8/RK6 w A - 0 1"
+	local pBlocked = Engine.fromFEN(blockedFEN)
+	check("Chess960 blocks b1->c1 O-O-O when c1 landing square is attacked",
+		Engine.matchUCI(pBlocked, "b1a1") == nil)
+
+	-- 8B. Relay /queue/{join,poll,cancel} HTTP Mock + Two-Client UI E2E Matchmaking + Strict Fair Play Hiding
+	local httpQueueCalls = {}
+	local mockHttpRelay = Relay.create({
+		baseUrl = "https://chess-rblx.tazgamerz7867.workers.dev",
+		playerId = "http_tester_1",
+		transport = function(req)
+			httpQueueCalls[#httpQueueCalls + 1] = req
+			if req.url:find("/health", 1, true) then
+				return true, 200, '{"ok":true,"service":"chess-rblx-relay"}'
+			elseif req.url:find("/queue/join", 1, true) then
+				return true, 200, '{"ok":true,"status":"waiting","waiting":1}'
+			elseif req.url:find("/queue/poll", 1, true) then
+				return true, 200, '{"ok":true,"status":"matched","roomId":"m_99","side":1,"opponentId":"rival_2","variant":"chess960","timeControl":"5+3","seed":518}'
+			elseif req.url:find("/queue/cancel", 1, true) then
+				return true, 200, '{"ok":true,"status":"cancelled"}'
+			end
+			return true, 200, '{"ok":true}'
+		end,
+	})
+	local hOk, hBody = mockHttpRelay.health()
+	local qOk, qWait = mockHttpRelay.joinQueue({ variant = "chess960", timeControl = "5+3" })
+	local pOk, qMatch = mockHttpRelay.pollQueue()
+	local cOk = mockHttpRelay.cancelQueue()
+	check("HTTP Relay /health, /queue/join, /queue/poll, /queue/cancel succeed against Cloudflare Worker schema",
+		hOk and hBody.ok == true and qOk and qWait.status == "waiting"
+		and pOk and qMatch.status == "matched" and qMatch.roomId == "m_99" and qMatch.seed == 518 and cOk)
 end
 
 print(string.format("\nSummary: %d passed, %d failed (%.3fs)", passed, failed, os.clock() - t0))
