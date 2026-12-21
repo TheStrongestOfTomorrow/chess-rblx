@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-f4bb99a0c096
+-- Build: 1.0.0-194528a08823
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 34 modules, 853291 bytes of source.
+-- 35 modules, 867804 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    9999 bytes  1771ffc00929f940
@@ -33,13 +33,14 @@
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 19045 bytes  f47beb8854138480
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   264137 bytes  299b8cc099dd9c00
+--   src.ui.app                   276303 bytes  caa4c460086835f0
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  39965 bytes  d62b34a85450b800
 --   src.ui.palette                10870 bytes  a86d66a0d7151800
+--   src.ui.responsive              2347 bytes  866b2b8f58801660
 --   ui-lib.window                 12444 bytes  d503f13866acd400
 
-local __CHESS_BUILD = "1.0.0-f4bb99a0c096"
+local __CHESS_BUILD = "1.0.0-194528a08823"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -13521,6 +13522,7 @@ function M.mount(context)
 		pendingBlunder = nil,
 		themeStats = vault.getSetting("puzzleThemeStats", {}),
 		solvedPuzzles = vault.getSetting("solvedPuzzles", {}),
+		retryPuzzles = vault.getSetting("retryPuzzles", {}),
 		puzzleTheme = "All",
 		lastSeldepth = 0,
 		lastCoachAdvice = "",
@@ -13531,12 +13533,14 @@ function M.mount(context)
 		botBtn = nil,
 		onlineQueue = nil,
 		onlineMatch = nil,
+		relayConnection = { status = "connecting", pollFailures = 0 },
 	}
 	if type(botPrefs.customNames) ~= "table" then botPrefs.customNames = {} end
 	if type(botPrefs.customCoachNames) ~= "table" then botPrefs.customCoachNames = {} end
 	if type(botPrefs.studyChapters) ~= "table" then botPrefs.studyChapters = {} end
 	if type(botPrefs.themeStats) ~= "table" then botPrefs.themeStats = {} end
 	if type(botPrefs.solvedPuzzles) ~= "table" then botPrefs.solvedPuzzles = {} end
+	if type(botPrefs.retryPuzzles) ~= "table" then botPrefs.retryPuzzles = {} end
 	do
 		botPrefs.dailyPuzzle, botPrefs.dailyKey = Engine.Profile.pickDailyPuzzle(Engine.Puzzles.list())
 		botPrefs.syncAchievements = function(ctx, notifyFn)
@@ -13643,7 +13647,7 @@ function M.mount(context)
 	local function regMuted(lbl) themedMuted[#themedMuted + 1] = lbl end
 	local function regAccent(lbl) themedAccents[#themedAccents + 1] = lbl end
 
-	local function makeRoundButton(parentFrame, label, size, pos, onClick, isSurface)
+	local function makeRoundButton(parentFrame, label, size, pos, onClick, isSurface, transient)
 		local b = Instance.new("TextButton")
 		b.Size = size
 		if pos then b.Position = pos end
@@ -13664,8 +13668,10 @@ function M.mount(context)
 		if onClick then
 			b.MouseButton1Click:Connect(onClick)
 		end
-		regSurface(b, bs)
-		regText(b)
+		if not transient then
+			regSurface(b, bs)
+			regText(b)
+		end
 		return b, bs
 	end
 
@@ -14142,6 +14148,7 @@ function M.mount(context)
 				end
 				local on = (t.id == activeTab)
 				tb.btn.BackgroundColor3 = Win.color3(on and currentTheme.accent or currentTheme.surfaceBg)
+				tb.btn.Font = on and Enum.Font.GothamBold or Enum.Font.GothamMedium
 				tb.btn.TextColor3 = Win.color3(currentTheme.text)
 				tb.stroke.Color = Win.color3(on and currentTheme.accent or currentTheme.border)
 			end
@@ -14653,7 +14660,14 @@ function M.mount(context)
 			if botPrefs.renameBtn then botPrefs.renameBtn.Visible = true; botPrefs.renameBtn.Text = "Cancel" end
 			if botPrefs.muteBtn then botPrefs.muteBtn.Visible = false end
 			if botPrefs.msgLbl then
-				botPrefs.msgLbl.Text = string.format("Searching global opponent (%d waiting)... Hints & Analysis hidden until match ends.", botPrefs.onlineQueue.waiting or 1)
+				local q = botPrefs.onlineQueue
+				if q.connection == "retrying" then
+					botPrefs.msgLbl.Text = "Connection interrupted. Retrying search; tap Cancel to stop."
+				elseif q.connection == "connecting" then
+					botPrefs.msgLbl.Text = "Connecting to matchmaking... Tap Cancel to stop."
+				else
+					botPrefs.msgLbl.Text = string.format("Searching (%d waiting). Tap Cancel to stop.", q.waiting or 1)
+				end
 			end
 			if tabButtons._layout and tabButtons._layout.quickChatRow then
 				tabButtons._layout.quickChatRow.Visible = false
@@ -14686,13 +14700,22 @@ function M.mount(context)
 				botPrefs.muteBtn.Text = botPrefs.muted and "Muted" or "Chat ON"
 			end
 			if botPrefs.msgLbl then
-				if botPrefs.muted then
+				local connection = botPrefs.relayConnection
+				if relay.enabled and connection.resignStatus == "unconfirmed" then
+					botPrefs.msgLbl.Text = "Resign delivery unconfirmed. Opponent may not see it."
+				elseif relay.enabled and connection.moveUnconfirmed then
+					botPrefs.msgLbl.Text = "Move delivery unconfirmed. Game may be out of sync."
+				elseif relay.enabled and connection.moveStatus == "sending" then
+					botPrefs.msgLbl.Text = "Sending move to relay..."
+				elseif relay.enabled and connection.status == "retrying" then
+					botPrefs.msgLbl.Text = "Relay unreachable. Retrying; opponent status unknown."
+				elseif botPrefs.muted then
 					botPrefs.msgLbl.Text = "(Chat muted — click 'Chat ON' to enable)"
 				elseif botPrefs.relayChatText ~= "" then
 					botPrefs.msgLbl.Text = botPrefs.relayChatText
 				else
 					botPrefs.msgLbl.Text = relay.enabled
-						and "Click GL!, Nice!, or Say... to talk live with your opponent!"
+						and (connection.status == "reachable" and "Relay reachable. Opponent status unknown." or "Connecting to relay...")
 						or "Configure Relay URL or Local File Relay to chat live!"
 				end
 			end
@@ -16464,21 +16487,26 @@ function M.mount(context)
 	-- TRAIN TAB UI (Puzzles, Rush, Endgames, Coord Drill, Blindfold)
 	-- =========================================================================
 	local trainStatsLabel, trainScroll
+	botPrefs.trainStatusFilter, botPrefs.trainRatingFilter = "All", "All"
 	local trainRows = {}
 	local showHintArrow
 	do
 		local trainTopRow = Instance.new("Frame")
-		trainTopRow.Size = UDim2.new(1, 0, 0, 108)
+		trainTopRow.Name = "TrainingActions"
+		trainTopRow.Size = UDim2.new(1, 0, 0, 171)
 		trainTopRow.BackgroundTransparency = 1
 		trainTopRow.Parent = trainPanel
 		local trainTopGrid = Instance.new("UIGridLayout")
-		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 19)
+		trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, 25)
 		trainTopGrid.CellPadding = UDim2.new(0.02, 0, 0, 3)
+		trainTopGrid.SortOrder = Enum.SortOrder.LayoutOrder
 		trainTopGrid.Parent = trainTopRow
 
 		trainStatsLabel = Instance.new("TextLabel")
-		trainStatsLabel.Size = UDim2.new(1, 0, 0, 18)
-		trainStatsLabel.Position = UDim2.fromOffset(0, 110)
+		trainStatsLabel.Name = "TrainingProgress"
+		trainStatsLabel.Size = UDim2.new(1, 0, 0, 32)
+		trainStatsLabel.Position = UDim2.fromOffset(0, 173)
+		trainStatsLabel.TextWrapped = true
 		trainStatsLabel.BackgroundTransparency = 1
 		trainStatsLabel.Font = Enum.Font.GothamBold
 		trainStatsLabel.TextSize = 11
@@ -16488,63 +16516,176 @@ function M.mount(context)
 		trainStatsLabel.Parent = trainPanel
 		regAccent(trainStatsLabel)
 
+		local filterRow = Instance.new("Frame")
+		filterRow.Name = "TrainingFilters"
+		filterRow.Size = UDim2.new(1, 0, 0, 28)
+		filterRow.Position = UDim2.fromOffset(0, 208)
+		filterRow.BackgroundTransparency = 1
+		filterRow.Parent = trainPanel
+		tabButtons._layout.trainingActions = trainTopRow
+		tabButtons._layout.trainingGrid = trainTopGrid
+		tabButtons._layout.trainingProgress = trainStatsLabel
+		tabButtons._layout.trainingFilters = filterRow
+		botPrefs.trainStatusButton = makeRoundButton(filterRow, "Status: All", UDim2.new(0.38, 0, 1, 0), UDim2.fromScale(0, 0), function()
+			local nextFilter = ({ All = "Unsolved", Unsolved = "Retry", Retry = "Solved", Solved = "All" })[botPrefs.trainStatusFilter]
+			app.setTrainingFilters(nextFilter, botPrefs.trainRatingFilter)
+		end)
+		botPrefs.trainStatusButton.Name = "StatusFilter"
+		botPrefs.trainRatingButton = makeRoundButton(filterRow, "Rating: All", UDim2.new(0.38, 0, 1, 0), UDim2.fromScale(0.39, 0), function()
+			local nextFilter = ({ All = "Under 1200", ["Under 1200"] = "1200-1599", ["1200-1599"] = "1600+", ["1600+"] = "All" })[botPrefs.trainRatingFilter]
+			app.setTrainingFilters(botPrefs.trainStatusFilter, nextFilter)
+		end)
+		botPrefs.trainRatingButton.Name = "RatingFilter"
+		local trainHint = makeRoundButton(filterRow, "Hint", UDim2.new(0.22, 0, 1, 0), UDim2.fromScale(0.78, 0), function()
+			if showHintArrow then showHintArrow() end
+		end)
+		trainHint.Name = "TrainingHint"
+
 		trainScroll = Instance.new("ScrollingFrame")
-		trainScroll.Size = UDim2.new(1, 0, 1, -132)
-		trainScroll.Position = UDim2.fromOffset(0, 132)
+		trainScroll.Name = "TrainingCatalog"
+		trainScroll.Size = UDim2.new(1, 0, 1, -240)
+		trainScroll.Position = UDim2.fromOffset(0, 240)
 		trainScroll.BackgroundTransparency = 1
 		trainScroll.BorderSizePixel = 0
 		trainScroll.ScrollBarThickness = 5
 		trainScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 		trainScroll.CanvasSize = UDim2.fromOffset(0, 0)
 		trainScroll.Parent = trainPanel
+		tabButtons._layout.trainingCatalog = trainScroll
 		local trainListLayout = Instance.new("UIListLayout")
 		trainListLayout.Padding = UDim.new(0, 4)
 		trainListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		trainListLayout.Parent = trainScroll
 
-		makeRoundButton(trainTopRow, "Adaptive Puzzle", UDim2.fromScale(1, 1), nil, function() app.pickAdaptivePuzzle() end)
-		makeRoundButton(trainTopRow, "Daily Puzzle", UDim2.fromScale(1, 1), nil, function() app.startDailyPuzzle() end)
-		makeRoundButton(trainTopRow, "Puzzle Rush 3m", UDim2.fromScale(1, 1), nil, function() app.startPuzzleRush(180) end)
-		makeRoundButton(trainTopRow, "Coord Drill 30s", UDim2.fromScale(1, 1), nil, function()
-			if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
+		local expanded, touchPortrait = false, false
+		local advanced = {}
+		local actions = {
+			{ "Adaptive Puzzle", function() app.pickAdaptivePuzzle() end },
+			{ "Daily Puzzle", function() app.startDailyPuzzle() end },
+			{ "Puzzle Rush 3m", function() app.startPuzzleRush(180) end },
+			{ "Next Puzzle", function() app.nextPuzzle() end },
+			{ "Weakest Theme", function() app.practiceWeakestTheme() end },
+			{ "Retry Misses", function() app.retryMissedPuzzle() end },
+			{ "Continue Training", function() app.continueTraining() end },
+			{ "Coord Drill 30s", function()
+				if coordState and coordState.active then app.stopCoordDrill() else app.startCoordDrill(30) end
+			end },
+			{ "Gauntlet Ladder", function() app.startGauntletMatch() end },
+			{ "Master Studies", function() app.startStudy(1) end },
+			{ "Endgame Coach", function() app.endgameCoach() end },
+			{ "Blindfold (B)", function() app.toggleBlindfold() end },
+			{ "Threat Scan", function() app.toggleThreatScanner() end },
+		}
+		for i, action in ipairs(actions) do
+			local button = makeRoundButton(trainTopRow, action[1], UDim2.fromScale(1, 1), nil, action[2])
+			button.Name = "TrainingAction_" .. tostring(i)
+			button.LayoutOrder = i
+			if i > 7 then
+				button.Visible = false
+				advanced[#advanced + 1] = button
+			end
+		end
+		local moreButton
+		local function layoutTraining(isTouchPortrait)
+			touchPortrait = isTouchPortrait == true
+			local height = touchPortrait and 34 or 25
+			local rows = math.ceil((8 + (expanded and #advanced or 0)) / 2)
+			local gridHeight = rows * (height + 3) - 3
+			trainTopGrid.CellSize = UDim2.new(0.49, 0, 0, height)
+			trainTopRow.Size = UDim2.new(1, 0, 0, gridHeight)
+			trainStatsLabel.Position = UDim2.fromOffset(0, gridHeight + 4)
+			filterRow.Position = UDim2.fromOffset(0, gridHeight + 40)
+			trainScroll.Position = UDim2.fromOffset(0, gridHeight + 72)
+			trainScroll.Size = UDim2.new(1, 0, 1, -(gridHeight + 72))
+		end
+		moreButton = makeRoundButton(trainTopRow, "More tools +", UDim2.fromScale(1, 1), nil, function()
+			expanded = not expanded
+			for _, button in ipairs(advanced) do button.Visible = expanded end
+			moreButton.Text = expanded and "Fewer tools −" or "More tools +"
+			layoutTraining(touchPortrait)
 		end)
-		makeRoundButton(trainTopRow, "Gauntlet Ladder", UDim2.fromScale(1, 1), nil, function() app.startGauntletMatch() end)
-		makeRoundButton(trainTopRow, "Master Studies", UDim2.fromScale(1, 1), nil, function() app.startStudy(1) end)
-		makeRoundButton(trainTopRow, "Endgame Coach", UDim2.fromScale(1, 1), nil, function() app.endgameCoach() end)
-		makeRoundButton(trainTopRow, "Next Puzzle", UDim2.fromScale(1, 1), nil, function() app.nextPuzzle() end)
-		makeRoundButton(trainTopRow, "Blindfold (B)", UDim2.fromScale(1, 1), nil, function() app.toggleBlindfold() end)
-		makeRoundButton(trainTopRow, "Threat Scan", UDim2.fromScale(1, 1), nil, function() app.toggleThreatScanner() end)
+		moreButton.Name = "TrainingMore"
+		moreButton.LayoutOrder = #actions + 1
+		tabButtons._layout.layoutTraining = layoutTraining
+		layoutTraining(false)
+	end
+
+	botPrefs.matchesTrainingFilters = function(puzzle)
+		local solved = botPrefs.solvedPuzzles[puzzle.id] == true
+		local retry = botPrefs.retryPuzzles[puzzle.id] == true
+		if botPrefs.trainStatusFilter == "Solved" and not solved then return false end
+		if botPrefs.trainStatusFilter == "Unsolved" and solved then return false end
+		if botPrefs.trainStatusFilter == "Retry" and not retry then return false end
+		local rating = tonumber(puzzle.rating) or 0
+		if botPrefs.trainRatingFilter == "Under 1200" and rating >= 1200 then return false end
+		if botPrefs.trainRatingFilter == "1200-1599" and (rating < 1200 or rating >= 1600) then return false end
+		if botPrefs.trainRatingFilter == "1600+" and rating < 1600 then return false end
+		return true
+	end
+
+	function app.setTrainingFilters(status, rating)
+		if isRelayFairPlayLocked() then return false end
+		local validStatus = { All = true, Unsolved = true, Retry = true, Solved = true }
+		local validRating = { All = true, ["Under 1200"] = true, ["1200-1599"] = true, ["1600+"] = true }
+		if not validStatus[status] or not validRating[rating] then return false end
+		botPrefs.trainStatusFilter, botPrefs.trainRatingFilter = status, rating
+		if refreshTrainUI then refreshTrainUI() end
+		return true
+	end
+
+	function app.getTrainingCatalog()
+		if isRelayFairPlayLocked() then return {}, "fair-play-lock" end
+		local result = {}
+		for _, puzzle in ipairs(Engine.Puzzles.list()) do
+			if botPrefs.matchesTrainingFilters(puzzle) then result[#result + 1] = puzzle.id end
+		end
+		return result
 	end
 
 	refreshTrainUI = function()
+		if activeTab ~= "train" then return end
+		botPrefs.trainStatusButton.Text = "Status: " .. botPrefs.trainStatusFilter
+		botPrefs.trainRatingButton.Text = "Rating: " .. botPrefs.trainRatingFilter
 		local unl, totA = Engine.Profile.unlockedCount(botPrefs.profile)
 		local _, overallAcc = Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
+		local solved = 0
+		for _, puzzle in ipairs(Engine.Puzzles.list()) do
+			if botPrefs.solvedPuzzles[puzzle.id] then solved = solved + 1 end
+		end
 		trainStatsLabel.Text = string.format(
-			"Puzzle %d (Acc %d%%) · Daily %d · Rush %d · Badges %d/%d",
-			puzzleRating, overallAcc, botPrefs.profile.dailyStreak or 0, puzzleRushBest, unl, totA
+			"Solved %d/%d · Rating %d · Accuracy %d%%\nDaily streak %d · Rush best %d · Badges %d/%d",
+			solved, Engine.Puzzles.count(), puzzleRating, overallAcc, botPrefs.profile.dailyStreak or 0, puzzleRushBest, unl, totA
 		)
 		for i = 1, #trainRows do trainRows[i]:Destroy() end
 		trainRows = {}
 		local orderIdx = 0
 		for _, eg in ipairs(Engine.Puzzles.listEndgames()) do
+			if botPrefs.trainStatusFilter == "All" and botPrefs.trainRatingFilter == "All" then
 			orderIdx = orderIdx + 1
-			local b = makeRoundButton(trainScroll, string.format("[Endgame] %s — %s", eg.title, eg.goal), UDim2.new(1, -6, 0, 28), nil, function()
+			local b = makeRoundButton(trainScroll, string.format("[Endgame] %s — %s", eg.title, eg.goal), UDim2.new(1, -6, 0, 36), nil, function()
 				app.startEndgameDrill(eg.id)
-			end)
+			end, true, true)
 			b.TextSize = 10
 			b.TextXAlignment = Enum.TextXAlignment.Left
 			b.LayoutOrder = orderIdx
 			trainRows[#trainRows + 1] = b
+			end
 		end
 		for idx, pz in ipairs(Engine.Puzzles.list()) do
+			if botPrefs.matchesTrainingFilters(pz) then
 			orderIdx = orderIdx + 1
-			local b = makeRoundButton(trainScroll, string.format("[Puzzle #%d · %d] %s (%s)", idx, pz.rating, pz.title, pz.theme), UDim2.new(1, -6, 0, 28), nil, function()
+			local b = makeRoundButton(trainScroll, string.format("[%s #%d · %d] %s (%s)", botPrefs.solvedPuzzles[pz.id] and "Solved" or "Puzzle", idx, pz.rating, pz.title, pz.theme), UDim2.new(1, -6, 0, 36), nil, function()
 				app.startPuzzle(pz.id)
-			end)
+			end, true, true)
 			b.TextSize = 10
 			b.TextXAlignment = Enum.TextXAlignment.Left
 			b.LayoutOrder = orderIdx
 			trainRows[#trainRows + 1] = b
+			end
+		end
+		if orderIdx == 0 then
+			local empty = makeRoundButton(trainScroll, "No puzzles match these filters", UDim2.new(1, -6, 0, 32), nil, nil, true, true)
+			trainRows[#trainRows + 1] = empty
 		end
 	end
 
@@ -16934,12 +17075,20 @@ function M.mount(context)
 
 	function app.pollRelayOnce()
 		if not twoPlayerMode or not relay.enabled then return false end
-		local appliedMove = false
+		local connection, room, baseUrl = botPrefs.relayConnection, relay.roomId, relay.baseUrl
+		local appliedMove, pollError, polled = false, nil, false
+		local function currentSession()
+			return app.alive and twoPlayerMode and relay.enabled
+				and botPrefs.relayConnection == connection and relay.roomId == room and relay.baseUrl == baseUrl
+		end
 		local _, ended = Engine.gameStatus(pos, repCounts)
 		if not ended and not clockExpiredResult and not manualGameResult and (humanSide == 0 or pos.side ~= humanSide) then
-			local mv = relay.pollMove(#historyMoves)
-			if not app.alive then return false end
-			if mv and mv.uci then
+			polled = true
+			local called, mv, err = pcall(relay.pollMove, #historyMoves)
+			if not currentSession() then return false end
+			if not called then pollError = tostring(mv)
+			elseif err then pollError = tostring(err) end
+			if called and mv and mv.uci then
 				local matched = Engine.matchUCI(pos, mv.uci)
 				if matched then
 					local san = commitMove(matched)
@@ -16950,9 +17099,12 @@ function M.mount(context)
 			end
 		end
 		if type(relay.pollChat) == "function" then
-			local incoming = relay.pollChat()
-			if not app.alive then return appliedMove end
-			if type(incoming) == "table" and #incoming > 0 then
+			polled = true
+			local called, incoming, err = pcall(relay.pollChat)
+			if not currentSession() then return appliedMove end
+			if not called then pollError = pollError or tostring(incoming)
+			elseif err then pollError = pollError or tostring(err) end
+			if called and type(incoming) == "table" and #incoming > 0 then
 				local gotVisible = false
 				for i = 1, #incoming do
 					local m = incoming[i]
@@ -16968,13 +17120,20 @@ function M.mount(context)
 						botPrefs.relayChatText = line
 					end
 				end
-				if gotVisible then
-					refreshBotCard()
-					if not botPrefs.muted and botPrefs.relayChatText ~= "" then
-						notify(botPrefs.relayChatText)
-					end
+				if gotVisible and not botPrefs.muted and botPrefs.relayChatText ~= "" then
+					notify(botPrefs.relayChatText)
 				end
 			end
+		end
+		if polled then
+			if pollError then
+				connection.status = "retrying"
+				connection.pollFailures = math.min((connection.pollFailures or 0) + 1, 5)
+			else
+				connection.status = "reachable"
+				connection.pollFailures = 0
+			end
+			refreshBotCard()
 		end
 		return appliedMove
 	end
@@ -16990,7 +17149,8 @@ function M.mount(context)
 			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
 				app.pollRelayOnce()
 				if not app.alive or myRelay ~= relayToken then break end
-				waitFrame(1.2)
+				local failures = botPrefs.relayConnection.pollFailures or 0
+				waitFrame(math.min(1.2 * (2 ^ failures), 20))
 			end
 		end)
 	end
@@ -17343,6 +17503,9 @@ function M.mount(context)
 						end
 						botPrefs.profile.puzzlesSolved = (botPrefs.profile.puzzlesSolved or 0) + 1
 						botPrefs.solvedPuzzles[p.id] = true
+						-- Keep a missed puzzle in the retry list until a clean solve.
+						botPrefs.retryPuzzles[p.id] = (puzzleState.mistakes > 0) and true or nil
+						vault.setSetting("retryPuzzles", botPrefs.retryPuzzles)
 						Engine.Trainer.recordThemeResult(botPrefs.themeStats, p.theme, puzzleState.mistakes == 0)
 						vault.setSetting("solvedPuzzles", botPrefs.solvedPuzzles)
 						vault.setSetting("puzzleThemeStats", botPrefs.themeStats)
@@ -17403,6 +17566,8 @@ function M.mount(context)
 					end
 				else
 					if not puzzleState.penalized then
+						botPrefs.retryPuzzles[p.id] = true
+						vault.setSetting("retryPuzzles", botPrefs.retryPuzzles)
 						puzzleState.penalized = true
 						puzzleRating = math.max(400, puzzleRating - 10)
 						puzzleStreak = 0
@@ -17414,7 +17579,7 @@ function M.mount(context)
 					puzzleState.mistakes = puzzleState.mistakes + 1
 					revertLastSingleMove()
 					syncBoard()
-					notify("Not the best move — try again! (Press H for hint)")
+					notify("Try again. Theme: " .. tostring(p.theme) .. " — tap Hint for help.")
 				end
 			end
 			return
@@ -17457,14 +17622,20 @@ function M.mount(context)
 		local san, result = commitMove(move)
 		if analysisMode then return end
 		if twoPlayerMode and relay.enabled then
+			-- Snapshot before yielding: the board or room may change while the request runs.
+			local connection, room, baseUrl = botPrefs.relayConnection, relay.roomId, relay.baseUrl
+			local payload = { ply = #historyMoves, uci = Engine.toUCI(move), san = san, fen = Engine.toFEN(pos) }
+			connection.moveStatus = "sending"
+			refreshBotCard()
 			spawnTask(function()
-				local ok, errMsg = relay.sendMove({
-					ply = #historyMoves,
-					uci = Engine.toUCI(move),
-					san = san,
-					fen = Engine.toFEN(pos),
-				})
-				notify(ok and ("Sent " .. san .. " to relay") or ("Relay error: " .. tostring(errMsg)))
+				if not app.alive or not twoPlayerMode or botPrefs.relayConnection ~= connection or relay.roomId ~= room or relay.baseUrl ~= baseUrl then return end
+				local called, ok = pcall(relay.sendMove, payload)
+				if not app.alive or not twoPlayerMode or botPrefs.relayConnection ~= connection or relay.roomId ~= room or relay.baseUrl ~= baseUrl then return end
+				connection.moveStatus = (called and ok) and "sent" or "unconfirmed"
+				if not called or not ok then connection.moveUnconfirmed = true end
+				refreshBotCard()
+				notify((called and ok) and ("Sent " .. san .. " to relay (opponent delivery not confirmed)")
+					or "Move delivery unconfirmed; game may be out of sync. Do not assume it was received.")
 			end)
 			if not result then startRelayPoller() end
 		elseif not twoPlayerMode then
@@ -17576,6 +17747,7 @@ function M.mount(context)
 	-- PUBLIC APP METHODS (Backward-Compatible + New Tabs/Courses)
 	-- =========================================================================
 	function app.newGame()
+		botPrefs.relayConnection = { status = "connecting", pollFailures = 0 }
 		if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
 			app.cancelOnlineQueue(true)
 		end
@@ -17681,8 +17853,16 @@ function M.mount(context)
 		finalizeGameRecord(manualGameResult)
 		if twoPlayerMode and relay.enabled and type(relay.sendChat) == "function" then
 			local resOut = manualGameResult
+			local connection, room, baseUrl = botPrefs.relayConnection, relay.roomId, relay.baseUrl
+			connection.resignStatus = "sending"
 			spawnTask(function()
-				pcall(relay.sendChat, "__RESIGN__:" .. tostring(resOut), { quickId = "sys_resign" })
+				if not app.alive or not twoPlayerMode or botPrefs.relayConnection ~= connection or relay.roomId ~= room or relay.baseUrl ~= baseUrl then return end
+				local called, sent = pcall(relay.sendChat, "__RESIGN__:" .. tostring(resOut), { quickId = "sys_resign" })
+				if not app.alive or not twoPlayerMode or botPrefs.relayConnection ~= connection or relay.roomId ~= room or relay.baseUrl ~= baseUrl then return end
+				connection.resignStatus = (called and sent) and "sent" or "unconfirmed"
+				refreshBotCard()
+				notify((called and sent) and "Resignation sent to relay; opponent receipt is not confirmed."
+					or "Resignation delivery unconfirmed. Your opponent may not see it.")
 			end)
 		end
 		if not twoPlayerMode then
@@ -17690,7 +17870,9 @@ function M.mount(context)
 		end
 		syncBoard()
 		local msg = (twoPlayerMode and relay.enabled)
-			and string.format("Resigned (%s) — Fair Play unlocked! Click Analyze Game", manualGameResult)
+			and (botPrefs.relayConnection.resignStatus == "unconfirmed"
+				and "Resignation delivery unconfirmed. Your opponent may not see it."
+				or string.format("Resigned locally (%s); opponent receipt not confirmed.", manualGameResult))
 			or string.format("Game Over (%s) — Click Analyze Game to review", manualGameResult)
 		notify(msg)
 		if context.hooks and type(context.hooks.onGameOver) == "function" then
@@ -17700,6 +17882,7 @@ function M.mount(context)
 	end
 
 	function app.setTwoPlayerMode(enabled, cfg)
+		botPrefs.relayConnection = { status = "connecting", pollFailures = 0 }
 		if enabled and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
 			app.cancelOnlineQueue(true)
 		end
@@ -18245,6 +18428,7 @@ function M.mount(context)
 		refreshPlayPills()
 		refreshAnalyzeButtonStyle()
 		if refreshReviewTabUI then refreshReviewTabUI() end
+		if refreshTrainUI then refreshTrainUI() end
 		if app.palette then app.palette.applyTheme(currentTheme) end
 		notify("Theme: " .. currentTheme.name)
 	end
@@ -18350,6 +18534,7 @@ function M.mount(context)
 		if not loadSinglePuzzleInternal(p) then
 			return false
 		end
+		vault.setSetting("lastTrainingPuzzle", p.id)
 		notify(string.format("Puzzle: %s (%s · %d) — Find best move!", p.title, p.theme, p.rating))
 		return true
 	end
@@ -18375,6 +18560,36 @@ function M.mount(context)
 			notify(string.format("Adaptive (%d): %s [%s · %d]", puzzleRating, picked.title, picked.theme, picked.rating))
 		end
 		return ok, picked
+	end
+
+	function app.practiceWeakestTheme()
+		if isRelayFairPlayLocked() then return false end
+		local rows = Engine.Trainer.summarizeThemeStats(botPrefs.themeStats)
+		local theme = rows[1] and rows[1].theme or "All"
+		return app.pickAdaptivePuzzle(theme)
+	end
+
+	function app.retryMissedPuzzle()
+		if isRelayFairPlayLocked() then return false end
+		for _, puzzle in ipairs(Engine.Puzzles.list()) do
+			if botPrefs.retryPuzzles[puzzle.id] then
+				return app.startPuzzle(puzzle.id)
+			end
+		end
+		notify("No missed puzzles to retry yet. Try an adaptive puzzle!")
+		return false
+	end
+
+	function app.continueTraining()
+		if isRelayFairPlayLocked() then return false end
+		local last = Engine.Puzzles.get(vault.getSetting("lastTrainingPuzzle", ""))
+		if last and (not botPrefs.solvedPuzzles[last.id] or botPrefs.retryPuzzles[last.id]) then
+			return app.startPuzzle(last.id)
+		end
+		for _, puzzle in ipairs(Engine.Puzzles.list()) do
+			if botPrefs.retryPuzzles[puzzle.id] then return app.startPuzzle(puzzle.id) end
+		end
+		return app.pickAdaptivePuzzle("All")
 	end
 
 	function app.getThemeStats()
@@ -18756,6 +18971,7 @@ function M.mount(context)
 		manualGameResult = nil
 		clearTrainingModes()
 
+		botPrefs.relayConnection = { status = "connecting", pollFailures = 0 }
 		botPrefs.onlineMatch = {
 			roomId = tostring(match.roomId or "default"),
 			opponentId = tostring(match.opponentId or "Opponent"),
@@ -18813,10 +19029,19 @@ function M.mount(context)
 		if not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
 			return nil
 		end
+		local queue = botPrefs.onlineQueue
 		local ok, res = relay.pollQueue()
-		if not app.alive or not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
+		if not app.alive or botPrefs.onlineQueue ~= queue or not queue.active then
 			return nil
 		end
+		if not ok or type(res) ~= "table" then
+			queue.connection = "retrying"
+			queue.failures = math.min((queue.failures or 0) + 1, 5)
+			refreshBotCard()
+			return res
+		end
+		queue.connection = "searching"
+		queue.failures = 0
 		if ok and type(res) == "table" then
 			if res.status == "matched" and res.roomId then
 				applyOnlineMatch(res)
@@ -18828,6 +19053,14 @@ function M.mount(context)
 				local qv = botPrefs.onlineQueue.variant
 				local qtc = botPrefs.onlineQueue.timeControl
 				local jok, jres = relay.joinQueue({ variant = qv, timeControl = qtc })
+				if not app.alive or botPrefs.onlineQueue ~= queue or not queue.active then
+					return nil
+				end
+				if not jok then
+					queue.connection = "retrying"
+					queue.failures = 1
+					refreshBotCard()
+				end
 				if jok and type(jres) == "table" and jres.status == "matched" and jres.roomId then
 					applyOnlineMatch(jres)
 					return jres
@@ -18845,7 +19078,8 @@ function M.mount(context)
 		end
 		spawnTask(function()
 			while app.alive and myQueue == queueToken and botPrefs.onlineQueue and botPrefs.onlineQueue.active do
-				waitFrame(1.4)
+				local failures = botPrefs.onlineQueue.failures or 0
+				waitFrame(math.min(1.4 * (2 ^ failures), 20))
 				if not app.alive or myQueue ~= queueToken or not botPrefs.onlineQueue or not botPrefs.onlineQueue.active then
 					break
 				end
@@ -18885,7 +19119,10 @@ function M.mount(context)
 			variant = qVar,
 			timeControl = qTC,
 			waiting = 1,
+			connection = "connecting",
+			failures = 0,
 		}
+		local queue = botPrefs.onlineQueue
 		enforceRelayFairPlay(true)
 		refreshBotCard()
 		syncBoard()
@@ -18899,7 +19136,12 @@ function M.mount(context)
 				seed = opts.seed,
 				forceHostSide = opts.forceHostSide,
 			})
-			if not app.alive then return end
+			if not app.alive or botPrefs.onlineQueue ~= queue or not queue.active then
+				-- A cancelled request may have reached the server after cancellation.
+				-- Do not cancel a newer queue that reuses this player id.
+				if not botPrefs.onlineQueue and ok then pcall(relay.cancelQueue) end
+				return
+			end
 			if not ok then
 				botPrefs.onlineQueue = nil
 				refreshBotCard()
@@ -18915,6 +19157,7 @@ function M.mount(context)
 			end
 			if botPrefs.onlineQueue then
 				botPrefs.onlineQueue.waiting = (type(res) == "table" and tonumber(res.waiting)) or 1
+				botPrefs.onlineQueue.connection = "searching"
 			end
 			refreshBotCard()
 			syncBoard()
@@ -19232,6 +19475,13 @@ function M.mount(context)
 			gameOver = isGameEnded(),
 			onlineQueue = botPrefs.onlineQueue,
 			onlineMatch = botPrefs.onlineMatch,
+			relayConnection = {
+				status = botPrefs.relayConnection.status,
+				pollFailures = botPrefs.relayConnection.pollFailures,
+				moveStatus = botPrefs.relayConnection.moveStatus,
+				moveUnconfirmed = botPrefs.relayConnection.moveUnconfirmed == true,
+				resignStatus = botPrefs.relayConnection.resignStatus,
+			},
 			premovesEnabled = premovesEnabled,
 			premove = boardView and boardView.getPremove() or nil,
 			blindfold = boardView and boardView.isBlindfold() or false,
@@ -19919,9 +20169,7 @@ function M.mount(context)
 		return nextState
 	end
 
-	if win.onFullscreenChanged then
-		win.onFullscreenChanged(applyFullscreenLayout)
-	end
+	require("src.ui.responsive").install(win, tabButtons._layout, applyFullscreenLayout, context, app)
 
 	app.palette = PaletteUI.create(win, {
 		theme = currentTheme,
@@ -21940,6 +22188,78 @@ function M.create(window, opts)
 	end
 
 	return palette
+end
+
+return M
+end
+
+-- ==========================================================================
+-- src.ui.responsive
+-- ==========================================================================
+__CHESS_MODULES["src.ui.responsive"] = function(require)
+--!optimize 2
+-- Responsive touch layout for the workbench. Desktop layout remains unchanged.
+local M = {}
+
+function M.install(win, layout, applyFullscreenLayout, context, app)
+	local ok, input = pcall(function() return game and game:GetService("UserInputService") end)
+	if not ok or not input or not input.TouchEnabled then
+		win.onFullscreenChanged(applyFullscreenLayout)
+		return
+	end
+
+	local viewport = Instance.new("ScrollingFrame")
+	viewport.Name = "MobileSidebarViewport"
+	viewport.BackgroundTransparency = 1
+	viewport.BorderSizePixel = 0
+	viewport.ScrollBarThickness = 5
+	viewport.CanvasSize = UDim2.fromOffset(0, 620)
+	viewport.Visible = false
+	viewport.Parent = win.body
+
+
+	local function responsive()
+		if not app.alive then return end
+		local size = win.root.AbsoluteSize
+		local portrait = win.isFullscreen() and size and size.X > 0 and size.Y > size.X
+		if layout.layoutTraining then layout.layoutTraining(portrait) end
+		if portrait then
+			viewport.Visible = true
+			viewport.Position = UDim2.new(0, 12, 0.48, 0)
+			viewport.Size = UDim2.new(1, -24, 0.52, -12)
+			if layout.rightPane.Parent ~= viewport then layout.rightPane.Parent = viewport end
+			layout.rightPane.Position = UDim2.fromOffset(0, 0)
+			layout.rightPane.Size = UDim2.new(1, -6, 0, 620)
+			layout.leftPane.Position = UDim2.fromOffset(12, 54)
+			layout.leftPane.Size = UDim2.new(1, -24, 0.48, -60)
+		else
+			if layout.rightPane.Parent ~= win.body then layout.rightPane.Parent = win.body end
+			viewport.Visible = false
+			applyFullscreenLayout(win.isFullscreen())
+		end
+	end
+
+	win.onFullscreenChanged(function(isFull)
+		applyFullscreenLayout(isFull)
+		responsive()
+	end)
+	win.track(win.root:GetPropertyChangedSignal("AbsoluteSize"):Connect(responsive))
+
+	-- AbsoluteSize can initially be zero while the ScreenGui is being parented.
+	local checkedInitialSize = false
+	local function initialFit()
+		if checkedInitialSize or not app.alive then return end
+		local size = win.screen.AbsoluteSize
+		if not size or size.X <= 0 or size.Y <= 0 then return end
+		checkedInitialSize = true
+		if context.autoFullscreenTouch ~= false
+			and (size.X < (context.width or 900) or size.Y < (context.height or 600)) then
+			win.setFullscreen(true)
+		end
+	end
+	win.track(win.screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(initialFit))
+	initialFit()
+	responsive()
 end
 
 return M
