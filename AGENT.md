@@ -6,6 +6,23 @@ This document preserves all architectural context, invariants, build/test proced
 
 ---
 
+## Current handoff: UI, training and online polish
+
+The user requested all phases of a UI/mobile, training and **client-only** online improvement roadmap and explicitly does not want Cloudflare dashboard work. Keep improvements compatible with the existing deployed Worker; do not require Worker or database changes. Work on the active feature branch and do not merge without explicit approval. The ScriptBlox submission uses the `main` bundle, so merging changes what reviewers and users load. No Cloudflare deployment is needed for the changes below.
+
+### Current implementation and remaining work
+- `src/ui/responsive.lua` provides touch-device fullscreen startup and a portrait layout with a scrollable sidebar and larger training action targets. It restores the desktop hierarchy on rotation or fullscreen exit. `context.autoFullscreenTouch = false` disables automatic fullscreen. Mock tests cover transitions, expanded/collapsed training layout and Fair Play; real device/executor, orientation, drag and nested-scroll tests are still required before claiming mobile support.
+- `src/ui/app.lua`: training has a collapsible advanced-tools section, solved/status/rating filters, a vault-persisted retry list cleared on a clean solve, **Retry Misses**, **Weakest Theme**, and **Continue Training** (restarts the last unfinished puzzle from its initial position), progress metrics, a touch-accessible hint button, and themed transient rows. The mock suite covers filtering, persistence, retries, and online Fair Play. Filtering does not affect the daily or adaptive puzzle selector.
+- Queue card distinguishes connecting, searching and retrying; queue polling uses bounded exponential backoff. Live relay polls now report reachability/retry state with backoff; move and resignation writes report unconfirmed delivery without retrying. Persistent warnings are not cleared by later successful polls, and a reachable relay does not prove the opponent is online. Move payloads are snapshotted before async work, and room/session guards discard late responses. No Cloudflare Worker files were changed.
+- Automatic retries only cover polling, not move or resignation writes or the initial join. Matchmaking poll responses may be consumed server-side; a lost response cannot necessarily be recovered client-side. The existing protocol does not guarantee delivery or persistent reconnection. Never blindly retry non-idempotent move or join requests.
+- The requested roadmap is **not fully complete**: wider visual redesign, complete touch sizing/layout across tabs, training explanations and daily routines, further live-match reconciliation, accessibility polish, and real-device/two-client manual testing remain. Preserve Fair Play guards and do not imply tests ran on physical devices.
+- `AGENT.md` already existed; this section is the current handoff. Older sections below may describe earlier versions; verify against code rather than assuming their feature lists or line numbers are current.
+
+### Verification
+Run `luajit tools/bundle.lua`, `luajit tools/bundle.lua --check`, then `luajit test/run.lua`. LuaJIT 2.1 via Python `lupa` is a fallback where the executable is unavailable. The mock Roblox suite does not replace testing actual Roblox executors, touch layouts, or network failure timing.
+
+---
+
 ## 1. Project Overview
 
 **`chess-rblx`** is a pure-Luau chess engine and interactive Roblox `ScreenGui` workbench structured in the modular **ProjectUAI** repository pattern:

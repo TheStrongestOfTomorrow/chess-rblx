@@ -44,6 +44,7 @@ local REQUIRED_MODULES = {
 	"src.ui.assets",
 	"src.ui.board",
 	"src.ui.palette",
+	"src.ui.responsive",
 	"ui-lib.window",
 }
 

@@ -22,6 +22,12 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/TheStrongestOfTomorro
 2. Paste the `loadstring` above as the script body, click **Play → `Fischer 960`** for **Bobby Fischer Mode** (randomized back-rank pieces with true Chess960 castling), or click **Play → `Online`** to enter **Global Auto-Matchmaking** with automatic **Fair-Play Lock**!
 3. Want **Bobby Fischer Chess960** over **Online Auto-Matchmaking**? Toggle **`Fischer 960`** first, pick a Fischer increment clock (`5+3`, `10+5`, or `15+10`), then click **`Online`** — you will only be matched with players queueing the same mode & clock!
 
+### Training and touch layout
+
+- In **Train**, frequently used actions are shown first; tap **More tools** to reveal the rest. Use **Status** and **Rating** filters to browse puzzles and **Hint** for two-stage help without a keyboard. A missed puzzle stays in **Retry** until a clean solve. **Continue Training** restarts the last unfinished puzzle, otherwise picks a missed or adaptive puzzle; **Weakest Theme** selects practice from recorded results. Progress is saved through the configured vault backend.
+- On a touch device with a smaller screen, the window starts fullscreen by default. In portrait fullscreen, the board sits above a scrollable sidebar; rotating or exiting fullscreen restores the regular layout. Touch layout is experimental until tested on real devices and executors.
+- Queue and live relay polling show **retrying** on temporary failures and back off. A reachable relay does not prove the opponent is connected. If a move or resignation write fails, a persistent warning says delivery is unconfirmed; do not assume the opponent received it. These writes are not blindly retried. The existing protocol cannot guarantee recovery of a lost match response, an unconfirmed write, or a session after closing the client.
+
 ## Repository Structure
 
 ```text

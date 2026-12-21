@@ -1205,10 +1205,16 @@ do
 	gridApp:FindFirstChild("f1").MouseButton1Click:Fire()
 	check("Wrong move in Puzzle Trainer rolls back cleanly and increments mistakes",
 		app.getState().puzzle.mistakes == 1 and app.getState().puzzle.solved == false and app.getState().puzzle.rating < 1200)
-	-- Two-stage hint test (1st H highlights piece square; 2nd H shows solution arrow)
-	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.H }, false)
+	check("Failed puzzle enters retry catalog and persists", app.setTrainingFilters("Retry", "All") and app.getTrainingCatalog()[1] == "back_rank_1"
+		and app.vault.getSetting("retryPuzzles", {}).back_rank_1 == true)
+	check("Rating filter excludes mismatched retry puzzles", app.setTrainingFilters("Retry", "1600+") and #app.getTrainingCatalog() == 0)
+	check("Invalid training filter rejected", not app.setTrainingFilters("Unknown", "All"))
+	-- Two-stage hint test: a touch-accessible button and the keyboard shortcut.
+	app.setTab("train")
+	local hintFilters = app.window.body:FindFirstChild("Sidebar"):FindFirstChild("Panel_train"):FindFirstChild("TrainingFilters")
+	hintFilters:FindFirstChild("TrainingHint").MouseButton1Click:Fire()
 	local d1HintColor = gridApp:FindFirstChild("d1").BackgroundColor3
-	check("1st Puzzle Hint highlights piece square d1 without revealing arrow",
+	check("Training Hint button highlights piece square d1 without revealing arrow",
 		d1HintColor[1] == 70 and d1HintColor[2] == 175 and gridApp:FindFirstChild("HintArrowLayer").Visible == false)
 	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.H }, false)
 	check("2nd Puzzle Hint reveals solution arrow", gridApp:FindFirstChild("HintArrowLayer").Visible == true)
@@ -1216,9 +1222,24 @@ do
 	gridApp:FindFirstChild("d8").MouseButton1Click:Fire()
 	check("Solving puzzle marks solved and increases rating",
 		app.getState().puzzle.solved == true and app.getState().puzzle.rating > 1190)
+	app.setTrainingFilters("Retry", "All")
+	check("Puzzle solved after a mistake remains available to retry", app.getTrainingCatalog()[1] == "back_rank_1")
+	check("Retry Misses opens the missed puzzle", app.retryMissedPuzzle() and app.getState().puzzle.id == "back_rank_1")
+	gridApp:FindFirstChild("d1").MouseButton1Click:Fire()
+	gridApp:FindFirstChild("d8").MouseButton1Click:Fire()
+	check("Clean retry removes puzzle from retry catalog and vault", #app.getTrainingCatalog() == 0
+		and app.vault.getSetting("retryPuzzles", {}).back_rank_1 == nil)
+	check("Retry Misses reports when no retries remain", app.retryMissedPuzzle() == false)
+	local weakOk, weakPuzzle = app.practiceWeakestTheme()
+	check("Weakest Theme starts adaptive practice for recorded weak theme", weakOk and weakPuzzle and weakPuzzle.theme == "Back-Rank Mate")
+	app.setTrainingFilters("Solved", "Under 1200")
+	check("Solved and rating filters combine correctly", app.getTrainingCatalog()[1] == "back_rank_1")
+	app.setTrainingFilters("All", "All")
 
 	-- Multi-move puzzle auto-reply test (damiano_m2: 1. Qg4+ Kh8 2. Qg7#)
 	app.startPuzzle("damiano_m2")
+	check("Continue Training restarts the last unfinished puzzle", app.continueTraining()
+		and app.getState().puzzle.id == "damiano_m2" and app.vault.getSetting("lastTrainingPuzzle", "") == "damiano_m2")
 	gridApp:FindFirstChild("d1").MouseButton1Click:Fire()
 	gridApp:FindFirstChild("g4").MouseButton1Click:Fire()
 	check("Multi-move puzzle auto-plays Black reply Kh8 and waits for Qg7#",
@@ -1526,6 +1547,52 @@ do
 	do
 		local sharedMem = {}
 		local AppUI = require("src.ui.app")
+		uisListeners.TouchEnabled = true
+		local priorGetService = _G.game.GetService
+		_G.game.GetService = function(self, service)
+			if service == "UserInputService" then return uisListeners end
+			return priorGetService(self, service)
+		end
+		local mobile = AppUI.mount({
+			skipOnboarding = true,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "Mobile" }),
+			relay = Relay.create({ baseUrl = "file://mobile-queue", playerId = "mobile", useLuaIO = false, memoryStore = sharedMem }),
+		})
+		local mobileWindow = mobile.window
+		mobileWindow.root.AbsoluteSize = { X = 390, Y = 844 }
+		mobileWindow.root:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+		local viewport = mobileWindow.body:FindFirstChild("MobileSidebarViewport")
+		-- The mock does not update child lists when an existing Parent changes.
+		local mobileSidebar = mobileWindow.body:FindFirstChild("Sidebar")
+		check("Touch device starts fullscreen and stacks a scrollable portrait sidebar",
+			mobile.getState().fullscreen and viewport and viewport.Visible and mobileSidebar and mobileSidebar.Parent == viewport)
+		local mobileTrain = mobileSidebar:FindFirstChild("Panel_train")
+		local mobileTrainingGrid = mobileTrain:FindFirstChild("TrainingActions"):FindFirstChildOfClass("UIGridLayout")
+		check("Portrait training controls grow for touch", mobileTrainingGrid.CellSize[4] == 34)
+		local mobileActions = mobileTrain:FindFirstChild("TrainingActions")
+		local advancedControl = mobileActions:FindFirstChild("TrainingAction_8")
+		local moreControl = mobileActions:FindFirstChild("TrainingMore")
+		local collapsedHeight = mobileActions.Size[4]
+		check("Training starts with advanced tools collapsed", advancedControl.Visible == false and moreControl.Text == "More tools +")
+		moreControl.MouseButton1Click:Fire()
+		check("Training expands advanced tools without losing touch sizing", advancedControl.Visible == true
+			and moreControl.Text == "Fewer tools −" and mobileActions.Size[4] > collapsedHeight and mobileTrainingGrid.CellSize[4] == 34)
+		mobile.joinOnlineQueue()
+		local mobileEval = mobileWindow.body:FindFirstChild("BoardPane"):FindFirstChild("EvalBar")
+		check("Portrait mode preserves online Fair Play locks", mobile.getState().relayLocked and not mobileEval.Visible
+			and mobile.setTrainingFilters("All", "All") == false and #mobile.getTrainingCatalog() == 0
+			and mobile.practiceWeakestTheme() == false and mobile.retryMissedPuzzle() == false
+			and mobile.continueTraining() == false)
+		mobile.cancelOnlineQueue(true)
+		mobileWindow.root.AbsoluteSize = { X = 844, Y = 390 }
+		mobileWindow.root:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+		check("Touch rotation restores the side-by-side layout and normal training controls", viewport.Visible == false
+			and mobileSidebar.Parent == mobileWindow.body and mobileTrainingGrid.CellSize[4] == 25 and advancedControl.Visible)
+		moreControl.MouseButton1Click:Fire()
+		check("Training collapses advanced tools after rotation", not advancedControl.Visible and moreControl.Text == "More tools +")
+		mobile.unload()
+		uisListeners.TouchEnabled = false
+		_G.game.GetService = priorGetService
 		local appA = AppUI.mount({
 			skipOnboarding = true,
 			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "VaultA" }),
@@ -1539,6 +1606,14 @@ do
 
 		check("Generated player IDs are unique across independent sessions",
 			appA.relay.playerId ~= appB.relay.playerId and appA.relay.playerId ~= "player1")
+
+		appA.setTab("train")
+		local trainPanel = appA.window.body:FindFirstChild("Sidebar"):FindFirstChild("Panel_train")
+		local progress = trainPanel:FindFirstChild("TrainingProgress")
+		local catalog = trainPanel:FindFirstChild("TrainingCatalog")
+		check("Training dashboard shows solved progress and a catalog",
+			progress ~= nil and progress.Text:find("Solved 0/", 1, true) ~= nil and catalog ~= nil)
+		appA.setTab("play")
 
 		appA.importFEN("4k3/8/8/8/8/8/8/6KR w H - 0 1")
 		local grid960 = appA.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
@@ -1595,6 +1670,17 @@ do
 			appA.toggleAnalysis() == false and appA.reviewGame() == false and appA.undo() == false
 			and appA.askCoach() == false and appA.setTab("review") == false)
 
+		local savedPoll = appA.relay.pollQueue
+		appA.relay.pollQueue = function() return false, "temporary network failure" end
+		appA.pollOnlineQueueOnce()
+		check("Queue poll failure keeps Fair Play locked and shows retry state",
+			appA.getState().relayLocked and appA.getState().onlineQueue.connection == "retrying"
+			and appA.getState().onlineQueue.failures == 1)
+		appA.relay.pollQueue = savedPoll
+		appA.pollOnlineQueueOnce()
+		check("Successful queue poll clears retry state without rejoining",
+			appA.getState().onlineQueue.connection == "searching" and appA.getState().onlineQueue.failures == 0)
+
 		appB.joinOnlineQueue({ variant = "chess960", timeControl = "5+3", seed = 518, forceHostSide = 1 })
 		appA.pollOnlineQueueOnce()
 		local stA = appA.getState()
@@ -1609,6 +1695,19 @@ do
 		check("Matched Online Game keeps Fair Play Lock ON and hides EvalBar/Analyze/Hint",
 			stA.relayLocked == true and stB.relayLocked == true
 			and wAQueue.evalBar.Visible == false and wAQueue.analyzeBtn.Visible == false and wAQueue.hintBtn.Visible == false)
+
+		local originalMovePoll = appB.relay.pollMove
+		appB.relay.pollMove = function() return nil, "simulated disconnect" end
+		appB.pollRelayOnce()
+		local liveCard = appB.window.body:FindFirstChild("Sidebar"):FindFirstChild("Panel_play"):FindFirstChild("BotChatCard")
+		check("Live relay poll failures show retrying while Fair Play remains locked",
+			appB.getState().relayConnection.status == "retrying" and appB.getState().relayConnection.pollFailures == 1
+			and appB.getState().relayLocked and liveCard:FindFirstChild("BotMessage").Text:find("unreachable", 1, true) ~= nil)
+		appB.relay.pollMove = originalMovePoll
+		appB.pollRelayOnce()
+		check("Live relay polling recovers without claiming opponent is connected",
+			appB.getState().relayConnection.status == "reachable" and appB.getState().relayConnection.pollFailures == 0
+			and liveCard:FindFirstChild("BotMessage").Text:find("Opponent status unknown", 1, true) ~= nil)
 
 		local boardGridA = appA.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
 		boardGridA:FindFirstChild("e2").MouseButton1Click:Fire()
@@ -1639,6 +1738,69 @@ do
 
 		appA.unload()
 		appB.unload()
+
+		local appC = AppUI.mount({
+			skipOnboarding = true,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "VaultC" }),
+			relay = Relay.create({ baseUrl = "file://cancel-race", playerId = "cancel-race", useLuaIO = false, memoryStore = sharedMem }),
+		})
+		appC.joinOnlineQueue()
+		appC.relay.pollQueue = function()
+			appC.cancelOnlineQueue(true)
+			return true, { status = "matched", roomId = "stale-room", side = 1 }
+		end
+		appC.pollOnlineQueueOnce()
+		check("A late match result after cancellation cannot start a game",
+			appC.getState().onlineMatch == nil and appC.getState().onlineQueue == nil and not appC.getState().relayLocked)
+		appC.unload()
+
+		local appD = AppUI.mount({
+			skipOnboarding = true, twoPlayer = true,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "VaultD" }),
+			relay = Relay.create({ baseUrl = "file://failed-send", playerId = "white", useLuaIO = false, memoryStore = sharedMem }),
+		})
+		local sends, payload = 0, nil
+		appD.relay.sendMove = function(record) sends = sends + 1; payload = record; return false, "timeout" end
+		local gridD = appD.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+		gridD:FindFirstChild("e2").MouseButton1Click:Fire()
+		gridD:FindFirstChild("e4").MouseButton1Click:Fire()
+		local cardD = appD.window.body:FindFirstChild("Sidebar"):FindFirstChild("Panel_play"):FindFirstChild("BotChatCard")
+		check("Failed move write shows persistent unconfirmed warning and snapshots the move",
+			sends == 1 and payload.ply == 1 and payload.uci == "e2e4" and appD.getState().relayConnection.moveUnconfirmed
+			and cardD:FindFirstChild("BotMessage").Text:find("unconfirmed", 1, true) ~= nil)
+		appD.pollRelayOnce()
+		appD.pollRelayOnce()
+		check("Successful polls do not clear unconfirmed move or resend it",
+			sends == 1 and appD.getState().relayConnection.status == "reachable" and appD.getState().relayConnection.moveUnconfirmed
+			and cardD:FindFirstChild("BotMessage").Text:find("unconfirmed", 1, true) ~= nil)
+		local savedChatPoll = appD.relay.pollChat
+		appD.relay.pollChat = function()
+			appD.newGame()
+			return nil, "late old-session error"
+		end
+		appD.pollRelayOnce()
+		check("Late relay poll cannot update a replacement game", appD.getState().relayConnection.status == "connecting"
+			and appD.getState().relayConnection.pollFailures == 0 and not appD.getState().relayConnection.moveUnconfirmed)
+		appD.relay.pollChat = savedChatPoll
+		local resignSends = 0
+		appD.relay.sendChat = function() resignSends = resignSends + 1; return false, "timeout" end
+		check("A failed resignation reports local-only outcome and unconfirmed delivery", appD.resign()
+			and appD.getState().gameOver and appD.getState().relayConnection.resignStatus == "unconfirmed"
+			and cardD:FindFirstChild("BotMessage").Text:find("Resign delivery unconfirmed", 1, true) ~= nil)
+		appD.pollRelayOnce()
+		check("Resignation is not blindly retried or marked delivered after successful polling", resignSends == 1
+			and appD.getState().relayConnection.resignStatus == "unconfirmed")
+		appD.unload()
+
+		local resumeVault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "ResumeTraining" })
+		local beforeRestart = AppUI.mount({ skipOnboarding = true, vault = resumeVault })
+		beforeRestart.startPuzzle("damiano_m2")
+		beforeRestart.unload()
+		local reloadedVault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "ResumeTraining" })
+		local afterRestart = AppUI.mount({ skipOnboarding = true, vault = reloadedVault })
+		check("Continue Training survives remount with persisted vault", afterRestart.continueTraining()
+			and afterRestart.getState().puzzle.id == "damiano_m2")
+		afterRestart.unload()
 	end
 
 	-- Clean up Roblox globals so Section 7 verifies pure headless bootstrap.
