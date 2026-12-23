@@ -623,7 +623,8 @@ do
 		fromScale = function(a, b) return { a, 0, b, 0 } end,
 		fromOffset = function(a, b) return { 0, a, 0, b } end,
 	}
-	_G.Vector2 = { new = function(x, y) return { X = x, Y = y } end }
+	local vector2Meta = { __sub = function(a, b) return { X = a.X - b.X, Y = a.Y - b.Y } end }
+	_G.Vector2 = { new = function(x, y) return setmetatable({ X = x, Y = y }, vector2Meta) end }
 	_G.Color3 = {
 		fromRGB = function(r, g, b) return { r, g, b } end,
 		new = function(r, g, b) return { r * 255, g * 255, b * 255 } end,
@@ -860,9 +861,49 @@ do
 		end,
 	}
 
+	-- Independent touch drag: another finger must not terminate the drag,
+	-- and a new tap must work even when the platform emits no click for the drag.
+	do
+		local touchHost = makeInst("Frame")
+		local touchPos, touchMoves, touchView = Engine.initialPosition(), 0, nil
+		touchView = BoardUI.create(touchHost, { theme = Themes[1], disableCustomAssets = true, onMove = function(m)
+			touchMoves = touchMoves + 1
+			Engine.applyMove(touchPos, m)
+			touchView.setPosition(touchPos)
+		end })
+		touchView.setPosition(touchPos)
+		touchView.setInteractive(true, 0, false)
+		local touchGrid = touchHost:FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+		local finger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 225, Y = 325 } }
+		touchGrid:FindFirstChild("e2").InputBegan:Fire(finger)
+		finger.Position = { X = 225, Y = 225 }
+		uisListeners.InputChanged:Fire(finger)
+		local otherFinger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 15, Y = 15 } }
+		touchGrid:FindFirstChild("e4").InputBegan:Fire(otherFinger)
+		touchGrid:FindFirstChild("e4").MouseButton1Click:Fire()
+		uisListeners.InputEnded:Fire(otherFinger)
+		check("Another finger cannot click a move or end an active board drag", touchGrid:FindFirstChild("DragOverlay").Visible and touchMoves == 0)
+		uisListeners.InputEnded:Fire(finger)
+		check("Touch drag makes the intended move", touchMoves == 1 and touchPos.board[Engine.parseSquare("e4")] == Engine.P_PAWN)
+		local nextTap = { UserInputType = Enum.UserInputType.Touch, Position = { X = 225, Y = 75 } }
+		touchGrid:FindFirstChild("e7").InputBegan:Fire(nextTap)
+		uisListeners.InputEnded:Fire(nextTap)
+		touchGrid:FindFirstChild("e7").MouseButton1Click:Fire()
+		local targetTap = { UserInputType = Enum.UserInputType.Touch, Position = { X = 225, Y = 175 } }
+		touchGrid:FindFirstChild("e5").InputBegan:Fire(targetTap)
+		uisListeners.InputEnded:Fire(targetTap)
+		touchGrid:FindFirstChild("e5").MouseButton1Click:Fire()
+		check("Next tap-to-move works when drag produced no synthetic click", touchMoves == 2
+			and touchPos.board[Engine.parseSquare("e5")] == -Engine.P_PAWN)
+	end
+
 	local App = require("src.ui.app")
 	local app = App.mount({ theme = "slate_dark", timeControl = "5+0" })
 	check("App.mount mounts ScreenGui workbench", app ~= nil and app.alive == true)
+	local welcome = app.window.root:FindFirstChild("WelcomeModalBackdrop"):FindFirstChild("WelcomeCard")
+	check("Welcome guide fits and scrolls within a small window", welcome.ClassName == "ScrollingFrame"
+		and welcome.Size[1] == 1 and welcome.Size[3] == 1 and welcome.CanvasSize[4] == 326
+		and welcome:FindFirstChildOfClass("UISizeConstraint") ~= nil)
 	check("Executor auto-cache downloaded 12 piece PNGs", uiHttpHits == 12)
 	check("App PGN import + review step works", app.importPGN("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4 *"))
 	checkEq("App detects opening & gambit live", app.getState().opening.name, "Italian: Evans Gambit")
@@ -871,6 +912,12 @@ do
 	app.stepReview("end")
 
 	-- Ctrl+K palette visibility check (must include all commands > 28 and AI ELO options)
+	app.palette.open()
+	local paletteModal = app.window.root:FindFirstChild("CommandPaletteBackdrop"):FindFirstChild("PaletteModal")
+	check("Command palette fits window and has a touch close button", paletteModal.Size[3] == 0.90
+		and paletteModal:FindFirstChildOfClass("UISizeConstraint") ~= nil and paletteModal:FindFirstChild("PaletteClose") ~= nil)
+	paletteModal:FindFirstChild("PaletteClose").MouseButton1Click:Fire()
+	check("Command palette touch close button closes it", not app.palette.isOpen)
 	app.palette.open()
 	local palItems = app.palette.getFiltered()
 	local hasBotDifficulty, hasBotCategory, hasCoachCategory = false, false, false
@@ -1180,6 +1227,17 @@ do
 		and app.window.root.Size[2] == 900 and app.window.root.Size[4] == 600
 		and app.window.body:FindFirstChild("BoardPane").Size[1] == 0.57)
 
+	app.palette.open()
+	app.window.minimizeButton.MouseButton1Click:Fire()
+	check("Minimizing closes the command palette", not app.palette.isOpen)
+	check("Desktop minimize also offers the C launcher", app.window.isMinimized() and app.window.launcherButton.Visible
+		and not app.window.root.Visible)
+	local flippedWhileMinimized = app.getState().flipped
+	uisListeners.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.F }, false)
+	check("Keyboard shortcuts do not change the game while minimized", app.getState().flipped == flippedWhileMinimized)
+	app.window.launcherButton.MouseButton1Click:Fire()
+	check("Desktop C launcher restores the window", not app.window.isMinimized() and app.window.root.Visible)
+
 	-- Practice Any ECO Opening / Gambit vs Bot & Theoretical Endgame Drill
 	if app.getState().analysisMode then app.toggleAnalysis() end
 	app.startOpeningPractice("e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5", "C57 Fried Liver", Engine.BLACK)
@@ -1270,6 +1328,7 @@ do
 		and d2Color and d2Color[1] == 194 and d2Color[2] == 72 and d2Color[3] == 82)
 
 	-- Fair Play Anti-Cheat Lock in Live 2-Player Relay (auto-unlocks on Game Over!)
+	if app.getState().relayLocked then app.resign() end
 	app.setTwoPlayerMode(false)
 	app.newGame()
 	app.toggleAnalysis()
@@ -1306,6 +1365,8 @@ do
 		app.getState().relayLocked == true and app.getState().reviewSummary == nil)
 
 	-- First-load Welcome modal + 5-Tab Nav + Interactive Learn Chess + Anti-Rote Opening Repertoire UI
+	check("Active relay cannot switch to local or bot mode", not app.startLocalGame() and not app.setTwoPlayerMode(false) and app.getState().relayLocked)
+	app.resign()
 	app.setTwoPlayerMode(false)
 	app.newGame()
 	local nav = app.window.body:FindFirstChild("TopNav")
@@ -1564,8 +1625,64 @@ do
 		local viewport = mobileWindow.body:FindFirstChild("MobileSidebarViewport")
 		-- The mock does not update child lists when an existing Parent changes.
 		local mobileSidebar = mobileWindow.body:FindFirstChild("Sidebar")
-		check("Touch device starts fullscreen and stacks a scrollable portrait sidebar",
-			mobile.getState().fullscreen and viewport and viewport.Visible and mobileSidebar and mobileSidebar.Parent == viewport)
+		check("Touch device starts as a centered window with scrollable portrait sidebar",
+			mobile.getState().fullscreen == false and mobileWindow.root.Size[1] == 0.88 and mobileWindow.root.Size[3] == 0.76
+			and mobileWindow.root.Position[1] == 0.06 and viewport and viewport.Visible and mobileSidebar and mobileSidebar.Parent == viewport)
+		check("Mobile header has larger tap targets", mobileWindow.minimizeButton.Size[2] == 34
+			and mobileWindow.closeButton.Size[2] == 34 and mobileWindow.fullscreenButton.Size[2] == 34)
+		local originalSize, originalPosition = mobileWindow.root.Size, mobileWindow.root.Position
+		mobileWindow.minimizeButton.MouseButton1Click:Fire()
+		check("Mobile minimize hides window and leaves an on-screen C launcher",
+			mobileWindow.isMinimized() and mobile.getState().minimized and not mobileWindow.root.Visible and mobileWindow.launcherButton.Visible
+			and mobileWindow.launcherButton.Text == "C" and mobileWindow.launcherButton.Size[2] == 48)
+		mobileWindow.launcherButton.MouseButton1Click:Fire()
+		check("C launcher restores the same floating window and game state",
+			not mobileWindow.isMinimized() and not mobile.getState().minimized and mobileWindow.root.Visible and not mobileWindow.launcherButton.Visible
+			and mobileWindow.root.Size == originalSize and mobileWindow.root.Position == originalPosition
+			and mobile.getState().moveCount == 0)
+		mobile.toggleFullscreen(true)
+		mobileWindow.minimizeButton.MouseButton1Click:Fire()
+		mobileWindow.launcherButton.MouseButton1Click:Fire()
+		check("Minimizing fullscreen preserves fullscreen on reopening", mobile.getState().fullscreen
+			and mobileWindow.root.Visible and not mobileWindow.launcherButton.Visible)
+		mobile.toggleFullscreen(false)
+		check("Exiting fullscreen restores the floating mobile bounds", mobileWindow.root.Size == originalSize
+			and mobileWindow.root.Position == originalPosition)
+		mobileWindow.minimizeButton.MouseButton1Click:Fire()
+		check("Toggling a minimized window restores it instead of hiding its launcher",
+			mobileWindow.toggle() and not mobileWindow.isMinimized() and mobileWindow.root.Visible)
+		mobileWindow.screen.AbsoluteSize = { X = 390, Y = 844 }
+		mobileWindow.root.AbsoluteSize = { X = 343, Y = 641 }
+		local dragFinger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 100, Y = 20 } }
+		local extraFinger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 290, Y = 300 } }
+		local beforeDrag = mobileWindow.root.Position
+		mobileWindow.header.InputBegan:Fire(dragFinger)
+		uisListeners.InputChanged:Fire(extraFinger)
+		uisListeners.InputEnded:Fire(extraFinger)
+		check("Unrelated touch cannot drag the window", mobileWindow.root.Position == beforeDrag)
+		dragFinger.Position = { X = 300, Y = 70 }
+		uisListeners.InputChanged:Fire(dragFinger)
+		check("Mobile window drag stays on screen and survives unrelated touch end", mobileWindow.root.Position[2] == 47
+			and mobileWindow.root.Position[4] == 50)
+		uisListeners.InputEnded:Fire(dragFinger)
+		mobileWindow.root.AbsolutePosition = { X = 47, Y = 50 }
+		local grip = mobileWindow.root:FindFirstChild("ResizeGrip")
+		local resizeFinger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 300, Y = 600 } }
+		grip.InputBegan:Fire(resizeFinger)
+		resizeFinger.Position = { X = 800, Y = 1100 }
+		uisListeners.InputChanged:Fire(resizeFinger)
+		uisListeners.InputEnded:Fire(resizeFinger)
+		check("Resize fits the available area from the current window position", mobileWindow.root.Size[2] == 335
+			and mobileWindow.root.Size[4] == 786)
+		local beforeUnknownSize = mobileWindow.root.Size
+		mobileWindow.screen.AbsoluteSize = { X = 0, Y = 0 }
+		local unknownSizeTouch = { UserInputType = Enum.UserInputType.Touch, Position = { X = 300, Y = 600 } }
+		grip.InputBegan:Fire(unknownSizeTouch)
+		unknownSizeTouch.Position = { X = 500, Y = 800 }
+		uisListeners.InputChanged:Fire(unknownSizeTouch)
+		uisListeners.InputEnded:Fire(unknownSizeTouch)
+		check("Unknown screen dimensions cannot collapse the window during resize", mobileWindow.root.Size == beforeUnknownSize)
+		mobileWindow.screen.AbsoluteSize = { X = 390, Y = 844 }
 		local mobileTrain = mobileSidebar:FindFirstChild("Panel_train")
 		local mobileTrainingGrid = mobileTrain:FindFirstChild("TrainingActions"):FindFirstChildOfClass("UIGridLayout")
 		check("Portrait training controls grow for touch", mobileTrainingGrid.CellSize[4] == 34)
@@ -1583,14 +1700,32 @@ do
 			and mobile.setTrainingFilters("All", "All") == false and #mobile.getTrainingCatalog() == 0
 			and mobile.practiceWeakestTheme() == false and mobile.retryMissedPuzzle() == false
 			and mobile.continueTraining() == false)
+		mobileWindow.minimizeButton.MouseButton1Click:Fire()
+		check("Minimizing keeps online queue and Fair Play lock active", mobile.getState().relayLocked
+			and mobile.getState().onlineQueue ~= nil and mobileWindow.launcherButton.Visible)
+		mobileWindow.launcherButton.MouseButton1Click:Fire()
+		check("Reopening preserves online queue and Fair Play lock", mobile.getState().relayLocked
+			and mobile.getState().onlineQueue ~= nil and not mobileEval.Visible)
 		mobile.cancelOnlineQueue(true)
 		mobileWindow.root.AbsoluteSize = { X = 844, Y = 390 }
 		mobileWindow.root:GetPropertyChangedSignal("AbsoluteSize"):Fire()
-		check("Touch rotation restores the side-by-side layout and normal training controls", viewport.Visible == false
-			and mobileSidebar.Parent == mobileWindow.body and mobileTrainingGrid.CellSize[4] == 25 and advancedControl.Visible)
+		check("Touch rotation uses a scrollable side-by-side landscape layout", viewport.Visible == true
+			and mobileSidebar.Parent == viewport and mobileTrainingGrid.CellSize[4] == 34 and advancedControl.Visible
+			and viewport.Size[1] == 0.43)
 		moreControl.MouseButton1Click:Fire()
 		check("Training collapses advanced tools after rotation", not advancedControl.Visible and moreControl.Text == "More tools +")
+		mobileWindow.minimizeButton.MouseButton1Click:Fire()
 		mobile.unload()
+		check("Unload removes the minimized launcher with the ScreenGui", mobileWindow.screen._destroyed == true
+			and not mobileWindow.alive)
+		local optOut = AppUI.mount({ skipOnboarding = true, autoFitTouch = false,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "TouchOptOut" }) })
+		check("Embedding can opt out of touch auto-fit", not optOut.getState().fullscreen and optOut.window.root.Size[2] == 900)
+		optOut.unload()
+		local explicitFullscreen = AppUI.mount({ skipOnboarding = true, autoFullscreenTouch = true,
+			vault = Storage.createVault({ useLuaIO = false, memoryStore = sharedMem, folder = "TouchFullscreen" }) })
+		check("Embedding can explicitly request touch fullscreen", explicitFullscreen.getState().fullscreen)
+		explicitFullscreen.unload()
 		uisListeners.TouchEnabled = false
 		_G.game.GetService = priorGetService
 		local appA = AppUI.mount({
@@ -1654,8 +1789,33 @@ do
 			}
 		end
 
+		local localModeButton = findByName(appA.window.body, "ModeLocalBtn")
+		local localGrid = appA.window.body:FindFirstChild("BoardPane"):FindFirstChild("BoardHolder"):FindFirstChild("BoardContainer"):FindFirstChild("BoardFrame"):FindFirstChild("Grid")
+		local sentCount = 0
+		local savedSendMove = appA.relay.sendMove
+		appA.relay.sendMove = function(...) sentCount = sentCount + 1; return savedSendMove(...) end
+		localModeButton.MouseButton1Click:Fire()
+		check("Local 2P button starts an unlocked same-device game despite configured relay", appA.getState().localGame
+			and appA.getState().twoPlayerMode and not appA.getState().relayLocked and appA.getState().moveCount == 0)
+		localGrid:FindFirstChild("e2").MouseButton1Click:Fire(); localGrid:FindFirstChild("e4").MouseButton1Click:Fire()
+		localGrid:FindFirstChild("e7").MouseButton1Click:Fire(); localGrid:FindFirstChild("e5").MouseButton1Click:Fire()
+		check("Both players can move locally without a bot reply or relay write", appA.getState().moveCount == 2 and sentCount == 0)
+		check("Local undo reverses one player's move", appA.undo() and appA.getState().moveCount == 1)
+		check("Local resignation ends game without sending to relay", appA.resign() and appA.getState().gameOver and sentCount == 0)
+		local localGames = appA.vault.listGames()
+		local localPgn = appA.exportAnnotatedPGN()
+		check("Local games save as local and export the correct players and resignation result", localGames[1].mode == "local"
+			and localPgn:find('White player', 1, true) and localPgn:find('Black player', 1, true)
+			and localPgn:find('1-0', 1, true))
+		check("Local rematch resets the board and retains local mode", appA.rematch(false) and appA.getState().localGame and appA.getState().moveCount == 0)
+		findByName(appA.window.body, "ModeWhiteBtn").MouseButton1Click:Fire()
+		check("White bot mode exits local play and starts a fresh game", not appA.getState().localGame
+			and not appA.getState().twoPlayerMode and appA.getState().moveCount == 0)
+		localModeButton.MouseButton1Click:Fire()
+		appA.relay.sendMove = savedSendMove
 		check("startBobbyFischerMode(42) activates Chess960 #42 + fischer_classical playstyle",
-			appA.startBobbyFischerMode(42) == true and appA.getState().variant.id == "chess960" and appA.getState().variant.seed == 42)
+			appA.startBobbyFischerMode(42) == true and appA.getState().variant.id == "chess960" and appA.getState().variant.seed == 42
+			and appA.getState().localGame)
 		appA.setTimeControl("5+3")
 
 		appA.joinOnlineQueue({ variant = "chess960", timeControl = "5+3", seed = 518, forceHostSide = 1 })
@@ -1669,6 +1829,8 @@ do
 		check("Hints, Analyze, Undo & Review tab calls are blocked while waiting in Online Queue",
 			appA.toggleAnalysis() == false and appA.reviewGame() == false and appA.undo() == false
 			and appA.askCoach() == false and appA.setTab("review") == false)
+		check("Same-device mode cannot bypass online matchmaking Fair Play", not appA.startLocalGame()
+			and appA.getState().relayLocked and appA.getState().onlineQueue.active)
 
 		local savedPoll = appA.relay.pollQueue
 		appA.relay.pollQueue = function() return false, "temporary network failure" end
@@ -1695,6 +1857,8 @@ do
 		check("Matched Online Game keeps Fair Play Lock ON and hides EvalBar/Analyze/Hint",
 			stA.relayLocked == true and stB.relayLocked == true
 			and wAQueue.evalBar.Visible == false and wAQueue.analyzeBtn.Visible == false and wAQueue.hintBtn.Visible == false)
+		check("Same-device mode cannot bypass active online match", not appA.startLocalGame()
+			and not appA.setTwoPlayerMode(false) and appA.getState().relayLocked)
 
 		local originalMovePoll = appB.relay.pollMove
 		appB.relay.pollMove = function() return nil, "simulated disconnect" end

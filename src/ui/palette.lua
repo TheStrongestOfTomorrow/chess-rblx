@@ -51,12 +51,16 @@ function M.create(window, opts)
 
 	local modal = Instance.new("Frame")
 	modal.Name = "PaletteModal"
-	modal.Size = UDim2.new(0.76, 0, 0, 340)
-	modal.Position = UDim2.new(0.12, 0, 0.12, 0)
+	modal.Size = UDim2.new(0.92, 0, 0.90, 0)
+	modal.Position = UDim2.fromScale(0.5, 0.5)
+	modal.AnchorPoint = Vector2.new(0.5, 0.5)
 	modal.BackgroundColor3 = Win.color3(theme.panelBg)
 	modal.BorderSizePixel = 0
 	modal.ZIndex = 41
 	modal.Parent = backdrop
+	local modalLimit = Instance.new("UISizeConstraint")
+	modalLimit.MaxSize = Vector2.new(700, 340)
+	modalLimit.Parent = modal
 
 	local modalCorner = Instance.new("UICorner")
 	modalCorner.CornerRadius = UDim.new(0, 10)
@@ -68,7 +72,7 @@ function M.create(window, opts)
 
 	local searchBox = Instance.new("TextBox")
 	searchBox.Name = "QueryInput"
-	searchBox.Size = UDim2.new(1, -24, 0, 36)
+	searchBox.Size = UDim2.new(1, -64, 0, 36)
 	searchBox.Position = UDim2.fromOffset(12, 12)
 	searchBox.BackgroundColor3 = Win.color3(theme.surfaceBg)
 	searchBox.BorderSizePixel = 0
@@ -90,6 +94,22 @@ function M.create(window, opts)
 	boxPad.PaddingLeft = UDim.new(0, 10)
 	boxPad.PaddingRight = UDim.new(0, 10)
 	boxPad.Parent = searchBox
+
+	local closeButton = Instance.new("TextButton")
+	closeButton.Name = "PaletteClose"
+	closeButton.Size = UDim2.fromOffset(36, 36)
+	closeButton.Position = UDim2.new(1, -48, 0, 12)
+	closeButton.BackgroundColor3 = Win.color3(theme.surfaceBg)
+	closeButton.BorderSizePixel = 0
+	closeButton.Font = Enum.Font.GothamBold
+	closeButton.TextSize = 16
+	closeButton.TextColor3 = Win.color3(theme.text)
+	closeButton.Text = "X"
+	closeButton.ZIndex = 42
+	closeButton.Parent = modal
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 6)
+	closeCorner.Parent = closeButton
 
 	local hintLabel = Instance.new("TextLabel")
 	hintLabel.Size = UDim2.new(1, -24, 0, 18)
@@ -142,6 +162,7 @@ function M.create(window, opts)
 		backdrop.Visible = false
 		searchBox.PlaceholderText = "Find a command (AI Level, Analyze, Flip, Relay, Files, Theme)..."
 		searchBox.Text = ""
+		pcall(function() searchBox:ReleaseFocus() end)
 	end
 
 	local function executeCommand(cmd)
@@ -289,11 +310,14 @@ function M.create(window, opts)
 		searchBox.BackgroundColor3 = Win.color3(theme.surfaceBg)
 		searchBox.TextColor3 = Win.color3(theme.text)
 		searchBox.PlaceholderColor3 = Win.color3(theme.mutedText)
+		closeButton.BackgroundColor3 = Win.color3(theme.surfaceBg)
+		closeButton.TextColor3 = Win.color3(theme.text)
 		hintLabel.TextColor3 = Win.color3(theme.mutedText)
 		if palette.isOpen then renderList() end
 	end
 
 	window.track(backdrop.MouseButton1Click:Connect(close))
+	window.track(closeButton.MouseButton1Click:Connect(close))
 	window.track(searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 		if palette.isOpen and not promptHandler then
 			selectedIdx = 1
@@ -314,7 +338,7 @@ function M.create(window, opts)
 
 	if UIS then
 		window.track(UIS.InputBegan:Connect(function(input, gameProcessed)
-			if not window.alive then return end
+			if not window.alive or window.isMinimized() or window.screen.Enabled == false then return end
 			local ctrl = UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)
 			if ctrl and input.KeyCode == Enum.KeyCode.K then
 				palette.toggle()
