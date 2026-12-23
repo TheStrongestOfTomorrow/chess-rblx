@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-194528a08823
+-- Build: 1.0.0-f31a18c0d35b
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 35 modules, 867804 bytes of source.
+-- 35 modules, 876443 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    9999 bytes  1771ffc00929f940
@@ -33,14 +33,14 @@
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 19045 bytes  f47beb8854138480
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   276303 bytes  caa4c460086835f0
+--   src.ui.app                   280794 bytes  897a1f4822dd7a00
 --   src.ui.assets                  6062 bytes  c824addf04ced800
---   src.ui.board                  39965 bytes  d62b34a85450b800
---   src.ui.palette                10870 bytes  a86d66a0d7151800
---   src.ui.responsive              2347 bytes  866b2b8f58801660
---   ui-lib.window                 12444 bytes  d503f13866acd400
+--   src.ui.board                  40574 bytes  662580982151d400
+--   src.ui.palette                11902 bytes  715419a85ec02400
+--   src.ui.responsive              2699 bytes  8530400069156800
+--   ui-lib.window                 14599 bytes  01c2666819ae5000
 
-local __CHESS_BUILD = "1.0.0-194528a08823"
+local __CHESS_BUILD = "1.0.0-f31a18c0d35b"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -13342,9 +13342,9 @@ __CHESS_MODULES["src.ui.app"] = function(require)
 --   Tabs: Play | Learn | Openings | Train | Review  (+ "? Guide" Welcome modal)
 --   - First-load "Welcome & Learn Chess" onboarding modal persisted in Vault
 --   - Play: Eval bar, drag/click board, premoves, ELO pills, clocks, captured balance, review bar
---   - Learn: Interactive 16-stage course (target stars + rule/tactic challenges + trap coaching)
+--   - Learn: Interactive 20-stage course (target stars + rule/tactic challenges + trap coaching)
 --   - Openings: Anti-rote 5-question Blueprints + Semantic Concept Drills + Branching + SRS
---   - Train: 20 Tactical Puzzles, 3-Min Puzzle Rush (3 strikes), 6 Endgame Drills, Coord & Blindfold
+--   - Train: Tactical Puzzles, 3-Min Puzzle Rush (3 strikes), Endgame Drills, Coord & Blindfold
 --   - Review: Live Multi-PV, Analyze Game, clickable Eval Graph, Mistake Drills, Vault & Themes
 --   - Full Ctrl+K Command Palette & 2P Fair-Play Anti-Cheat Lock preserved
 local Engine = require("src.core.engine")
@@ -14011,7 +14011,7 @@ function M.mount(context)
 		if botPrefs and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
 			return true
 		end
-		if not twoPlayerMode or not relay.enabled then
+		if not twoPlayerMode or not (relay.enabled and not botPrefs.localGame) then
 			return false
 		end
 		local over = isGameEnded()
@@ -14213,21 +14213,25 @@ function M.mount(context)
 		playModeRow.BackgroundTransparency = 1
 		playModeRow.Parent = playPanel
 		local playModeGrid = Instance.new("UIGridLayout")
-		playModeGrid.CellSize = UDim2.new(0.238, 0, 1, 0)
-		playModeGrid.CellPadding = UDim2.new(0.016, 0, 0, 0)
+		playModeGrid.CellSize = UDim2.new(0.19, 0, 1, 0)
+		playModeGrid.CellPadding = UDim2.new(0.0125, 0, 0, 0)
 		playModeGrid.Parent = playModeRow
 
 		local playWhiteBtn, playWhiteStroke = makeRoundButton(playModeRow, "White", UDim2.fromScale(1, 1), nil, function()
 			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue(true) end
-			if twoPlayerMode then app.setTwoPlayerMode(false) end
+			local wasLocal = botPrefs.localGame
+			if twoPlayerMode and not app.setTwoPlayerMode(false) then return end
 			if humanSide ~= Engine.WHITE then app.swapSide() else notify("Playing as White") end
+			if wasLocal then app.newGame() end
 			refreshPlayPills()
 		end)
 		playWhiteBtn.Name = "ModeWhiteBtn"
 		local playBlackBtn, playBlackStroke = makeRoundButton(playModeRow, "Black", UDim2.fromScale(1, 1), nil, function()
 			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue(true) end
-			if twoPlayerMode then app.setTwoPlayerMode(false) end
+			local wasLocal = botPrefs.localGame
+			if twoPlayerMode and not app.setTwoPlayerMode(false) then return end
 			if humanSide ~= Engine.BLACK then app.swapSide() else notify("Playing as Black") end
+			if wasLocal then app.newGame() end
 			refreshPlayPills()
 		end)
 		playBlackBtn.Name = "ModeBlackBtn"
@@ -14236,10 +14240,14 @@ function M.mount(context)
 			refreshPlayPills()
 		end)
 		playFischerBtn.Name = "ModeFischerBtn"
+		local playLocalBtn, playLocalStroke = makeRoundButton(playModeRow, "Local 2P", UDim2.fromScale(1, 1), nil, function()
+			app.startLocalGame()
+		end)
+		playLocalBtn.Name = "ModeLocalBtn"
 		local playOnlineBtn, playOnlineStroke = makeRoundButton(playModeRow, "Online", UDim2.fromScale(1, 1), nil, function()
 			if botPrefs.onlineQueue and botPrefs.onlineQueue.active then
 				app.cancelOnlineQueue()
-			elseif twoPlayerMode then
+			elseif twoPlayerMode and not botPrefs.localGame then
 				if isRelayFairPlayLocked() then
 					notify("Resign or finish your active live game before leaving Relay")
 				else
@@ -14363,7 +14371,7 @@ function M.mount(context)
 				app.palette.openPrompt("Set Relay Room ID (talk & play with friend):", function(rm)
 					vault.setSetting("relayRoom", rm)
 					relay.configure({ roomId = rm })
-					if relay.enabled then startRelayPoller() end
+					if (relay.enabled and not botPrefs.localGame) then startRelayPoller() end
 					refreshBotCard()
 					notify("Relay Room: " .. relay.roomId)
 				end, {
@@ -14511,7 +14519,7 @@ function M.mount(context)
 		tabButtons._layout.btnLayout = btnLayout
 		tabButtons._layout.eloPills = eloPills
 		tabButtons._layout.tcPills = tcPills
-		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playFischerBtn, playOnlineBtn }
+		tabButtons._layout.playBtns = { playWhiteBtn, playBlackBtn, playFischerBtn, playLocalBtn, playOnlineBtn }
 		tabButtons._layout.sayBtn = sayBtn
 		tabButtons._layout.quickChatRow = quickChatRow
 
@@ -14527,11 +14535,12 @@ function M.mount(context)
 			end
 			local queueing = (botPrefs.onlineQueue ~= nil and botPrefs.onlineQueue.active == true)
 			local isFischer = (botPrefs.variant and botPrefs.variant.id == "chess960")
-			playOnlineBtn.Text = queueing and "Queueing..." or (twoPlayerMode and "Live 2P" or "Online")
+			playOnlineBtn.Text = queueing and "Queueing..." or (twoPlayerMode and not botPrefs.localGame and "Live 2P" or "Online")
 			markPill(playWhiteBtn, playWhiteStroke, (not twoPlayerMode) and (not queueing) and humanSide == Engine.WHITE)
 			markPill(playBlackBtn, playBlackStroke, (not twoPlayerMode) and (not queueing) and humanSide == Engine.BLACK)
 			markPill(playFischerBtn, playFischerStroke, isFischer)
-			markPill(playOnlineBtn, playOnlineStroke, queueing or twoPlayerMode)
+			markPill(playLocalBtn, playLocalStroke, twoPlayerMode and botPrefs.localGame)
+			markPill(playOnlineBtn, playOnlineStroke, queueing or (twoPlayerMode and not botPrefs.localGame))
 			for id, entry in pairs(eloPills) do
 				markPill(entry.btn, entry.stroke, id == currentPreset)
 			end
@@ -14681,12 +14690,22 @@ function M.mount(context)
 		end
 
 		if twoPlayerMode then
+			if botPrefs.localGame then
+				if botPrefs.avatar then botPrefs.avatar.Text = "2P" end
+				if botPrefs.nameLbl then botPrefs.nameLbl.Text = "Same-device chess · White vs Black" end
+				if botPrefs.msgLbl then botPrefs.msgLbl.Text = "Take turns on this device. Resign ends the current side's game." end
+				if botPrefs.switchBtn then botPrefs.switchBtn.Visible = false end
+				if botPrefs.renameBtn then botPrefs.renameBtn.Visible = false end
+				if botPrefs.muteBtn then botPrefs.muteBtn.Visible = false end
+				if tabButtons._layout and tabButtons._layout.quickChatRow then tabButtons._layout.quickChatRow.Visible = false end
+				return
+			end
 			if botPrefs.avatar then
 				botPrefs.avatar.BackgroundColor3 = Win.color3(currentTheme.accent)
 				botPrefs.avatar.Text = "2P"
 			end
 			if botPrefs.nameLbl then
-				local modeTag = relay.enabled and (relay.mode == "file" and "Local 2P" or "Live Relay") or "Offline 2P"
+				local modeTag = (relay.enabled and not botPrefs.localGame) and (relay.mode == "file" and "Local 2P" or "Live Relay") or "Offline 2P"
 				local oppTag = (botPrefs.onlineMatch and botPrefs.onlineMatch.opponentId) and (" vs " .. tostring(botPrefs.onlineMatch.opponentId)) or ""
 				botPrefs.nameLbl.Text = string.format("Room: %s%s · %s", tostring(relay.roomId or "default"), oppTag, modeTag)
 			end
@@ -14701,20 +14720,20 @@ function M.mount(context)
 			end
 			if botPrefs.msgLbl then
 				local connection = botPrefs.relayConnection
-				if relay.enabled and connection.resignStatus == "unconfirmed" then
+				if (relay.enabled and not botPrefs.localGame) and connection.resignStatus == "unconfirmed" then
 					botPrefs.msgLbl.Text = "Resign delivery unconfirmed. Opponent may not see it."
-				elseif relay.enabled and connection.moveUnconfirmed then
+				elseif (relay.enabled and not botPrefs.localGame) and connection.moveUnconfirmed then
 					botPrefs.msgLbl.Text = "Move delivery unconfirmed. Game may be out of sync."
-				elseif relay.enabled and connection.moveStatus == "sending" then
+				elseif (relay.enabled and not botPrefs.localGame) and connection.moveStatus == "sending" then
 					botPrefs.msgLbl.Text = "Sending move to relay..."
-				elseif relay.enabled and connection.status == "retrying" then
+				elseif (relay.enabled and not botPrefs.localGame) and connection.status == "retrying" then
 					botPrefs.msgLbl.Text = "Relay unreachable. Retrying; opponent status unknown."
 				elseif botPrefs.muted then
 					botPrefs.msgLbl.Text = "(Chat muted — click 'Chat ON' to enable)"
 				elseif botPrefs.relayChatText ~= "" then
 					botPrefs.msgLbl.Text = botPrefs.relayChatText
 				else
-					botPrefs.msgLbl.Text = relay.enabled
+					botPrefs.msgLbl.Text = (relay.enabled and not botPrefs.localGame)
 						and (connection.status == "reachable" and "Relay reachable. Opponent status unknown." or "Connecting to relay...")
 						or "Configure Relay URL or Local File Relay to chat live!"
 				end
@@ -15137,8 +15156,8 @@ function M.mount(context)
 			activeSide = curItem.side
 			allowInput = (pos.side == curItem.side)
 		else
-			activeSide = (analysisMode or (twoPlayerMode and not relay.enabled)) and 0 or humanSide
-			allowInput = (not isOver) and (not botThinking) and (analysisMode or (twoPlayerMode and (not relay.enabled or activeSide == 0 or pos.side == activeSide)) or pos.side == humanSide)
+			activeSide = (analysisMode or (twoPlayerMode and not (relay.enabled and not botPrefs.localGame))) and 0 or humanSide
+			allowInput = (not isOver) and (not botThinking) and (analysisMode or (twoPlayerMode and (not (relay.enabled and not botPrefs.localGame) or activeSide == 0 or pos.side == activeSide)) or pos.side == humanSide)
 		end
 		local allowPremove = premovesEnabled and (not isOver) and (not analysisMode) and (not inPuzzle) and (not inMistake)
 			and (not inLesson) and (not inRep) and (not (coordState and coordState.active)) and (activeSide ~= 0)
@@ -15178,10 +15197,10 @@ function M.mount(context)
 			result = result,
 			preset = currentPreset,
 			fen = fen,
-			botId = botPrefs.vsCoach and nil or botPrefs.bot.id,
-			coachId = botPrefs.coach.id,
+			botId = (not twoPlayerMode and not botPrefs.vsCoach) and botPrefs.bot.id or nil,
+			coachId = not twoPlayerMode and botPrefs.coach.id or nil,
 			vsCoach = botPrefs.vsCoach == true,
-			mode = twoPlayerMode and "relay" or (botPrefs.vsCoach and "coach" or "bot"),
+			mode = botPrefs.localGame and "local" or (twoPlayerMode and "relay" or (botPrefs.vsCoach and "coach" or "bot")),
 			plyCount = #historyMoves,
 		})
 		if not twoPlayerMode and not analysisMode and not endgameDrill then
@@ -15289,7 +15308,7 @@ function M.mount(context)
 								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.WHITE), result = "0-1", ply = #historyMoves })
 							end
 							syncBoard()
-							notify((twoPlayerMode and relay.enabled) and "White flagged (0-1) — Fair Play unlocked! Review Game" or "White flagged — 0-1")
+							notify((twoPlayerMode and (relay.enabled and not botPrefs.localGame)) and "White flagged (0-1) — Fair Play unlocked! Review Game" or "White flagged — 0-1")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "0-1")
 							end
@@ -15305,7 +15324,7 @@ function M.mount(context)
 								emitCoachReaction("gameover", { playerWon = (humanSide ~= Engine.BLACK), result = "1-0", ply = #historyMoves })
 							end
 							syncBoard()
-							notify((twoPlayerMode and relay.enabled) and "Black flagged (1-0) — Fair Play unlocked! Review Game" or "Black flagged — 1-0")
+							notify((twoPlayerMode and (relay.enabled and not botPrefs.localGame)) and "Black flagged (1-0) — Fair Play unlocked! Review Game" or "Black flagged — 1-0")
 							if context.hooks and type(context.hooks.onGameOver) == "function" then
 								pcall(context.hooks.onGameOver, "1-0")
 							end
@@ -15440,14 +15459,20 @@ function M.mount(context)
 		welcomeBackdrop.ZIndex = 36
 		welcomeBackdrop.Parent = win.root
 
-		local welcomeCard = Instance.new("Frame")
+		local welcomeCard = Instance.new("ScrollingFrame")
 		welcomeCard.Name = "WelcomeCard"
-		welcomeCard.Size = UDim2.fromOffset(470, 326)
-		welcomeCard.Position = UDim2.new(0.5, -235, 0.5, -163)
+		welcomeCard.Size = UDim2.new(1, -20, 1, -20)
+		welcomeCard.Position = UDim2.fromScale(0.5, 0.5)
+		welcomeCard.AnchorPoint = Vector2.new(0.5, 0.5)
+		welcomeCard.CanvasSize = UDim2.fromOffset(0, 326)
+		welcomeCard.ScrollBarThickness = 4
 		welcomeCard.BackgroundColor3 = Win.color3(currentTheme.panelBg)
 		welcomeCard.BorderSizePixel = 0
 		welcomeCard.ZIndex = 37
 		welcomeCard.Parent = welcomeBackdrop
+		local welcomeLimit = Instance.new("UISizeConstraint")
+		welcomeLimit.MaxSize = Vector2.new(470, 326)
+		welcomeLimit.Parent = welcomeCard
 		local wcc = Instance.new("UICorner")
 		wcc.CornerRadius = UDim.new(0, 10)
 		wcc.Parent = welcomeCard
@@ -15509,6 +15534,7 @@ function M.mount(context)
 			t1.Font = Enum.Font.GothamBold
 			t1.TextSize = 13
 			t1.TextXAlignment = Enum.TextXAlignment.Left
+			t1.TextTruncate = Enum.TextTruncate and Enum.TextTruncate.AtEnd or nil
 			t1.TextColor3 = Win.color3(currentTheme.text)
 			t1.Text = titleTxt
 			t1.ZIndex = 39
@@ -15520,6 +15546,8 @@ function M.mount(context)
 			t2.BackgroundTransparency = 1
 			t2.Font = Enum.Font.Gotham
 			t2.TextSize = 11
+			t2.TextWrapped = true
+			t2.TextYAlignment = Enum.TextYAlignment.Top
 			t2.TextXAlignment = Enum.TextXAlignment.Left
 			t2.TextColor3 = Win.color3(isAccent and currentTheme.text or currentTheme.mutedText)
 			t2.Text = descTxt
@@ -15550,7 +15578,7 @@ function M.mount(context)
 		end
 
 		makeWelcomeChoice(96,
-			"1. Learn Chess (Interactive 16-Stage Course)",
+			"1. Learn Chess (Interactive 20-Stage Course)",
 			"Piece moves with target stars, safe captures, castling, en passant, checkmate & stalemate!",
 			true,
 			function()
@@ -15748,6 +15776,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		reviewIdx = nil
 		reviewData = nil
@@ -16182,6 +16211,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		reviewIdx = nil
 		reviewData = nil
@@ -17074,11 +17104,11 @@ function M.mount(context)
 	end
 
 	function app.pollRelayOnce()
-		if not twoPlayerMode or not relay.enabled then return false end
+		if not twoPlayerMode or not (relay.enabled and not botPrefs.localGame) then return false end
 		local connection, room, baseUrl = botPrefs.relayConnection, relay.roomId, relay.baseUrl
 		local appliedMove, pollError, polled = false, nil, false
 		local function currentSession()
-			return app.alive and twoPlayerMode and relay.enabled
+			return app.alive and twoPlayerMode and (relay.enabled and not botPrefs.localGame)
 				and botPrefs.relayConnection == connection and relay.roomId == room and relay.baseUrl == baseUrl
 		end
 		local _, ended = Engine.gameStatus(pos, repCounts)
@@ -17141,12 +17171,12 @@ function M.mount(context)
 	startRelayPoller = function()
 		relayToken = relayToken + 1
 		local myRelay = relayToken
-		if not twoPlayerMode or not relay.enabled then return end
+		if not twoPlayerMode or not (relay.enabled and not botPrefs.localGame) then return end
 		if type(task) ~= "table" or type(task.spawn) ~= "function" or type(task.wait) ~= "function" then
 			return
 		end
 		spawnTask(function()
-			while app.alive and myRelay == relayToken and twoPlayerMode and relay.enabled do
+			while app.alive and myRelay == relayToken and twoPlayerMode and (relay.enabled and not botPrefs.localGame) do
 				app.pollRelayOnce()
 				if not app.alive or myRelay ~= relayToken then break end
 				local failures = botPrefs.relayConnection.pollFailures or 0
@@ -17165,6 +17195,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		reviewIdx = nil
 		reviewData = nil
@@ -17213,6 +17244,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		reviewIdx = nil
 		clockExpiredResult = nil
@@ -17621,7 +17653,7 @@ function M.mount(context)
 		local preMovePos = (not analysisMode and not twoPlayerMode) and Engine.clone(pos) or nil
 		local san, result = commitMove(move)
 		if analysisMode then return end
-		if twoPlayerMode and relay.enabled then
+		if twoPlayerMode and (relay.enabled and not botPrefs.localGame) then
 			-- Snapshot before yielding: the board or room may change while the request runs.
 			local connection, room, baseUrl = botPrefs.relayConnection, relay.roomId, relay.baseUrl
 			local payload = { ply = #historyMoves, uci = Engine.toUCI(move), san = san, fen = Engine.toFEN(pos) }
@@ -17779,7 +17811,8 @@ function M.mount(context)
 		whiteClock, blackClock = tcObj.base, tcObj.base
 		boardView.clearArrow()
 		boardView.clearMoveBadge()
-		if twoPlayerMode and relay.enabled and relay.mode == "file" then
+		boardView.clearPremove()
+		if twoPlayerMode and (relay.enabled and not botPrefs.localGame) and relay.mode == "file" then
 			relay.reset()
 		else
 			relay.lastPly = 0
@@ -17787,7 +17820,7 @@ function M.mount(context)
 		emitCoachReaction("greeting", { ply = 1 })
 		syncBoard()
 		startClockLoop()
-		notify("Started new game vs " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id]))
+		notify(botPrefs.localGame and "Started same-device game: White vs Black" or ("Started new game vs " .. Engine.Bots.displayName(botPrefs.bot, botPrefs.customNames[botPrefs.bot.id])))
 		if twoPlayerMode then
 			startRelayPoller()
 		elseif not analysisMode and pos.side ~= humanSide then
@@ -17841,7 +17874,7 @@ function M.mount(context)
 			return false
 		end
 		local losingSide
-		if botPrefs.onlineMatch or (twoPlayerMode and relay.enabled and (relay.playerId == "white" or relay.playerId == "black")) then
+		if botPrefs.onlineMatch or (twoPlayerMode and (relay.enabled and not botPrefs.localGame) and (relay.playerId == "white" or relay.playerId == "black")) then
 			losingSide = (humanSide ~= 0) and humanSide or ((relay.playerId == "black") and Engine.BLACK or Engine.WHITE)
 		elseif twoPlayerMode then
 			losingSide = pos.side
@@ -17851,7 +17884,7 @@ function M.mount(context)
 		manualGameResult = (losingSide == Engine.WHITE) and "0-1" or "1-0"
 		playSound("gameover")
 		finalizeGameRecord(manualGameResult)
-		if twoPlayerMode and relay.enabled and type(relay.sendChat) == "function" then
+		if twoPlayerMode and (relay.enabled and not botPrefs.localGame) and type(relay.sendChat) == "function" then
 			local resOut = manualGameResult
 			local connection, room, baseUrl = botPrefs.relayConnection, relay.roomId, relay.baseUrl
 			connection.resignStatus = "sending"
@@ -17869,7 +17902,7 @@ function M.mount(context)
 			emitCoachReaction("gameover", { playerWon = (losingSide ~= humanSide), result = manualGameResult, ply = #historyMoves })
 		end
 		syncBoard()
-		local msg = (twoPlayerMode and relay.enabled)
+		local msg = (twoPlayerMode and (relay.enabled and not botPrefs.localGame))
 			and (botPrefs.relayConnection.resignStatus == "unconfirmed"
 				and "Resignation delivery unconfirmed. Your opponent may not see it."
 				or string.format("Resigned locally (%s); opponent receipt not confirmed.", manualGameResult))
@@ -17881,7 +17914,38 @@ function M.mount(context)
 		return true
 	end
 
+	function app.startLocalGame()
+		if isRelayFairPlayLocked() then
+			notify("Finish or resign your online game, or cancel matchmaking first")
+			return false
+		end
+		if botPrefs.localGame and twoPlayerMode then
+			notify("Already playing on this device; use New Game to restart")
+			return true
+		end
+		searchToken = searchToken + 1
+		analysisToken = analysisToken + 1
+		relayToken = relayToken + 1
+		botThinking = false
+		analysisMode = false
+		botPrefs.onlineMatch = nil
+		botPrefs.relayConnection = { status = "idle", pollFailures = 0 }
+		botPrefs.localGame = true
+		twoPlayerMode = true
+		flipped = false
+		app.dismissWelcome(false)
+		app.newGame()
+		app.setTab("play")
+		refreshBotCard()
+		return true
+	end
+
 	function app.setTwoPlayerMode(enabled, cfg)
+		if not enabled and isRelayFairPlayLocked() then
+			notify("Finish or resign your online game, or cancel matchmaking first")
+			return false
+		end
+		botPrefs.localGame = false
 		botPrefs.relayConnection = { status = "connecting", pollFailures = 0 }
 		if enabled and botPrefs.onlineQueue and botPrefs.onlineQueue.active then
 			app.cancelOnlineQueue(true)
@@ -17906,6 +17970,7 @@ function M.mount(context)
 		end
 		refreshBotCard()
 		syncBoard()
+		return true
 	end
 
 	function app.swapSide()
@@ -18088,6 +18153,7 @@ function M.mount(context)
 		end
 		botPrefs.vsCoach = true
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		currentPreset = Engine.Coaches.MODEL_PRESET
 		currentWeights = Mods.getWeights("balanced")
 		gambitBook = false
@@ -18224,7 +18290,7 @@ function M.mount(context)
 			pushChatLog(sender, clean, "you")
 			botPrefs.relayChatText = "You: " .. clean
 			refreshBotCard()
-			if relay.enabled and type(relay.sendChat) == "function" then
+			if (relay.enabled and not botPrefs.localGame) and type(relay.sendChat) == "function" then
 				spawnTask(function()
 					local ok, resOrErr = relay.sendChat(clean, { quickId = quickId })
 					notify(ok and ("Sent: " .. clean) or ("Chat relay error: " .. tostring(resOrErr)))
@@ -18322,7 +18388,7 @@ function M.mount(context)
 	end
 
 	function app.pollChatNow()
-		if not twoPlayerMode or not relay.enabled or type(relay.pollChat) ~= "function" then
+		if not twoPlayerMode or not (relay.enabled and not botPrefs.localGame) or type(relay.pollChat) ~= "function" then
 			return {}
 		end
 		local incoming = relay.pollChat()
@@ -18385,7 +18451,7 @@ function M.mount(context)
 			app.cancelOnlineQueue(true)
 			return app.joinOnlineQueue({ variant = qv, timeControl = tcId })
 		end
-		if isRelayFairPlayLocked() and twoPlayerMode and relay.enabled then
+		if isRelayFairPlayLocked() and twoPlayerMode and (relay.enabled and not botPrefs.localGame) then
 			notify("Fair Play: Clock cannot be changed mid-match")
 			return false
 		end
@@ -18622,9 +18688,9 @@ function M.mount(context)
 				}
 			end
 		end
-		return Engine.Trainer.exportAnnotatedPGN(Engine, historyMoves, startFEN, mapped, res or "*", {
-			White = (humanSide == Engine.WHITE) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name),
-			Black = (humanSide == Engine.BLACK) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name),
+		return Engine.Trainer.exportAnnotatedPGN(Engine, historyMoves, startFEN, mapped, res or clockExpiredResult or manualGameResult or "*", {
+			White = botPrefs.localGame and "White player" or ((humanSide == Engine.WHITE) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name)),
+			Black = botPrefs.localGame and "Black player" or ((humanSide == Engine.BLACK) and "Player" or (botPrefs.vsCoach and botPrefs.coach.name or botPrefs.bot.name)),
 		})
 	end
 
@@ -18727,6 +18793,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		reviewIdx = nil
 		reviewData = nil
@@ -18804,6 +18871,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		reviewIdx = nil
 		reviewData = nil
@@ -19006,6 +19074,7 @@ function M.mount(context)
 		flipped = (humanSide == Engine.BLACK)
 		vault.setSetting("flipped", flipped)
 
+		botPrefs.localGame = false
 		twoPlayerMode = true
 		relay.configure({ roomId = botPrefs.onlineMatch.roomId })
 		relay.lastPly = 0
@@ -19090,7 +19159,7 @@ function M.mount(context)
 
 	function app.joinOnlineQueue(opts)
 		opts = opts or {}
-		if isGameEnded() == false and twoPlayerMode and relay.enabled and not (botPrefs.onlineQueue and botPrefs.onlineQueue.active) then
+		if isGameEnded() == false and twoPlayerMode and (relay.enabled and not botPrefs.localGame) and not (botPrefs.onlineQueue and botPrefs.onlineQueue.active) then
 			notify("Finish or Resign your active live match before queueing")
 			return false
 		end
@@ -19111,6 +19180,7 @@ function M.mount(context)
 		relayToken = relayToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = false
 		botPrefs.threatsOn = false
 		botPrefs.onlineMatch = nil
@@ -19364,6 +19434,7 @@ function M.mount(context)
 		analysisToken = analysisToken + 1
 		botThinking = false
 		twoPlayerMode = false
+		botPrefs.localGame = false
 		analysisMode = true
 		reviewIdx = nil
 		reviewData = nil
@@ -19431,6 +19502,7 @@ function M.mount(context)
 			preset = currentPreset,
 			moveCount = #historyMoves,
 			fullscreen = win.isFullscreen and win.isFullscreen() or false,
+			minimized = win.isMinimized and win.isMinimized() or false,
 			vsCoach = botPrefs.vsCoach == true,
 			storageBackend = vault.backend,
 			profile = botPrefs.profile,
@@ -19471,6 +19543,7 @@ function M.mount(context)
 			career = vault.getCareerSummary(),
 			analysisMode = analysisMode,
 			twoPlayerMode = twoPlayerMode,
+			localGame = botPrefs.localGame == true and twoPlayerMode,
 			relayLocked = isRelayFairPlayLocked(),
 			gameOver = isGameEnded(),
 			onlineQueue = botPrefs.onlineQueue,
@@ -20011,13 +20084,14 @@ function M.mount(context)
 			end },
 			{ category = "Variants", label = "Bobby Fischer Mode (Chess960 Randomized Back Rank)" .. lockTag, keywords = "bobby fischer chess960 random 960 castling variant", run = function() app.startBobbyFischerMode() end },
 			{ category = "Relay", label = (botPrefs.onlineQueue and botPrefs.onlineQueue.active) and "Cancel Online Matchmaking Queue" or "Find Online Match (Global Queue · Standard / Fischer 960)", keywords = "online matchmaking queue find match global player 2p cloudflare", run = function() if botPrefs.onlineQueue and botPrefs.onlineQueue.active then app.cancelOnlineQueue() else app.joinOnlineQueue() end end },
+			{ category = "Play", label = "Start Same-Device 2-Player Game", keywords = "local hotseat pass play two players offline", run = function() app.startLocalGame() end },
 			{ category = "Relay", label = twoPlayerMode and "Switch to Bot Mode" or "Switch to 2-Player Relay Mode", keywords = "multiplayer http network 2p fairplay", run = function() app.setTwoPlayerMode(not twoPlayerMode) end },
-			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared worker tunnel", prompt = { title = "Enter Relay URL (Cloudflare Worker or file://room)", initial = (relay.baseUrl ~= "" and relay.baseUrl or Relay.DEFAULT_URL), placeholder = Relay.DEFAULT_URL, submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify(relay.enabled and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
-			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if relay.enabled and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
+			{ category = "Relay", label = "Configure Relay Server URL...", keywords = "http url cloudflared worker tunnel", prompt = { title = "Enter Relay URL (Cloudflare Worker or file://room)", initial = (relay.baseUrl ~= "" and relay.baseUrl or Relay.DEFAULT_URL), placeholder = Relay.DEFAULT_URL, submit = function(url) vault.setSetting("relayUrl", url); relay.configure({ baseUrl = url }); enforceRelayFairPlay(false); syncBoard(); if (relay.enabled and not botPrefs.localGame) and twoPlayerMode then startRelayPoller() end; notify((relay.enabled and not botPrefs.localGame) and ("Relay URL saved: " .. url) or "Relay URL saved (no transport)") end } },
+			{ category = "Relay", label = "Set Relay Room ID...", keywords = "room code lobby id", prompt = { title = "Enter Room ID", initial = relay.roomId, placeholder = "room-42", submit = function(rm) vault.setSetting("relayRoom", rm); relay.configure({ roomId = rm }); if (relay.enabled and not botPrefs.localGame) and twoPlayerMode then startRelayPoller() end; notify("Relay Room: " .. relay.roomId) end } },
 			{ category = "Relay", label = "Set Relay Player ID...", keywords = "player id name white black", prompt = { title = "Enter Player ID (white/black)", initial = relay.playerId, placeholder = "player1", submit = function(pid) vault.setSetting("relayPlayer", pid); relay.configure({ playerId = pid }); notify("Relay Player ID: " .. relay.playerId) end } },
 			{ category = "Relay", label = "Use Local File Relay (writefile/readfile)", keywords = "local file relay writefile readfile same pc", run = function() local url = "file://" .. (relay.roomId or "default"); vault.setSetting("relayUrl", url); app.setTwoPlayerMode(true, { baseUrl = url }); notify("Local File Relay active (Fair Play Lock ON): " .. url) end },
 			{ category = "Relay", label = "Poll Opponent Move & Chat Now", keywords = "sync fetch network chat", run = function()
-				if not relay.enabled then notify("Relay not configured") return end
+				if not (relay.enabled and not botPrefs.localGame) then notify("Relay not configured") return end
 				spawnTask(function()
 					local mv, rerr = relay.pollMove(#historyMoves)
 					if mv and mv.uci then
@@ -20177,12 +20251,15 @@ function M.mount(context)
 	})
 
 	win.track(win.cmdButton.MouseButton1Click:Connect(app.palette.toggle))
+	win.track(win.minimizeButton.MouseButton1Click:Connect(function()
+		if app.palette and app.palette.isOpen then app.palette.close() end
+	end))
 	win.track(win.closeButton.MouseButton1Click:Connect(app.unload))
 
 	local okUIS, UIS = pcall(function() return game and game:GetService("UserInputService") end)
 	if okUIS and UIS and Enum and Enum.KeyCode then
 		win.track(UIS.InputBegan:Connect(function(input, gameProcessed)
-			if not app.alive or gameProcessed then return end
+			if not app.alive or gameProcessed or win.isMinimized() or win.screen.Enabled == false then return end
 			if app.palette and app.palette.isOpen then return end
 			if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 			local kc = input.KeyCode
@@ -20233,7 +20310,7 @@ function M.mount(context)
 	if (not onboardingSeen) and (context.skipOnboarding ~= true) and (not twoPlayerMode) and (not analysisMode) then
 		app.showWelcome()
 	end
-	if twoPlayerMode and relay.enabled then
+	if twoPlayerMode and (relay.enabled and not botPrefs.localGame) then
 		startRelayPoller()
 	elseif not analysisMode and not twoPlayerMode and pos.side ~= humanSide then
 		triggerBotMove()
@@ -20781,6 +20858,7 @@ function M.create(parent, opts)
 	local onSquareIntercept = nil
 
 	local dragFrom = nil
+	local dragTouch = nil
 	local dragIsPremove = false
 	local rightDragFrom = nil
 	local dragStartX, dragStartY = 0, 0
@@ -21269,6 +21347,8 @@ function M.create(parent, opts)
 	end
 
 	local function handleSquareClick(s)
+		-- Ignore a second finger's click while a piece is actively being dragged.
+		if dragActive then return end
 		if suppressNextClick then
 			suppressNextClick = false
 			return
@@ -21430,8 +21510,13 @@ function M.create(parent, opts)
 			btn.InputBegan:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1
 					or input.UserInputType == Enum.UserInputType.Touch then
+					-- A different finger must not take over an active drag.
+					if dragTouch and input ~= dragTouch then return end
+					-- Some devices emit no click after a drag. Don't swallow the next tap.
+					suppressNextClick = false
 					local okDrag, isPre = canControlSquare(s)
 					if okDrag and input.Position then
+						dragTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
 						dragFrom = s
 						dragIsPremove = isPre
 						dragStartX = input.Position.X
@@ -21494,6 +21579,7 @@ function M.create(parent, opts)
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
 			end
+			if dragTouch and input ~= dragTouch then return end
 			local p = input.Position
 			if not p then return end
 			local dx, dy = p.X - dragStartX, p.Y - dragStartY
@@ -21549,10 +21635,12 @@ function M.create(parent, opts)
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
 			end
+			if dragTouch and input ~= dragTouch then return end
 			local fromSq = dragFrom
 			local isPre = dragIsPremove
 			local wasDragging = dragActive
 			dragFrom = nil
+			dragTouch = nil
 			dragIsPremove = false
 			dragActive = false
 			dragOverlay.Visible = false
@@ -21601,6 +21689,7 @@ function M.create(parent, opts)
 		promoOverlay.Visible = false
 		pendingPromos = nil
 		dragFrom = nil
+		dragTouch = nil
 		dragActive = false
 		dragOverlay.Visible = false
 		refreshLegalIndex()
@@ -21712,6 +21801,7 @@ function M.create(parent, opts)
 		selectedSq = nil
 		premoveFrom = nil
 		dragFrom = nil
+		dragTouch = nil
 		dragActive = false
 		dragOverlay.Visible = false
 		hoverSq = nil
@@ -21888,12 +21978,16 @@ function M.create(window, opts)
 
 	local modal = Instance.new("Frame")
 	modal.Name = "PaletteModal"
-	modal.Size = UDim2.new(0.76, 0, 0, 340)
-	modal.Position = UDim2.new(0.12, 0, 0.12, 0)
+	modal.Size = UDim2.new(0.92, 0, 0.90, 0)
+	modal.Position = UDim2.fromScale(0.5, 0.5)
+	modal.AnchorPoint = Vector2.new(0.5, 0.5)
 	modal.BackgroundColor3 = Win.color3(theme.panelBg)
 	modal.BorderSizePixel = 0
 	modal.ZIndex = 41
 	modal.Parent = backdrop
+	local modalLimit = Instance.new("UISizeConstraint")
+	modalLimit.MaxSize = Vector2.new(700, 340)
+	modalLimit.Parent = modal
 
 	local modalCorner = Instance.new("UICorner")
 	modalCorner.CornerRadius = UDim.new(0, 10)
@@ -21905,7 +21999,7 @@ function M.create(window, opts)
 
 	local searchBox = Instance.new("TextBox")
 	searchBox.Name = "QueryInput"
-	searchBox.Size = UDim2.new(1, -24, 0, 36)
+	searchBox.Size = UDim2.new(1, -64, 0, 36)
 	searchBox.Position = UDim2.fromOffset(12, 12)
 	searchBox.BackgroundColor3 = Win.color3(theme.surfaceBg)
 	searchBox.BorderSizePixel = 0
@@ -21927,6 +22021,22 @@ function M.create(window, opts)
 	boxPad.PaddingLeft = UDim.new(0, 10)
 	boxPad.PaddingRight = UDim.new(0, 10)
 	boxPad.Parent = searchBox
+
+	local closeButton = Instance.new("TextButton")
+	closeButton.Name = "PaletteClose"
+	closeButton.Size = UDim2.fromOffset(36, 36)
+	closeButton.Position = UDim2.new(1, -48, 0, 12)
+	closeButton.BackgroundColor3 = Win.color3(theme.surfaceBg)
+	closeButton.BorderSizePixel = 0
+	closeButton.Font = Enum.Font.GothamBold
+	closeButton.TextSize = 16
+	closeButton.TextColor3 = Win.color3(theme.text)
+	closeButton.Text = "X"
+	closeButton.ZIndex = 42
+	closeButton.Parent = modal
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 6)
+	closeCorner.Parent = closeButton
 
 	local hintLabel = Instance.new("TextLabel")
 	hintLabel.Size = UDim2.new(1, -24, 0, 18)
@@ -21979,6 +22089,7 @@ function M.create(window, opts)
 		backdrop.Visible = false
 		searchBox.PlaceholderText = "Find a command (AI Level, Analyze, Flip, Relay, Files, Theme)..."
 		searchBox.Text = ""
+		pcall(function() searchBox:ReleaseFocus() end)
 	end
 
 	local function executeCommand(cmd)
@@ -22126,11 +22237,14 @@ function M.create(window, opts)
 		searchBox.BackgroundColor3 = Win.color3(theme.surfaceBg)
 		searchBox.TextColor3 = Win.color3(theme.text)
 		searchBox.PlaceholderColor3 = Win.color3(theme.mutedText)
+		closeButton.BackgroundColor3 = Win.color3(theme.surfaceBg)
+		closeButton.TextColor3 = Win.color3(theme.text)
 		hintLabel.TextColor3 = Win.color3(theme.mutedText)
 		if palette.isOpen then renderList() end
 	end
 
 	window.track(backdrop.MouseButton1Click:Connect(close))
+	window.track(closeButton.MouseButton1Click:Connect(close))
 	window.track(searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 		if palette.isOpen and not promptHandler then
 			selectedIdx = 1
@@ -22151,7 +22265,7 @@ function M.create(window, opts)
 
 	if UIS then
 		window.track(UIS.InputBegan:Connect(function(input, gameProcessed)
-			if not window.alive then return end
+			if not window.alive or window.isMinimized() or window.screen.Enabled == false then return end
 			local ctrl = UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.RightControl)
 			if ctrl and input.KeyCode == Enum.KeyCode.K then
 				palette.toggle()
@@ -22198,7 +22312,7 @@ end
 -- ==========================================================================
 __CHESS_MODULES["src.ui.responsive"] = function(require)
 --!optimize 2
--- Responsive touch layout for the workbench. Desktop layout remains unchanged.
+-- Responsive touch layout and compact startup. Desktop layout remains unchanged.
 local M = {}
 
 function M.install(win, layout, applyFullscreenLayout, context, app)
@@ -22221,22 +22335,26 @@ function M.install(win, layout, applyFullscreenLayout, context, app)
 	local function responsive()
 		if not app.alive then return end
 		local size = win.root.AbsoluteSize
-		local portrait = win.isFullscreen() and size and size.X > 0 and size.Y > size.X
-		if layout.layoutTraining then layout.layoutTraining(portrait) end
+		if not size or size.X <= 0 or size.Y <= 0 then return end
+		local portrait = size.Y > size.X
+		local full = win.isFullscreen()
+		applyFullscreenLayout(full)
+		if layout.layoutTraining then layout.layoutTraining(true) end
+		viewport.Visible = true
+		if layout.rightPane.Parent ~= viewport then layout.rightPane.Parent = viewport end
 		if portrait then
-			viewport.Visible = true
+			local top = full and 54 or 46
 			viewport.Position = UDim2.new(0, 12, 0.48, 0)
 			viewport.Size = UDim2.new(1, -24, 0.52, -12)
-			if layout.rightPane.Parent ~= viewport then layout.rightPane.Parent = viewport end
-			layout.rightPane.Position = UDim2.fromOffset(0, 0)
-			layout.rightPane.Size = UDim2.new(1, -6, 0, 620)
-			layout.leftPane.Position = UDim2.fromOffset(12, 54)
-			layout.leftPane.Size = UDim2.new(1, -24, 0.48, -60)
+			layout.leftPane.Position = UDim2.fromOffset(12, top)
+			layout.leftPane.Size = UDim2.new(1, -24, 0.48, -(top + 6))
 		else
-			if layout.rightPane.Parent ~= win.body then layout.rightPane.Parent = win.body end
-			viewport.Visible = false
-			applyFullscreenLayout(win.isFullscreen())
+			-- Landscape phones can be short: scroll the sidebar rather than clipping controls.
+			viewport.Position = layout.rightPane.Position
+			viewport.Size = layout.rightPane.Size
 		end
+		layout.rightPane.Position = UDim2.fromOffset(0, 0)
+		layout.rightPane.Size = UDim2.new(1, -6, 0, 620)
 	end
 
 	win.onFullscreenChanged(function(isFull)
@@ -22252,9 +22370,14 @@ function M.install(win, layout, applyFullscreenLayout, context, app)
 		local size = win.screen.AbsoluteSize
 		if not size or size.X <= 0 or size.Y <= 0 then return end
 		checkedInitialSize = true
-		if context.autoFullscreenTouch ~= false
-			and (size.X < (context.width or 900) or size.Y < (context.height or 600)) then
-			win.setFullscreen(true)
+		if size.X < (context.width or 900) or size.Y < (context.height or 600) then
+			if context.autoFullscreenTouch == true then
+				win.setFullscreen(true)
+			elseif context.autoFitTouch ~= false then
+				-- A centered floating window keeps the game visible around it.
+				win.root.Size = UDim2.fromScale(0.88, 0.76)
+				win.root.Position = UDim2.fromScale(0.06, 0.12)
+			end
 		end
 	end
 	win.track(win.screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(initialFit))
@@ -22274,6 +22397,9 @@ __CHESS_MODULES["ui-lib.window"] = function(require)
 -- Lightweight draggable & resizable Roblox ScreenGui window manager.
 -- Includes dynamic host checks so the module loads cleanly even off-Roblox.
 local M = {}
+local clamp = math.clamp or function(value, lo, hi)
+	return math.max(lo, math.min(value, hi))
+end
 
 local function getService(name)
 	if type(game) ~= "userdata" and type(game) ~= "table" then return nil end
@@ -22348,6 +22474,28 @@ function M.createWindow(opts)
 	root.BorderSizePixel = 0
 	root.ClipsDescendants = true
 	root.Parent = screen
+
+	-- Minimize to a separate on-screen launcher, not an off-screen title bar.
+	local launcher = Instance.new("TextButton")
+	launcher.Name = "ChessLauncher"
+	launcher.Size = UDim2.fromOffset(48, 48)
+	launcher.Position = UDim2.new(0, 12, 0.5, -24)
+	launcher.BackgroundColor3 = M.color3(theme.accent)
+	launcher.BorderSizePixel = 0
+	launcher.Font = Enum.Font.GothamBold
+	launcher.TextSize = 22
+	launcher.TextColor3 = M.color3(theme.text)
+	launcher.Text = "C"
+	launcher.Visible = false
+	launcher.ZIndex = 50
+	launcher.Parent = screen
+	local launcherCorner = Instance.new("UICorner")
+	launcherCorner.CornerRadius = UDim.new(1, 0)
+	launcherCorner.Parent = launcher
+	local launcherStroke = Instance.new("UIStroke")
+	launcherStroke.Color = M.color3(theme.border)
+	launcherStroke.Thickness = 1
+	launcherStroke.Parent = launcher
 
 	local rootCorner = Instance.new("UICorner")
 	rootCorner.CornerRadius = UDim.new(0, 10)
@@ -22455,6 +22603,20 @@ function M.createWindow(opts)
 	closeCorner.CornerRadius = UDim.new(0, 6)
 	closeCorner.Parent = closeBtn
 
+	if UIS and UIS.TouchEnabled then
+		-- Bigger header controls are easier to tap without hiding the title.
+		titleLabel.Size = UDim2.new(1, -210, 1, 0)
+		cmdBtn.Size = UDim2.fromOffset(84, 30)
+		cmdBtn.Position = UDim2.new(1, -202, 0.5, -15)
+		cmdBtn.Text = "Commands"
+		fullBtn.Size = UDim2.fromOffset(34, 30)
+		fullBtn.Position = UDim2.new(1, -114, 0.5, -15)
+		minBtn.Size = UDim2.fromOffset(34, 30)
+		minBtn.Position = UDim2.new(1, -76, 0.5, -15)
+		closeBtn.Size = UDim2.fromOffset(34, 30)
+		closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+	end
+
 	local body = Instance.new("Frame")
 	body.Name = "Body"
 	body.Position = UDim2.fromOffset(0, 38)
@@ -22477,8 +22639,8 @@ function M.createWindow(opts)
 
 	-- Drag & Resize interaction
 	local dragging, resizing = false, false
+	local activeTouch = nil
 	local dragStartMouse, dragStartPos, dragStartSize
-	local savedHeight = height
 	local minimized = false
 	local fullscreen = false
 	local savedBounds = { size = root.Size, pos = root.Position }
@@ -22487,16 +22649,18 @@ function M.createWindow(opts)
 	local function clampPosition(x, y, w, h)
 		local viewSize = screen.AbsoluteSize
 		if viewSize.X <= 0 or viewSize.Y <= 0 then return x, y end
-		local maxX = math.max(0, viewSize.X - 60)
-		local maxY = math.max(0, viewSize.Y - 40)
-		return math.clamp(x, -w + 80, maxX), math.clamp(y, 0, maxY)
+		-- Keep the header and its controls reachable on small touch screens.
+		local maxX = math.max(0, viewSize.X - w)
+		local maxY = math.max(0, viewSize.Y - h)
+		return clamp(x, 0, maxX), clamp(y, 0, maxY)
 	end
 
 	if UIS then
 		track(header.InputBegan:Connect(function(input)
-			if fullscreen then return end
+			if fullscreen or dragging or resizing then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
 				dragging = true
 				dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
 				dragStartPos = Vector2.new(root.AbsolutePosition.X, root.AbsolutePosition.Y)
@@ -22504,9 +22668,10 @@ function M.createWindow(opts)
 		end))
 
 		track(grip.InputBegan:Connect(function(input)
-			if minimized or fullscreen then return end
+			if minimized or fullscreen or dragging or resizing then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
 				resizing = true
 				dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
 				dragStartSize = Vector2.new(root.AbsoluteSize.X, root.AbsoluteSize.Y)
@@ -22515,6 +22680,7 @@ function M.createWindow(opts)
 
 		track(UIS.InputChanged:Connect(function(input)
 			if fullscreen or (not dragging and not resizing) then return end
+			if activeTouch and input ~= activeTouch then return end
 			if input.UserInputType ~= Enum.UserInputType.MouseMovement
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
@@ -22530,18 +22696,21 @@ function M.createWindow(opts)
 				root.Position = UDim2.fromOffset(nx, ny)
 			elseif resizing then
 				local view = screen.AbsoluteSize
-				local maxW = math.max(minW, view.X - 24)
-				local maxH = math.max(minH, view.Y - 24)
-				local nw = math.clamp(dragStartSize.X + delta.X, minW, maxW)
-				local nh = math.clamp(dragStartSize.Y + delta.Y, minH, maxH)
-				savedHeight = nh
+				if view.X <= 0 or view.Y <= 0 then return end
+				local origin = root.AbsolutePosition
+				local maxW = math.max(1, view.X - math.max(0, origin.X) - 8)
+				local maxH = math.max(1, view.Y - math.max(0, origin.Y) - 8)
+				local nw = clamp(dragStartSize.X + delta.X, math.min(minW, maxW), maxW)
+				local nh = clamp(dragStartSize.Y + delta.Y, math.min(minH, maxH), maxH)
 				root.Size = UDim2.fromOffset(nw, nh)
 			end
 		end))
 
 		track(UIS.InputEnded:Connect(function(input)
+			if activeTouch and input ~= activeTouch then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = nil
 				dragging = false
 				resizing = false
 			end
@@ -22557,6 +22726,7 @@ function M.createWindow(opts)
 		cmdButton = cmdBtn,
 		fullscreenButton = fullBtn,
 		minimizeButton = minBtn,
+		launcherButton = launcher,
 		closeButton = closeBtn,
 		alive = true,
 	}
@@ -22572,15 +22742,10 @@ function M.createWindow(opts)
 		end
 		fullscreen = target
 		if fullscreen then
-			if minimized then
-				minimized = false
-				body.Visible = true
-				minBtn.Text = "-"
-				root.Size = UDim2.fromOffset(root.AbsoluteSize.X, math.max(minH, savedHeight))
-			end
 			savedBounds = { size = root.Size, pos = root.Position }
 			dragging = false
 			resizing = false
+			activeTouch = nil
 			root.Position = UDim2.fromOffset(0, 0)
 			root.Size = UDim2.fromScale(1, 1)
 			rootCorner.CornerRadius = UDim.new(0, 0)
@@ -22614,23 +22779,23 @@ function M.createWindow(opts)
 		win.toggleFullscreen()
 	end))
 
+	function win.isMinimized()
+		return minimized
+	end
+
+	function win.setMinimized(flag)
+		minimized = (flag == true)
+		dragging, resizing, activeTouch = false, false, nil
+		root.Visible = not minimized
+		launcher.Visible = minimized
+		return minimized
+	end
+
 	track(minBtn.MouseButton1Click:Connect(function()
-		if fullscreen then
-			win.setFullscreen(false)
-		end
-		minimized = not minimized
-		if minimized then
-			savedHeight = root.AbsoluteSize.Y
-			body.Visible = false
-			grip.Visible = false
-			root.Size = UDim2.fromOffset(root.AbsoluteSize.X, 38)
-			minBtn.Text = "+"
-		else
-			body.Visible = true
-			grip.Visible = true
-			root.Size = UDim2.fromOffset(root.AbsoluteSize.X, math.max(minH, savedHeight))
-			minBtn.Text = "-"
-		end
+		win.setMinimized(true)
+	end))
+	track(launcher.MouseButton1Click:Connect(function()
+		win.setMinimized(false)
 	end))
 
 	function win.setTitle(text)
@@ -22639,10 +22804,16 @@ function M.createWindow(opts)
 
 	function win.setVisible(visible)
 		screen.Enabled = visible
+		if visible then win.setMinimized(false) end
 	end
 
 	function win.toggle()
+		if minimized and screen.Enabled ~= false then
+			win.setMinimized(false)
+			return true
+		end
 		screen.Enabled = not screen.Enabled
+		if screen.Enabled then win.setMinimized(false) end
 		return screen.Enabled
 	end
 
@@ -22661,6 +22832,9 @@ function M.createWindow(opts)
 		fullStroke.Color = M.color3(theme.border)
 		minBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 		minBtn.TextColor3 = M.color3(theme.text)
+		launcher.BackgroundColor3 = M.color3(theme.accent)
+		launcher.TextColor3 = M.color3(theme.text)
+		launcherStroke.Color = M.color3(theme.border)
 		grip.TextColor3 = M.color3(theme.mutedText)
 	end
 

@@ -3,6 +3,9 @@
 -- Lightweight draggable & resizable Roblox ScreenGui window manager.
 -- Includes dynamic host checks so the module loads cleanly even off-Roblox.
 local M = {}
+local clamp = math.clamp or function(value, lo, hi)
+	return math.max(lo, math.min(value, hi))
+end
 
 local function getService(name)
 	if type(game) ~= "userdata" and type(game) ~= "table" then return nil end
@@ -77,6 +80,28 @@ function M.createWindow(opts)
 	root.BorderSizePixel = 0
 	root.ClipsDescendants = true
 	root.Parent = screen
+
+	-- Minimize to a separate on-screen launcher, not an off-screen title bar.
+	local launcher = Instance.new("TextButton")
+	launcher.Name = "ChessLauncher"
+	launcher.Size = UDim2.fromOffset(48, 48)
+	launcher.Position = UDim2.new(0, 12, 0.5, -24)
+	launcher.BackgroundColor3 = M.color3(theme.accent)
+	launcher.BorderSizePixel = 0
+	launcher.Font = Enum.Font.GothamBold
+	launcher.TextSize = 22
+	launcher.TextColor3 = M.color3(theme.text)
+	launcher.Text = "C"
+	launcher.Visible = false
+	launcher.ZIndex = 50
+	launcher.Parent = screen
+	local launcherCorner = Instance.new("UICorner")
+	launcherCorner.CornerRadius = UDim.new(1, 0)
+	launcherCorner.Parent = launcher
+	local launcherStroke = Instance.new("UIStroke")
+	launcherStroke.Color = M.color3(theme.border)
+	launcherStroke.Thickness = 1
+	launcherStroke.Parent = launcher
 
 	local rootCorner = Instance.new("UICorner")
 	rootCorner.CornerRadius = UDim.new(0, 10)
@@ -184,6 +209,20 @@ function M.createWindow(opts)
 	closeCorner.CornerRadius = UDim.new(0, 6)
 	closeCorner.Parent = closeBtn
 
+	if UIS and UIS.TouchEnabled then
+		-- Bigger header controls are easier to tap without hiding the title.
+		titleLabel.Size = UDim2.new(1, -210, 1, 0)
+		cmdBtn.Size = UDim2.fromOffset(84, 30)
+		cmdBtn.Position = UDim2.new(1, -202, 0.5, -15)
+		cmdBtn.Text = "Commands"
+		fullBtn.Size = UDim2.fromOffset(34, 30)
+		fullBtn.Position = UDim2.new(1, -114, 0.5, -15)
+		minBtn.Size = UDim2.fromOffset(34, 30)
+		minBtn.Position = UDim2.new(1, -76, 0.5, -15)
+		closeBtn.Size = UDim2.fromOffset(34, 30)
+		closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+	end
+
 	local body = Instance.new("Frame")
 	body.Name = "Body"
 	body.Position = UDim2.fromOffset(0, 38)
@@ -206,8 +245,8 @@ function M.createWindow(opts)
 
 	-- Drag & Resize interaction
 	local dragging, resizing = false, false
+	local activeTouch = nil
 	local dragStartMouse, dragStartPos, dragStartSize
-	local savedHeight = height
 	local minimized = false
 	local fullscreen = false
 	local savedBounds = { size = root.Size, pos = root.Position }
@@ -216,16 +255,18 @@ function M.createWindow(opts)
 	local function clampPosition(x, y, w, h)
 		local viewSize = screen.AbsoluteSize
 		if viewSize.X <= 0 or viewSize.Y <= 0 then return x, y end
-		local maxX = math.max(0, viewSize.X - 60)
-		local maxY = math.max(0, viewSize.Y - 40)
-		return math.clamp(x, -w + 80, maxX), math.clamp(y, 0, maxY)
+		-- Keep the header and its controls reachable on small touch screens.
+		local maxX = math.max(0, viewSize.X - w)
+		local maxY = math.max(0, viewSize.Y - h)
+		return clamp(x, 0, maxX), clamp(y, 0, maxY)
 	end
 
 	if UIS then
 		track(header.InputBegan:Connect(function(input)
-			if fullscreen then return end
+			if fullscreen or dragging or resizing then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
 				dragging = true
 				dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
 				dragStartPos = Vector2.new(root.AbsolutePosition.X, root.AbsolutePosition.Y)
@@ -233,9 +274,10 @@ function M.createWindow(opts)
 		end))
 
 		track(grip.InputBegan:Connect(function(input)
-			if minimized or fullscreen then return end
+			if minimized or fullscreen or dragging or resizing then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
 				resizing = true
 				dragStartMouse = Vector2.new(input.Position.X, input.Position.Y)
 				dragStartSize = Vector2.new(root.AbsoluteSize.X, root.AbsoluteSize.Y)
@@ -244,6 +286,7 @@ function M.createWindow(opts)
 
 		track(UIS.InputChanged:Connect(function(input)
 			if fullscreen or (not dragging and not resizing) then return end
+			if activeTouch and input ~= activeTouch then return end
 			if input.UserInputType ~= Enum.UserInputType.MouseMovement
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
@@ -259,18 +302,21 @@ function M.createWindow(opts)
 				root.Position = UDim2.fromOffset(nx, ny)
 			elseif resizing then
 				local view = screen.AbsoluteSize
-				local maxW = math.max(minW, view.X - 24)
-				local maxH = math.max(minH, view.Y - 24)
-				local nw = math.clamp(dragStartSize.X + delta.X, minW, maxW)
-				local nh = math.clamp(dragStartSize.Y + delta.Y, minH, maxH)
-				savedHeight = nh
+				if view.X <= 0 or view.Y <= 0 then return end
+				local origin = root.AbsolutePosition
+				local maxW = math.max(1, view.X - math.max(0, origin.X) - 8)
+				local maxH = math.max(1, view.Y - math.max(0, origin.Y) - 8)
+				local nw = clamp(dragStartSize.X + delta.X, math.min(minW, maxW), maxW)
+				local nh = clamp(dragStartSize.Y + delta.Y, math.min(minH, maxH), maxH)
 				root.Size = UDim2.fromOffset(nw, nh)
 			end
 		end))
 
 		track(UIS.InputEnded:Connect(function(input)
+			if activeTouch and input ~= activeTouch then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch then
+				activeTouch = nil
 				dragging = false
 				resizing = false
 			end
@@ -286,6 +332,7 @@ function M.createWindow(opts)
 		cmdButton = cmdBtn,
 		fullscreenButton = fullBtn,
 		minimizeButton = minBtn,
+		launcherButton = launcher,
 		closeButton = closeBtn,
 		alive = true,
 	}
@@ -301,15 +348,10 @@ function M.createWindow(opts)
 		end
 		fullscreen = target
 		if fullscreen then
-			if minimized then
-				minimized = false
-				body.Visible = true
-				minBtn.Text = "-"
-				root.Size = UDim2.fromOffset(root.AbsoluteSize.X, math.max(minH, savedHeight))
-			end
 			savedBounds = { size = root.Size, pos = root.Position }
 			dragging = false
 			resizing = false
+			activeTouch = nil
 			root.Position = UDim2.fromOffset(0, 0)
 			root.Size = UDim2.fromScale(1, 1)
 			rootCorner.CornerRadius = UDim.new(0, 0)
@@ -343,23 +385,23 @@ function M.createWindow(opts)
 		win.toggleFullscreen()
 	end))
 
+	function win.isMinimized()
+		return minimized
+	end
+
+	function win.setMinimized(flag)
+		minimized = (flag == true)
+		dragging, resizing, activeTouch = false, false, nil
+		root.Visible = not minimized
+		launcher.Visible = minimized
+		return minimized
+	end
+
 	track(minBtn.MouseButton1Click:Connect(function()
-		if fullscreen then
-			win.setFullscreen(false)
-		end
-		minimized = not minimized
-		if minimized then
-			savedHeight = root.AbsoluteSize.Y
-			body.Visible = false
-			grip.Visible = false
-			root.Size = UDim2.fromOffset(root.AbsoluteSize.X, 38)
-			minBtn.Text = "+"
-		else
-			body.Visible = true
-			grip.Visible = true
-			root.Size = UDim2.fromOffset(root.AbsoluteSize.X, math.max(minH, savedHeight))
-			minBtn.Text = "-"
-		end
+		win.setMinimized(true)
+	end))
+	track(launcher.MouseButton1Click:Connect(function()
+		win.setMinimized(false)
 	end))
 
 	function win.setTitle(text)
@@ -368,10 +410,16 @@ function M.createWindow(opts)
 
 	function win.setVisible(visible)
 		screen.Enabled = visible
+		if visible then win.setMinimized(false) end
 	end
 
 	function win.toggle()
+		if minimized and screen.Enabled ~= false then
+			win.setMinimized(false)
+			return true
+		end
 		screen.Enabled = not screen.Enabled
+		if screen.Enabled then win.setMinimized(false) end
 		return screen.Enabled
 	end
 
@@ -390,6 +438,9 @@ function M.createWindow(opts)
 		fullStroke.Color = M.color3(theme.border)
 		minBtn.BackgroundColor3 = M.color3(theme.surfaceBg)
 		minBtn.TextColor3 = M.color3(theme.text)
+		launcher.BackgroundColor3 = M.color3(theme.accent)
+		launcher.TextColor3 = M.color3(theme.text)
+		launcherStroke.Color = M.color3(theme.border)
 		grip.TextColor3 = M.color3(theme.mutedText)
 	end
 

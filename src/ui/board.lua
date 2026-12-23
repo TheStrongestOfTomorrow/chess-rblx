@@ -316,6 +316,7 @@ function M.create(parent, opts)
 	local onSquareIntercept = nil
 
 	local dragFrom = nil
+	local dragTouch = nil
 	local dragIsPremove = false
 	local rightDragFrom = nil
 	local dragStartX, dragStartY = 0, 0
@@ -804,6 +805,8 @@ function M.create(parent, opts)
 	end
 
 	local function handleSquareClick(s)
+		-- Ignore a second finger's click while a piece is actively being dragged.
+		if dragActive then return end
 		if suppressNextClick then
 			suppressNextClick = false
 			return
@@ -965,8 +968,13 @@ function M.create(parent, opts)
 			btn.InputBegan:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1
 					or input.UserInputType == Enum.UserInputType.Touch then
+					-- A different finger must not take over an active drag.
+					if dragTouch and input ~= dragTouch then return end
+					-- Some devices emit no click after a drag. Don't swallow the next tap.
+					suppressNextClick = false
 					local okDrag, isPre = canControlSquare(s)
 					if okDrag and input.Position then
+						dragTouch = (input.UserInputType == Enum.UserInputType.Touch) and input or nil
 						dragFrom = s
 						dragIsPremove = isPre
 						dragStartX = input.Position.X
@@ -1029,6 +1037,7 @@ function M.create(parent, opts)
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
 			end
+			if dragTouch and input ~= dragTouch then return end
 			local p = input.Position
 			if not p then return end
 			local dx, dy = p.X - dragStartX, p.Y - dragStartY
@@ -1084,10 +1093,12 @@ function M.create(parent, opts)
 				and input.UserInputType ~= Enum.UserInputType.Touch then
 				return
 			end
+			if dragTouch and input ~= dragTouch then return end
 			local fromSq = dragFrom
 			local isPre = dragIsPremove
 			local wasDragging = dragActive
 			dragFrom = nil
+			dragTouch = nil
 			dragIsPremove = false
 			dragActive = false
 			dragOverlay.Visible = false
@@ -1136,6 +1147,7 @@ function M.create(parent, opts)
 		promoOverlay.Visible = false
 		pendingPromos = nil
 		dragFrom = nil
+		dragTouch = nil
 		dragActive = false
 		dragOverlay.Visible = false
 		refreshLegalIndex()
@@ -1247,6 +1259,7 @@ function M.create(parent, opts)
 		selectedSq = nil
 		premoveFrom = nil
 		dragFrom = nil
+		dragTouch = nil
 		dragActive = false
 		dragOverlay.Visible = false
 		hoverSq = nil
