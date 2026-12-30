@@ -9,6 +9,30 @@ function M.install(win, layout, applyFullscreenLayout, context, app)
 		return
 	end
 
+	-- Keep text inside its own control; small touch windows have narrower labels.
+	local function constrainText(node)
+		if node.ClassName == "TextLabel" or node.ClassName == "TextButton" or node.ClassName == "TextBox" then
+			node.ClipsDescendants = true
+			if not node.TextWrapped and Enum.TextTruncate then node.TextTruncate = Enum.TextTruncate.AtEnd end
+		end
+	end
+	local function constrainTree(node)
+		constrainText(node)
+		for _, child in ipairs(node:GetChildren()) do constrainTree(child) end
+	end
+	constrainTree(win.body)
+	if win.body.DescendantAdded then win.track(win.body.DescendantAdded:Connect(constrainText)) end
+	local function fitButton(button)
+		button.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 8
+		limit.MaxTextSize = 11
+		limit.Parent = button
+	end
+	for _, button in ipairs(layout.playBtns or {}) do fitButton(button) end
+	for _, entry in pairs(layout.eloPills or {}) do fitButton(entry.btn) end
+	for _, entry in pairs(layout.tcPills or {}) do fitButton(entry.btn) end
+
 	local viewport = Instance.new("ScrollingFrame")
 	viewport.Name = "MobileSidebarViewport"
 	viewport.BackgroundTransparency = 1

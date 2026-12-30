@@ -98,11 +98,11 @@ M.CLASSIFICATIONS = {
 }
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~950)",      depth = 2, time = 0.35, noise = 130, maxDrop = 270, multiPv = 5, bookMaxMoves = 2 },
-	{ id = "casual",       label = "Casual (~1350)",       depth = 3, time = 0.65, noise = 95,  maxDrop = 195, multiPv = 4, bookMaxMoves = 5 },
-	{ id = "intermediate", label = "Intermediate (~1650)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "strong",       label = "Strong (~1850)",       depth = 5, time = 1.60, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "expert",       label = "Expert (~2100+)",      depth = 9, time = 4.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.35, noise = 130, maxDrop = 270, multiPv = 5, bookMaxMoves = 2 },
+	{ id = "casual",       label = "Casual (~1320)",       depth = 3, time = 0.65, noise = 95,  maxDrop = 195, multiPv = 4, bookMaxMoves = 5 },
+	{ id = "intermediate", label = "Intermediate (~1880)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "strong",       label = "Strong (~1920)",       depth = 5, time = 1.60, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "expert",       label = "Expert (~2190)",      depth = 9, time = 4.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
 }
 M.DEFAULT_PRESET = "intermediate"
 

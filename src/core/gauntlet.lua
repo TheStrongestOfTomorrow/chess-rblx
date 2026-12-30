@@ -4,12 +4,12 @@
 local M = {}
 
 M.STAGES = {
-	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~950)",         medal = "Bronze" },
-	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1350)",       medal = "Bronze+" },
-	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1650)",       medal = "Silver" },
-	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1850)",        medal = "Gold" },
-	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1900)",      medal = "Platinum" },
-	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~2100+)",     medal = "Diamond" },
+	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~800)",         medal = "Bronze" },
+	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1320)",       medal = "Bronze+" },
+	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1880)",       medal = "Silver" },
+	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1920)",        medal = "Gold" },
+	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1920)",      medal = "Platinum" },
+	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~2190)",     medal = "Diamond" },
 	{ order = 7, kind = "coach", id = "rex",   name = "Final Boss: Coach Rex (2100+)", medal = "Grandmaster Crown" },
 }
 

@@ -49,11 +49,11 @@ local MAT_VALUES = {
 }
 
 local PRESET_SHORTS = {
-	beginner = "Pip 950",
-	casual = "Milo 1350",
-	intermediate = "Sora 1650",
-	strong = "Vex 1850",
-	expert = "Aegis+",
+	beginner = "Pip ~800",
+	casual = "Milo ~1320",
+	intermediate = "Sora ~1880",
+	strong = "Vex ~1920",
+	expert = "Aegis ~2190",
 }
 
 local function spawnTask(fn)

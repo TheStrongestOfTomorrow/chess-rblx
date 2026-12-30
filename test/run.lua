@@ -931,7 +931,12 @@ do
 	-- Named AI Bots (Opponent ELOs) + Expert-Model Coaches (2100+ Personalities)
 	check("Engine.Bots exposes 8 opponent personalities mapped across presets",
 		Engine.Bots ~= nil and #Engine.Bots.list() == 8 and Engine.Bots.forPreset("intermediate").id == "sora" and Engine.Bots.forPreset("expert").id == "aegis"
-		and Engine.Bots.get("nova").elo == 1250 and Engine.Bots.get("kairo").elo == 1725)
+		and Engine.Bots.get("nova").elo == 1320 and Engine.Bots.get("kairo").elo == 1880)
+	check("Preset estimate labels retain bot names and match calibrated preset estimates",
+		Engine.Bots.get("pip").name == "Pip" and Engine.Bots.get("pip").elo == 800
+		and Engine.Bots.get("milo").elo == 1320 and Engine.Bots.get("sora").elo == 1880
+		and Engine.Bots.get("vex").elo == 1920 and Engine.Bots.get("atlas").elo == 1920
+		and Engine.Bots.get("aegis").elo == 2190 and Engine.PRESETS[5].label:find("2190", 1, true) ~= nil)
 	check("Engine.Coaches exposes 5 personalities strictly backed by highest-rated expert (~2100+) model",
 		Engine.Coaches ~= nil and #Engine.Coaches.list() == 5 and Engine.Coaches.MODEL_PRESET == "expert" and Engine.Coaches.MODEL_ELO >= 2000
 		and Engine.Coaches.get("luna").name == "Luna")
@@ -1043,8 +1048,8 @@ do
 	check("App mounts Coach Card with initial expert-model greeting",
 		app.getState().coach ~= nil and app.getState().coach.id == "sunny" and app.getState().coach.modelPreset == "expert" and #app.getState().coach.lastMessage > 5)
 	app.setBot("vex")
-	check("app.setBot('vex') updates opponent bot ELO (~1850) while keeping Coach brain expert",
-		app.getState().bot.id == "vex" and app.getState().bot.elo == 1850 and app.getState().coach.modelPreset == "expert")
+	check("app.setBot('vex') updates opponent bot estimated ELO (~1920) while keeping Coach brain expert",
+		app.getState().bot.id == "vex" and app.getState().bot.elo == 1920 and app.getState().coach.modelPreset == "expert")
 	app.setCoach("marco")
 	checkEq("app.setCoach('marco') switches Coach personality to Tactical Drillmaster", app.getState().coach.id, "marco")
 	app.setCoachName("Sensei Marco")
@@ -1628,13 +1633,52 @@ do
 		check("Touch device starts as a centered window with scrollable portrait sidebar",
 			mobile.getState().fullscreen == false and mobileWindow.root.Size[1] == 0.88 and mobileWindow.root.Size[3] == 0.76
 			and mobileWindow.root.Position[1] == 0.06 and viewport and viewport.Visible and mobileSidebar and mobileSidebar.Parent == viewport)
-		check("Mobile header has larger tap targets", mobileWindow.minimizeButton.Size[2] == 34
-			and mobileWindow.closeButton.Size[2] == 34 and mobileWindow.fullscreenButton.Size[2] == 34)
+		local playMode = findByName(mobileWindow.body, "ModeLocalBtn")
+		check("Small-screen buttons fit their text and labels clip overflow", playMode.TextScaled == true
+			and playMode:FindFirstChildOfClass("UITextSizeConstraint") ~= nil
+			and findByName(mobileWindow.body, "OpeningBanner").ClipsDescendants == true)
+		check("Mobile header and resize grip have larger tap targets", mobileWindow.minimizeButton.Size[2] == 34
+			and mobileWindow.closeButton.Size[2] == 34 and mobileWindow.fullscreenButton.Size[2] == 34
+			and mobileWindow.root:FindFirstChild("ResizeGrip").Size[2] == 30)
 		local originalSize, originalPosition = mobileWindow.root.Size, mobileWindow.root.Position
 		mobileWindow.minimizeButton.MouseButton1Click:Fire()
 		check("Mobile minimize hides window and leaves an on-screen C launcher",
 			mobileWindow.isMinimized() and mobile.getState().minimized and not mobileWindow.root.Visible and mobileWindow.launcherButton.Visible
 			and mobileWindow.launcherButton.Text == "C" and mobileWindow.launcherButton.Size[2] == 48)
+		mobileWindow.screen.AbsoluteSize = { X = 390, Y = 844 }
+		mobileWindow.launcherButton.AbsolutePosition = { X = 12, Y = 300 }
+		local cFinger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 20, Y = 310 } }
+		local other = { UserInputType = Enum.UserInputType.Touch, Position = { X = 90, Y = 90 } }
+		mobileWindow.launcherButton.InputBegan:Fire(cFinger)
+		uisListeners.InputChanged:Fire(other)
+		uisListeners.InputEnded:Fire(other)
+		cFinger.Position = { X = 600, Y = 1200 }
+		uisListeners.InputChanged:Fire(cFinger)
+		uisListeners.InputEnded:Fire(cFinger)
+		check("C launcher follows its initiating finger and stays on screen", mobileWindow.launcherButton.Position[2] == 342
+			and mobileWindow.launcherButton.Position[4] == 796)
+		mobileWindow.launcherButton.MouseButton1Click:Fire()
+		check("Dragging C does not reopen the window", mobileWindow.isMinimized())
+		local cDragAgain = { UserInputType = Enum.UserInputType.Touch, Position = { X = 20, Y = 310 } }
+		mobileWindow.launcherButton.InputBegan:Fire(cDragAgain)
+		cDragAgain.Position = { X = 600, Y = 1200 }
+		uisListeners.InputChanged:Fire(cDragAgain)
+		uisListeners.InputEnded:Fire(cDragAgain)
+		-- Some clients don't emit a click after a drag. The next tap must still work.
+		local afterDragTap = { UserInputType = Enum.UserInputType.Touch, Position = { X = 30, Y = 320 } }
+		mobileWindow.launcherButton.InputBegan:Fire(afterDragTap)
+		uisListeners.InputEnded:Fire(afterDragTap)
+		mobileWindow.launcherButton.MouseButton1Click:Fire()
+		check("A new tap restores C even if a drag emitted no click", not mobileWindow.isMinimized())
+		mobileWindow.minimizeButton.MouseButton1Click:Fire()
+		mobileWindow.screen.AbsoluteSize = { X = 200, Y = 300 }
+		mobileWindow.screen:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+		check("C launcher remains visible after screen shrinks", mobileWindow.launcherButton.Position[2] == 152
+			and mobileWindow.launcherButton.Position[4] == 252)
+		mobileWindow.screen.AbsoluteSize = { X = 390, Y = 844 }
+		local tapFinger = { UserInputType = Enum.UserInputType.Touch, Position = { X = 160, Y = 260 } }
+		mobileWindow.launcherButton.InputBegan:Fire(tapFinger)
+		uisListeners.InputEnded:Fire(tapFinger)
 		mobileWindow.launcherButton.MouseButton1Click:Fire()
 		check("C launcher restores the same floating window and game state",
 			not mobileWindow.isMinimized() and not mobile.getState().minimized and mobileWindow.root.Visible and not mobileWindow.launcherButton.Visible

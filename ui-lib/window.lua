@@ -221,6 +221,8 @@ function M.createWindow(opts)
 		minBtn.Position = UDim2.new(1, -76, 0.5, -15)
 		closeBtn.Size = UDim2.fromOffset(34, 30)
 		closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+		titleLabel.ClipsDescendants = true
+		if Enum.TextTruncate then titleLabel.TextTruncate = Enum.TextTruncate.AtEnd end
 	end
 
 	local body = Instance.new("Frame")
@@ -242,6 +244,10 @@ function M.createWindow(opts)
 	grip.TextColor3 = M.color3(theme.mutedText)
 	grip.ZIndex = 20
 	grip.Parent = root
+	if UIS and UIS.TouchEnabled then
+		grip.Size = UDim2.fromOffset(30, 30)
+		grip.Position = UDim2.new(1, -30, 1, -30)
+	end
 
 	-- Drag & Resize interaction
 	local dragging, resizing = false, false
@@ -251,6 +257,19 @@ function M.createWindow(opts)
 	local fullscreen = false
 	local savedBounds = { size = root.Size, pos = root.Position }
 	local fullscreenCallbacks = {}
+	local launcherInput, launcherStart, launcherOrigin
+	local launcherDragging, launcherMoved = false, false
+	local launcherX, launcherY
+
+	local function clampLauncher()
+		if launcherX == nil then return end
+		local view = screen.AbsoluteSize
+		if not view or view.X <= 0 or view.Y <= 0 then return end
+		launcherX = clamp(launcherX, 0, math.max(0, view.X - 48))
+		launcherY = clamp(launcherY, 0, math.max(0, view.Y - 48))
+		launcher.Position = UDim2.fromOffset(launcherX, launcherY)
+	end
+	track(screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(clampLauncher))
 
 	local function clampPosition(x, y, w, h)
 		local viewSize = screen.AbsoluteSize
@@ -262,6 +281,30 @@ function M.createWindow(opts)
 	end
 
 	if UIS then
+		track(launcher.InputBegan:Connect(function(input)
+			if not minimized or launcherDragging or not input.Position then return end
+			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+			launcherInput = input
+			launcherDragging, launcherMoved = true, false
+			launcherStart = Vector2.new(input.Position.X, input.Position.Y)
+			launcherOrigin = Vector2.new(launcher.AbsolutePosition.X, launcher.AbsolutePosition.Y)
+		end))
+		track(UIS.InputChanged:Connect(function(input)
+			if not launcherDragging or not input.Position then return end
+			if launcherInput.UserInputType == Enum.UserInputType.Touch then
+				if input ~= launcherInput then return end
+			elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - launcherStart
+			if not launcherMoved and delta.X * delta.X + delta.Y * delta.Y < 36 then return end
+			launcherMoved = true
+			launcherX, launcherY = launcherOrigin.X + delta.X, launcherOrigin.Y + delta.Y
+			clampLauncher()
+		end))
+		track(UIS.InputEnded:Connect(function(input)
+			if not launcherDragging then return end
+			if input ~= launcherInput then return end
+			launcherDragging, launcherInput = false, nil
+		end))
 		track(header.InputBegan:Connect(function(input)
 			if fullscreen or dragging or resizing then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -394,6 +437,8 @@ function M.createWindow(opts)
 		dragging, resizing, activeTouch = false, false, nil
 		root.Visible = not minimized
 		launcher.Visible = minimized
+		launcherDragging, launcherInput = false, nil
+		if minimized then launcherMoved = false; clampLauncher() end
 		return minimized
 	end
 
@@ -401,6 +446,7 @@ function M.createWindow(opts)
 		win.setMinimized(true)
 	end))
 	track(launcher.MouseButton1Click:Connect(function()
+		if launcherMoved then launcherMoved = false; return end
 		win.setMinimized(false)
 	end))
 

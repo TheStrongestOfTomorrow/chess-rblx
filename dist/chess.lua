@@ -1,8 +1,8 @@
 --!optimize 2
 -- Chess.rblx 1.0.0 -- Pure-Luau Chess Engine & Interactive ScreenGui Workbench
--- Build: 1.0.0-f31a18c0d35b
+-- Build: 1.0.0-5bbf7cf07d1b
 -- Generated deterministically by tools/bundle.lua. Do not edit manually.
--- 35 modules, 876443 bytes of source.
+-- 35 modules, 879746 bytes of source.
 --
 --   mods.registry                  1997 bytes  bf008b4f5f670200
 --   mods.themes                    9999 bytes  1771ffc00929f940
@@ -11,15 +11,15 @@
 --   src.core.board                13636 bytes  597e6998bbd99000
 --   src.core.book                  6148 bytes  2a8d29e0afded400
 --   src.core.bot_lines            66733 bytes  0b40cc40ae84f800
---   src.core.bots                  9967 bytes  431f59380819d000
+--   src.core.bots                  9954 bytes  277ebe0868ea8400
 --   src.core.coach_lines          67531 bytes  2904628055bd7f00
 --   src.core.coach_lines_extra    24720 bytes  b8a37d70b81d6800
 --   src.core.coaches              10579 bytes  26cc82d0d468a400
---   src.core.engine               22661 bytes  7cb15cd9f8716c00
+--   src.core.engine               22660 bytes  ab12ef8044b3e500
 --   src.core.evaluate             18176 bytes  554ceda89011ec00
 --   src.core.explorer              4669 bytes  a90aad37f6b09a00
 --   src.core.fen                   7701 bytes  9037c1b883ce7c00
---   src.core.gauntlet              4028 bytes  fe3b8ea0c2120800
+--   src.core.gauntlet              4027 bytes  ab607278965f9000
 --   src.core.lessons              27805 bytes  ae76760883f34c00
 --   src.core.moves                 5756 bytes  79b393005c434000
 --   src.core.openings             27943 bytes  a969dee8032b1c00
@@ -33,14 +33,14 @@
 --   src.core.zobrist               2378 bytes  d9da61efde9c6400
 --   src.net.relay                 19045 bytes  f47beb8854138480
 --   src.storage.storage           19522 bytes  4cec45af06538800
---   src.ui.app                   280794 bytes  897a1f4822dd7a00
+--   src.ui.app                   280803 bytes  c15be7885660d100
 --   src.ui.assets                  6062 bytes  c824addf04ced800
 --   src.ui.board                  40574 bytes  662580982151d400
 --   src.ui.palette                11902 bytes  715419a85ec02400
---   src.ui.responsive              2699 bytes  8530400069156800
---   ui-lib.window                 14599 bytes  01c2666819ae5000
+--   src.ui.responsive              3736 bytes  bdb47b70adb17c00
+--   ui-lib.window                 16871 bytes  5aa241b83754c400
 
-local __CHESS_BUILD = "1.0.0-f31a18c0d35b"
+local __CHESS_BUILD = "1.0.0-5bbf7cf07d1b"
 local __CHESS_MODULES = {}
 local __CHESS_LOADED = {}
 local __CHESS_LOADING = {}
@@ -2953,7 +2953,7 @@ local BOTS = {
 	{
 		id = "pip",
 		name = "Pip",
-		elo = 950,
+		elo = 800,
 		preset = "beginner",
 		weights = "balanced",
 		gambitBook = false,
@@ -2966,7 +2966,7 @@ local BOTS = {
 	{
 		id = "nova",
 		name = "Nova",
-		elo = 1250,
+		elo = 1320,
 		preset = "casual",
 		weights = "aggressive",
 		gambitBook = true,
@@ -2979,7 +2979,7 @@ local BOTS = {
 	{
 		id = "milo",
 		name = "Milo",
-		elo = 1350,
+		elo = 1320,
 		preset = "casual",
 		weights = "balanced",
 		gambitBook = false,
@@ -2992,7 +2992,7 @@ local BOTS = {
 	{
 		id = "sora",
 		name = "Sora",
-		elo = 1650,
+		elo = 1880,
 		preset = "intermediate",
 		weights = "positional",
 		gambitBook = false,
@@ -3005,7 +3005,7 @@ local BOTS = {
 	{
 		id = "kairo",
 		name = "Kairo",
-		elo = 1725,
+		elo = 1880,
 		preset = "intermediate",
 		weights = "petrosian_fortress",
 		gambitBook = false,
@@ -3018,7 +3018,7 @@ local BOTS = {
 	{
 		id = "vex",
 		name = "Vex",
-		elo = 1850,
+		elo = 1920,
 		preset = "strong",
 		weights = "aggressive",
 		gambitBook = true,
@@ -3031,7 +3031,7 @@ local BOTS = {
 	{
 		id = "atlas",
 		name = "Atlas",
-		elo = 1900,
+		elo = 1920,
 		preset = "strong",
 		weights = "endgame",
 		gambitBook = false,
@@ -3044,14 +3044,14 @@ local BOTS = {
 	{
 		id = "aegis",
 		name = "Aegis",
-		elo = 2100,
+		elo = 2190,
 		preset = "expert",
 		weights = "balanced",
 		gambitBook = false,
 		badge = "Ω",
 		color = { 208, 72, 82 },
 		title = "Grandmaster Engine",
-		bio = "Maximum-depth (~2100+ Elo) tactical and positional machine — zero mercy on hanging pawns.",
+		bio = "Expert-preset tactical and positional machine — zero mercy on hanging pawns.",
 		lines = LINE_BANK.aegis,
 	},
 }
@@ -5083,11 +5083,11 @@ M.CLASSIFICATIONS = {
 }
 
 M.PRESETS = {
-	{ id = "beginner",     label = "Beginner (~950)",      depth = 2, time = 0.35, noise = 130, maxDrop = 270, multiPv = 5, bookMaxMoves = 2 },
-	{ id = "casual",       label = "Casual (~1350)",       depth = 3, time = 0.65, noise = 95,  maxDrop = 195, multiPv = 4, bookMaxMoves = 5 },
-	{ id = "intermediate", label = "Intermediate (~1650)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "strong",       label = "Strong (~1850)",       depth = 5, time = 1.60, noise = 0,   maxDrop = 0,   multiPv = 1 },
-	{ id = "expert",       label = "Expert (~2100+)",      depth = 9, time = 4.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "beginner",     label = "Beginner (~800)",      depth = 2, time = 0.35, noise = 130, maxDrop = 270, multiPv = 5, bookMaxMoves = 2 },
+	{ id = "casual",       label = "Casual (~1320)",       depth = 3, time = 0.65, noise = 95,  maxDrop = 195, multiPv = 4, bookMaxMoves = 5 },
+	{ id = "intermediate", label = "Intermediate (~1880)", depth = 4, time = 1.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "strong",       label = "Strong (~1920)",       depth = 5, time = 1.60, noise = 0,   maxDrop = 0,   multiPv = 1 },
+	{ id = "expert",       label = "Expert (~2190)",      depth = 9, time = 4.00, noise = 0,   maxDrop = 0,   multiPv = 1 },
 }
 M.DEFAULT_PRESET = "intermediate"
 
@@ -6826,12 +6826,12 @@ __CHESS_MODULES["src.core.gauntlet"] = function(require)
 local M = {}
 
 M.STAGES = {
-	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~950)",         medal = "Bronze" },
-	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1350)",       medal = "Bronze+" },
-	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1650)",       medal = "Silver" },
-	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1850)",        medal = "Gold" },
-	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1900)",      medal = "Platinum" },
-	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~2100+)",     medal = "Diamond" },
+	{ order = 1, kind = "bot",   id = "pip",   name = "Stage 1: Pip (~800)",         medal = "Bronze" },
+	{ order = 2, kind = "bot",   id = "milo",  name = "Stage 2: Milo (~1320)",       medal = "Bronze+" },
+	{ order = 3, kind = "bot",   id = "sora",  name = "Stage 3: Sora (~1880)",       medal = "Silver" },
+	{ order = 4, kind = "bot",   id = "vex",   name = "Stage 4: Vex (~1920)",        medal = "Gold" },
+	{ order = 5, kind = "bot",   id = "atlas", name = "Stage 5: Atlas (~1920)",      medal = "Platinum" },
+	{ order = 6, kind = "bot",   id = "aegis", name = "Stage 6: Aegis (~2190)",     medal = "Diamond" },
 	{ order = 7, kind = "coach", id = "rex",   name = "Final Boss: Coach Rex (2100+)", medal = "Grandmaster Crown" },
 }
 
@@ -13387,11 +13387,11 @@ local MAT_VALUES = {
 }
 
 local PRESET_SHORTS = {
-	beginner = "Pip 950",
-	casual = "Milo 1350",
-	intermediate = "Sora 1650",
-	strong = "Vex 1850",
-	expert = "Aegis+",
+	beginner = "Pip ~800",
+	casual = "Milo ~1320",
+	intermediate = "Sora ~1880",
+	strong = "Vex ~1920",
+	expert = "Aegis ~2190",
 }
 
 local function spawnTask(fn)
@@ -22322,6 +22322,30 @@ function M.install(win, layout, applyFullscreenLayout, context, app)
 		return
 	end
 
+	-- Keep text inside its own control; small touch windows have narrower labels.
+	local function constrainText(node)
+		if node.ClassName == "TextLabel" or node.ClassName == "TextButton" or node.ClassName == "TextBox" then
+			node.ClipsDescendants = true
+			if not node.TextWrapped and Enum.TextTruncate then node.TextTruncate = Enum.TextTruncate.AtEnd end
+		end
+	end
+	local function constrainTree(node)
+		constrainText(node)
+		for _, child in ipairs(node:GetChildren()) do constrainTree(child) end
+	end
+	constrainTree(win.body)
+	if win.body.DescendantAdded then win.track(win.body.DescendantAdded:Connect(constrainText)) end
+	local function fitButton(button)
+		button.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 8
+		limit.MaxTextSize = 11
+		limit.Parent = button
+	end
+	for _, button in ipairs(layout.playBtns or {}) do fitButton(button) end
+	for _, entry in pairs(layout.eloPills or {}) do fitButton(entry.btn) end
+	for _, entry in pairs(layout.tcPills or {}) do fitButton(entry.btn) end
+
 	local viewport = Instance.new("ScrollingFrame")
 	viewport.Name = "MobileSidebarViewport"
 	viewport.BackgroundTransparency = 1
@@ -22615,6 +22639,8 @@ function M.createWindow(opts)
 		minBtn.Position = UDim2.new(1, -76, 0.5, -15)
 		closeBtn.Size = UDim2.fromOffset(34, 30)
 		closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+		titleLabel.ClipsDescendants = true
+		if Enum.TextTruncate then titleLabel.TextTruncate = Enum.TextTruncate.AtEnd end
 	end
 
 	local body = Instance.new("Frame")
@@ -22636,6 +22662,10 @@ function M.createWindow(opts)
 	grip.TextColor3 = M.color3(theme.mutedText)
 	grip.ZIndex = 20
 	grip.Parent = root
+	if UIS and UIS.TouchEnabled then
+		grip.Size = UDim2.fromOffset(30, 30)
+		grip.Position = UDim2.new(1, -30, 1, -30)
+	end
 
 	-- Drag & Resize interaction
 	local dragging, resizing = false, false
@@ -22645,6 +22675,19 @@ function M.createWindow(opts)
 	local fullscreen = false
 	local savedBounds = { size = root.Size, pos = root.Position }
 	local fullscreenCallbacks = {}
+	local launcherInput, launcherStart, launcherOrigin
+	local launcherDragging, launcherMoved = false, false
+	local launcherX, launcherY
+
+	local function clampLauncher()
+		if launcherX == nil then return end
+		local view = screen.AbsoluteSize
+		if not view or view.X <= 0 or view.Y <= 0 then return end
+		launcherX = clamp(launcherX, 0, math.max(0, view.X - 48))
+		launcherY = clamp(launcherY, 0, math.max(0, view.Y - 48))
+		launcher.Position = UDim2.fromOffset(launcherX, launcherY)
+	end
+	track(screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(clampLauncher))
 
 	local function clampPosition(x, y, w, h)
 		local viewSize = screen.AbsoluteSize
@@ -22656,6 +22699,30 @@ function M.createWindow(opts)
 	end
 
 	if UIS then
+		track(launcher.InputBegan:Connect(function(input)
+			if not minimized or launcherDragging or not input.Position then return end
+			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+			launcherInput = input
+			launcherDragging, launcherMoved = true, false
+			launcherStart = Vector2.new(input.Position.X, input.Position.Y)
+			launcherOrigin = Vector2.new(launcher.AbsolutePosition.X, launcher.AbsolutePosition.Y)
+		end))
+		track(UIS.InputChanged:Connect(function(input)
+			if not launcherDragging or not input.Position then return end
+			if launcherInput.UserInputType == Enum.UserInputType.Touch then
+				if input ~= launcherInput then return end
+			elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - launcherStart
+			if not launcherMoved and delta.X * delta.X + delta.Y * delta.Y < 36 then return end
+			launcherMoved = true
+			launcherX, launcherY = launcherOrigin.X + delta.X, launcherOrigin.Y + delta.Y
+			clampLauncher()
+		end))
+		track(UIS.InputEnded:Connect(function(input)
+			if not launcherDragging then return end
+			if input ~= launcherInput then return end
+			launcherDragging, launcherInput = false, nil
+		end))
 		track(header.InputBegan:Connect(function(input)
 			if fullscreen or dragging or resizing then return end
 			if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -22788,6 +22855,8 @@ function M.createWindow(opts)
 		dragging, resizing, activeTouch = false, false, nil
 		root.Visible = not minimized
 		launcher.Visible = minimized
+		launcherDragging, launcherInput = false, nil
+		if minimized then launcherMoved = false; clampLauncher() end
 		return minimized
 	end
 
@@ -22795,6 +22864,7 @@ function M.createWindow(opts)
 		win.setMinimized(true)
 	end))
 	track(launcher.MouseButton1Click:Connect(function()
+		if launcherMoved then launcherMoved = false; return end
 		win.setMinimized(false)
 	end))
 
